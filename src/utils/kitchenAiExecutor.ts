@@ -162,6 +162,9 @@ export interface AiFinishesSpec {
   countertopEnabled?: boolean;
   backsplashMode?: BacksplashMode;
   regruesoCm?: number;
+  islandOverhangBackCm?: number;
+  overhangBackCm?: number;
+  islandOverhangBackDeltaCm?: number;
   islandWaterfallLeft?: boolean;
   islandWaterfallRight?: boolean;
   islandWaterfallSides?: boolean;
@@ -1479,12 +1482,18 @@ function applyFinishesToStore(
     effBaseWaterLeft !== undefined ||
     effBaseWaterRight !== undefined;
 
+  const hasOverhangBackUpdate =
+    (finishes.islandOverhangBackCm !== undefined && Number.isFinite(Number(finishes.islandOverhangBackCm))) ||
+    (finishes.overhangBackCm !== undefined && Number.isFinite(Number(finishes.overhangBackCm))) ||
+    (finishes.islandOverhangBackDeltaCm !== undefined && Number.isFinite(Number(finishes.islandOverhangBackDeltaCm)));
+
   if (
     finishes.countertopProduct ||
     finishes.countertopEnabled !== undefined ||
     finishes.backsplashMode ||
     finishes.regruesoCm !== undefined ||
-    hasWaterfallUpdate
+    hasWaterfallUpdate ||
+    hasOverhangBackUpdate
   ) {
     const currentStore = useKitchenStore.getState();
     const resolvedStone = finishes.countertopProduct
@@ -1520,11 +1529,45 @@ function applyFinishesToStore(
     if ((reqBaseWaterLeft !== undefined || reqBaseWaterRight !== undefined) && !hasBaseCabs) {
       warnings.push('No existen muebles base en el diseño actual para aplicar cascada lateral.');
     }
+    if (hasOverhangBackUpdate && !hasIslandCabs) {
+      warnings.push('No existen muebles de isla en el diseño actual para ajustar el borde posterior de la cubierta.');
+    }
+
+    let reqIslandOverhangBackCm: number | undefined;
+    if (hasOverhangBackUpdate) {
+      if (finishes.islandOverhangBackCm !== undefined && Number.isFinite(Number(finishes.islandOverhangBackCm))) {
+        reqIslandOverhangBackCm = clamp(Math.round(Number(finishes.islandOverhangBackCm) * 10) / 10, 0, 50);
+      } else if (finishes.overhangBackCm !== undefined && Number.isFinite(Number(finishes.overhangBackCm))) {
+        reqIslandOverhangBackCm = clamp(Math.round(Number(finishes.overhangBackCm) * 10) / 10, 0, 50);
+      } else if (
+        finishes.islandOverhangBackDeltaCm !== undefined &&
+        Number.isFinite(Number(finishes.islandOverhangBackDeltaCm))
+      ) {
+        const currentRunOverrides = currentStore.countertopConfig.runOverrides;
+        const currentRunBackOverride = currentRunOverrides
+          ? Object.keys(currentRunOverrides)
+              .filter((runId) => runId.startsWith('ISL-'))
+              .map((runId) => currentRunOverrides[runId]?.overhangBackCm)
+              .find((val): val is number => val !== undefined)
+          : undefined;
+        const currentBackCm =
+          currentRunBackOverride ??
+          currentStore.countertopConfig.islandOverhangBackCm ??
+          currentStore.countertopConfig.islandOverhangCm ??
+          30;
+        reqIslandOverhangBackCm = clamp(
+          Math.round((currentBackCm + Number(finishes.islandOverhangBackDeltaCm)) * 10) / 10,
+          0,
+          50
+        );
+      }
+    }
 
     const applyIslandLeft = hasIslandCabs ? effIslandWaterLeft : undefined;
     const applyIslandRight = hasIslandCabs ? effIslandWaterRight : undefined;
     const applyBaseLeft = hasBaseCabs ? effBaseWaterLeft : undefined;
     const applyBaseRight = hasBaseCabs ? effBaseWaterRight : undefined;
+    const applyIslandOverhangBackCm = hasIslandCabs ? reqIslandOverhangBackCm : undefined;
 
     const anyWaterfallActivated =
       applyIslandLeft === true ||
@@ -1554,6 +1597,10 @@ function applyFinishesToStore(
             if (applyIslandRight) nextOv.overhangRightCm = 0;
             runChanged = true;
           }
+          if (applyIslandOverhangBackCm !== undefined && nextOv.overhangBackCm !== undefined) {
+            nextOv.overhangBackCm = applyIslandOverhangBackCm;
+            runChanged = true;
+          }
         } else if (runId.startsWith('BASE-')) {
           if (applyBaseLeft !== undefined && nextOv.waterfallLeft !== undefined) {
             nextOv.waterfallLeft = applyBaseLeft;
@@ -1580,7 +1627,13 @@ function applyFinishesToStore(
     const shouldEnableCountertop =
       finishes.countertopEnabled !== undefined
         ? Boolean(finishes.countertopEnabled)
-        : Boolean(resolvedStone || backsplash || safeRegrueso !== undefined || anyWaterfallActivated)
+        : Boolean(
+            resolvedStone ||
+              backsplash ||
+              safeRegrueso !== undefined ||
+              anyWaterfallActivated ||
+              applyIslandOverhangBackCm !== undefined
+          )
         ? true
         : undefined;
 
@@ -1589,6 +1642,13 @@ function applyFinishesToStore(
       ...(resolvedStone ? { selectedProductId: resolvedStone.id } : {}),
       ...(backsplash ? { backsplashMode: backsplash } : {}),
       ...(safeRegrueso !== undefined ? { regruesoCm: safeRegrueso } : {}),
+      ...(applyIslandOverhangBackCm !== undefined
+        ? {
+            islandOverhangBackCm: applyIslandOverhangBackCm,
+            islandOverhangCm: applyIslandOverhangBackCm,
+            overhangBackCm: applyIslandOverhangBackCm,
+          }
+        : {}),
       ...(applyIslandLeft !== undefined ? { islandWaterfallLeft: applyIslandLeft } : {}),
       ...(applyIslandRight !== undefined ? { islandWaterfallRight: applyIslandRight } : {}),
       ...(applyBaseLeft !== undefined ? { baseWaterfallLeft: applyBaseLeft } : {}),
@@ -1598,6 +1658,19 @@ function applyFinishesToStore(
 
     if (Object.keys(countertopUpdates).length > 0) {
       useKitchenStore.getState().setCountertopConfig(countertopUpdates);
+    }
+
+    // Si los costados laterales decorativos de isla exceden el nuevo borde posterior, ajustarlos al máximo permitido
+    if (applyIslandOverhangBackCm !== undefined) {
+      const latestSt = useKitchenStore.getState();
+      if (latestSt.islandBackConfig?.sidesEnabled && latestSt.islandBackConfig.sideDepthCm !== undefined) {
+        const islandCab = latestSt.cabinets.find((c) => c.type === 'island');
+        const minDepth = islandCab?.depth || 60;
+        const maxDepth = minDepth + applyIslandOverhangBackCm;
+        if (latestSt.islandBackConfig.sideDepthCm > maxDepth) {
+          latestSt.setIslandBackConfig({ sideDepthCm: Math.round(maxDepth) });
+        }
+      }
     }
 
     // Desactivar tapas laterales en melamina o costados decorativos en los flancos donde se activa cascada de cubierta
@@ -1656,6 +1729,13 @@ function applyFinishesToStore(
 
     pushWaterfallSummary('isla', applyIslandLeft, applyIslandRight);
     pushWaterfallSummary('muebles base', applyBaseLeft, applyBaseRight);
+    if (applyIslandOverhangBackCm !== undefined) {
+      appliedSummary.push(
+        applyIslandOverhangBackCm === 0
+          ? 'Borde posterior de cubierta en isla reducido a 0 cm (a ras del módulo)'
+          : `Borde posterior de cubierta en isla ajustado a ${applyIslandOverhangBackCm} cm`
+      );
+    }
   }
 
   if (finishes.islandBack && typeof finishes.islandBack === 'object') {
@@ -2595,9 +2675,13 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
 
   // Configurar voladizo/cascada de isla después de insertar los gabinetes si la isla se colocó
   if (islandPlacedCount > 0 && design.island && (design.island.overhangBackCm !== undefined || design.island.waterfallSides)) {
+    const rawOverhangBack = Number(design.island.overhangBackCm);
+    const safeOverhangBack = Number.isFinite(rawOverhangBack)
+      ? clamp(Math.round(rawOverhangBack * 10) / 10, 0, 50)
+      : 30;
     useKitchenStore.getState().setCountertopConfig({
       enabled: true,
-      islandOverhangBackCm: clamp(Number(design.island.overhangBackCm) || 30, 0, 45),
+      islandOverhangBackCm: safeOverhangBack,
       islandWaterfallLeft: Boolean(design.island.waterfallSides),
       islandWaterfallRight: Boolean(design.island.waterfallSides),
     });

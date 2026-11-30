@@ -458,8 +458,18 @@ export function buildCurrentKitchenStateSummary() {
 
   const islandCab = (s.cabinets || []).find((c) => c.type === 'island');
   const islandMinDepthCm = islandCab?.depth || 60;
+  const runOverrides = s.countertopConfig.runOverrides;
+  const islandRunOverhangBackOverride = runOverrides
+    ? Object.keys(runOverrides)
+        .filter((runId) => runId.startsWith('ISL-'))
+        .map((runId) => runOverrides[runId]?.overhangBackCm)
+        .find((val): val is number => val !== undefined)
+    : undefined;
   const islandOverhangCm =
-    s.countertopConfig.islandOverhangBackCm ?? s.countertopConfig.islandOverhangCm ?? 30;
+    islandRunOverhangBackOverride ??
+    s.countertopConfig.islandOverhangBackCm ??
+    s.countertopConfig.islandOverhangCm ??
+    30;
   const islandMaxSideDepthCm = islandMinDepthCm + islandOverhangCm;
   const approvedBoardTextures = getApprovedBoardTextures();
   const islandBackTexMatch = approvedBoardTextures.find(
@@ -574,6 +584,7 @@ export function buildCurrentKitchenStateSummary() {
         baseWaterfallRight: s.countertopConfig.baseWaterfallRight ?? s.countertopConfig.waterfallRight,
         islandWaterfallLeft: s.countertopConfig.islandWaterfallLeft ?? s.countertopConfig.waterfallLeft,
         islandWaterfallRight: s.countertopConfig.islandWaterfallRight ?? s.countertopConfig.waterfallRight,
+        islandOverhangBackCm: islandOverhangCm,
       },
       islandBack: {
         enabled: Boolean(s.islandBackConfig.enabled),
