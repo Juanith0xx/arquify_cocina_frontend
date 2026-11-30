@@ -955,23 +955,26 @@ export function resolvePlacement({
 
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
-    const uX: [number, number] = [cos, sin];
+    const uX: [number, number] = [cos, -sin];
+    const nFront: [number, number] = [sin, cos];
 
     // 1.1 Snapping paralelo clásico flanco a flanco (excepto para Torre Terminal Repisas, que es estrictamente perpendicular)
     if (variant !== 'tall_terminal_shelves') {
       const rightDist = (cab.width + cabWidth) / 2;
       const leftDist = -(cab.width + cabWidth) / 2;
+      // En muebles isla, enrasar la línea frontal (puertas/cajones) cuando las profundidades difieren
+      const frontAlignOffset = cabType === 'island' ? (cab.depth - cabDepth) / 2 : 0;
 
       const candidateRight: [number, number, number] = [
-        cab.position[0] + rightDist * uX[0],
+        cab.position[0] + rightDist * uX[0] + frontAlignOffset * nFront[0],
         defaultY,
-        cab.position[2] + rightDist * uX[1],
+        cab.position[2] + rightDist * uX[1] + frontAlignOffset * nFront[1],
       ];
 
       const candidateLeft: [number, number, number] = [
-        cab.position[0] + leftDist * uX[0],
+        cab.position[0] + leftDist * uX[0] + frontAlignOffset * nFront[0],
         defaultY,
-        cab.position[2] + leftDist * uX[1],
+        cab.position[2] + leftDist * uX[1] + frontAlignOffset * nFront[1],
       ];
 
       const distR = Math.hypot(mouseX - candidateRight[0], mouseZ - candidateRight[2]);

@@ -697,7 +697,7 @@ export function detectContinuousCabinetRuns(
     const rot = cab.rotation || 0;
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
-    // Three.js: uX = [cos, -sin]
+    // Three.js: uX = [cos, -sin], nFront = [sin, cos]
     const left: [number, number] = [
       cab.position[0] - (cab.width / 2) * cos,
       cab.position[2] + (cab.width / 2) * sin,
@@ -706,7 +706,16 @@ export function detectContinuousCabinetRuns(
       cab.position[0] + (cab.width / 2) * cos,
       cab.position[2] - (cab.width / 2) * sin,
     ];
-    return { left, right, rot, cos, sin };
+    const halfD = (cab.depth || 60) / 2;
+    const frontLeft: [number, number] = [
+      left[0] + halfD * sin,
+      left[1] + halfD * cos,
+    ];
+    const frontRight: [number, number] = [
+      right[0] + halfD * sin,
+      right[1] + halfD * cos,
+    ];
+    return { left, right, frontLeft, frontRight, rot, cos, sin };
   };
 
   const dist = (p1: [number, number], p2: [number, number]) =>
@@ -721,23 +730,29 @@ export function detectContinuousCabinetRuns(
     return isRotAligned && isHeightAligned;
   };
 
-  // Encontrar vecino derecho
+  // Encontrar vecino derecho (en islas admite también contacto en la línea frontal cuando difieren en profundidad)
   const findRightNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { right } = getFlanks(cab);
+    const { right, frontRight } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id || !areCollinear(cab, other)) return false;
       const otherFlanks = getFlanks(other);
-      return dist(right, otherFlanks.left) < 4.5;
+      return (
+        dist(right, otherFlanks.left) < 4.5 ||
+        (cab.type === 'island' && dist(frontRight, otherFlanks.frontLeft) < 4.5)
+      );
     });
   };
 
   // Encontrar vecino izquierdo
   const findLeftNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { left } = getFlanks(cab);
+    const { left, frontLeft } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id || !areCollinear(cab, other)) return false;
       const otherFlanks = getFlanks(other);
-      return dist(left, otherFlanks.right) < 4.5;
+      return (
+        dist(left, otherFlanks.right) < 4.5 ||
+        (cab.type === 'island' && dist(frontLeft, otherFlanks.frontRight) < 4.5)
+      );
     });
   };
 
@@ -772,7 +787,10 @@ export function detectContinuousCabinetRuns(
       const overhangRear = isIsland
         ? (config?.islandOverhangBackCm ?? config?.islandOverhangCm ?? config?.overhangBackCm ?? 30)
         : 0; // Muebles base contra muro SIEMPRE tienen 0 mm de voladizo posterior
-      const depthMm = Math.round(((chain[0].depth || 60) + overhangFront + overhangRear) * 10);
+      const baseRunDepthCm = isIsland
+        ? Math.max(...chain.map((c) => c.depth || 60))
+        : (chain[0].depth || 60);
+      const depthMm = Math.round((baseRunDepthCm + overhangFront + overhangRear) * 10);
       // Altura exacta de la cara superior de los gabinetes de la corrida (apoyo real sin flotar)
       const cabTopCm = Math.max(
         ...chain.map((c) =>
@@ -796,14 +814,31 @@ export function detectContinuousCabinetRuns(
       const runCos = Math.cos(runRot);
       const runSin = Math.sin(runRot);
 
+      // En corridas isla con profundidades mixtas alineadas al frente, proyectar flancos desde la línea frontal común
+      // hacia el eje central de baseRunDepthCm para evitar desplazar o sesgar la cubierta continua
+      const hasMixedIslandDepth =
+        isIsland && chain.some((c) => Math.abs((c.depth || 60) - (chain[0].depth || 60)) > 0.5);
+      const baseStartFlank: [number, number] = hasMixedIslandDepth
+        ? [
+            firstFlanks.frontLeft[0] - (baseRunDepthCm / 2) * runSin,
+            firstFlanks.frontLeft[1] - (baseRunDepthCm / 2) * runCos,
+          ]
+        : firstFlanks.left;
+      const baseEndFlank: [number, number] = hasMixedIslandDepth
+        ? [
+            lastFlanks.frontRight[0] - (baseRunDepthCm / 2) * runSin,
+            lastFlanks.frontRight[1] - (baseRunDepthCm / 2) * runCos,
+          ]
+        : lastFlanks.right;
+
       // Flancos exteriores extendidos por el espesor de las tapas laterales
       const effectiveStartFlank: [number, number] = [
-        firstFlanks.left[0] - leftCoverThickCm * runCos,
-        firstFlanks.left[1] + leftCoverThickCm * runSin,
+        baseStartFlank[0] - leftCoverThickCm * runCos,
+        baseStartFlank[1] + leftCoverThickCm * runSin,
       ];
       const effectiveEndFlank: [number, number] = [
-        lastFlanks.right[0] + rightCoverThickCm * runCos,
-        lastFlanks.right[1] - rightCoverThickCm * runSin,
+        baseEndFlank[0] + rightCoverThickCm * runCos,
+        baseEndFlank[1] - rightCoverThickCm * runSin,
       ];
 
       const runCabIds = new Set(chain.map((c) => c.id));
@@ -1045,7 +1080,9 @@ export function detectContinuousCabinetRuns(
       run.overhangRearMm = Math.round(override.overhangBackCm * 10);
     }
     // Re-calcular depthMm si cambiaron los voladizos
-    const cabDepth = run.cabinets[0]?.depth || 60;
+    const cabDepth = isIsland
+      ? Math.max(...run.cabinets.map((c) => c.depth || 60))
+      : (run.cabinets[0]?.depth || 60);
     run.depthMm = Math.round(cabDepth * 10) + (run.overhangFrontMm || 0) + (run.overhangRearMm || 0);
   }
 

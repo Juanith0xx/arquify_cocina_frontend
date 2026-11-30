@@ -548,14 +548,19 @@ function resolveCabinetsWithResize(
       const rot = target.rotation || 0;
       const sin = Math.sin(rot);
       const cos = Math.cos(rot);
-      // For wall, base, tall, and deco cabinets (except freestanding islands):
-      // The rear face is at center - (depth/2)*[sin, cos].
-      // To keep the rear face stationary against the wall, center moves forward by (deltaD/2)*[sin, cos].
+      // For wall, base, tall, and deco cabinets: keep the rear face stationary against the wall (+deltaD/2 * [sin, cos]).
+      // For freestanding islands: keep the front face (doors/drawers line) stationary (-deltaD/2 * [sin, cos]).
       if (updatedTarget.type !== 'island') {
         updatedTarget.position = [
           updatedTarget.position[0] + (deltaD / 2) * sin,
           updatedTarget.position[1],
           updatedTarget.position[2] + (deltaD / 2) * cos,
+        ];
+      } else {
+        updatedTarget.position = [
+          updatedTarget.position[0] - (deltaD / 2) * sin,
+          updatedTarget.position[1],
+          updatedTarget.position[2] - (deltaD / 2) * cos,
         ];
       }
 
