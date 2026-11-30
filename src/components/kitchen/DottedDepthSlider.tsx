@@ -11,6 +11,9 @@ interface DottedDepthSliderProps {
   unit?: string;
   overhangCm?: number;
   isLight?: boolean;
+  boardFormatInfo?: string;
+  boardLimitWarning?: string;
+  countertopTargetCm?: number;
 }
 
 export const DottedDepthSlider: React.FC<DottedDepthSliderProps> = ({
@@ -23,11 +26,15 @@ export const DottedDepthSlider: React.FC<DottedDepthSliderProps> = ({
   unit = 'cm',
   overhangCm,
   isLight = true,
+  boardFormatInfo,
+  boardLimitWarning,
+  countertopTargetCm,
 }) => {
-  const safeMin = Math.min(min, max);
-  const safeMax = Math.max(min, max);
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const safeMin = round1(Math.min(min, max));
+  const safeMax = round1(Math.max(min, max));
   const range = safeMax - safeMin || 1;
-  const currentVal = Math.min(Math.max(value, safeMin), safeMax);
+  const currentVal = round1(Math.min(Math.max(value, safeMin), safeMax));
   const percent = ((currentVal - safeMin) / range) * 100;
 
   // Generar puntos nodales a lo largo de la regla
@@ -49,15 +56,19 @@ export const DottedDepthSlider: React.FC<DottedDepthSliderProps> = ({
     return points;
   }, [safeMin, safeMax, range]);
 
-  const effectiveOverhang = overhangCm ?? (safeMax - safeMin);
-  const remainingOverhang = safeMax - currentVal;
+  const targetEdge = countertopTargetCm !== undefined ? round1(countertopTargetCm) : safeMax;
+  const effectiveOverhang = round1(overhangCm ?? (targetEdge - safeMin));
+  const remainingOverhang = round1(Math.max(0, targetEdge - currentVal));
 
   const statusText = useMemo(() => {
     if (currentVal <= safeMin) {
       return `Cubierta en voladizo (${effectiveOverhang} ${unit} libres)`;
     }
     if (currentVal >= safeMax) {
-      return 'Cubre voladizo de cubierta (0 cm)';
+      if (remainingOverhang > 0.05) {
+        return `Tope de placa (${remainingOverhang} ${unit} libres)`;
+      }
+      return 'Cubre hasta borde de cubierta (0 cm)';
     }
     return `Voladizo parcial (${remainingOverhang} ${unit} libres)`;
   }, [currentVal, safeMin, safeMax, effectiveOverhang, remainingOverhang, unit]);
@@ -199,6 +210,23 @@ export const DottedDepthSlider: React.FC<DottedDepthSliderProps> = ({
           Total ({safeMax} {unit})
         </button>
       </div>
+
+      {/* Información del formato de placa / límite constructivo */}
+      {(boardFormatInfo || boardLimitWarning) && (
+        <div
+          className={`text-[10px] leading-snug rounded-lg px-2.5 py-1.5 border ${
+            boardLimitWarning
+              ? isLight
+                ? 'bg-amber-50 border-amber-300 text-amber-900 font-semibold'
+                : 'bg-amber-500/15 border-amber-500/40 text-amber-300 font-semibold'
+              : isLight
+                ? 'bg-white/70 border-orange-200/70 text-slate-600'
+                : 'bg-white/5 border-white/10 text-zinc-400'
+          }`}
+        >
+          {boardLimitWarning || boardFormatInfo}
+        </div>
+      )}
     </div>
   );
 };

@@ -2053,7 +2053,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   const coverMat = leftCoverPanel.material || doorMaterial;
                   const effectiveCoverDepth = leftCoverPanel.depth || coverDepth;
                   const effectiveCoverZ = leftCoverPanel.depth 
-                     ? ((depth / 2 + ((hasFronts || isWineRack) ? thickness : 0)) - effectiveCoverDepth / 2) 
+                     ? (depth / 2 - effectiveCoverDepth / 2) 
                      : coverZ;
                   const xPos = -width / 2 - coverThick / 2;
                   return (
@@ -2075,7 +2075,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   const coverMat = rightCoverPanel.material || doorMaterial;
                   const effectiveCoverDepth = rightCoverPanel.depth || coverDepth;
                   const effectiveCoverZ = rightCoverPanel.depth 
-                     ? ((depth / 2 + ((hasFronts || isWineRack) ? thickness : 0)) - effectiveCoverDepth / 2) 
+                     ? (depth / 2 - effectiveCoverDepth / 2) 
                      : coverZ;
                   const xPos = width / 2 + coverThick / 2;
                   return (

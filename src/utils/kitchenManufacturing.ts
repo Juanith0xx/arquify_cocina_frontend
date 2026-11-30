@@ -497,8 +497,8 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
       const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island' || cab.type === 'closet';
       const coverExtend = cab.leftCoverPanel.extendToFloor && isBaseOrTall;
       const coverH = coverExtend ? h : cabH;
-      // La tapa lateral vista enrasa con los frentes en la profundidad total
-      const coverDepth = (hasFronts || isWineRack) ? d : effectiveDepth;
+      // La tapa lateral vista enrasa con los frentes en la profundidad total (o usa profundidad personalizada de isla)
+      const coverDepth = cab.leftCoverPanel.depth || ((hasFronts || isWineRack) ? d : effectiveDepth);
       const coverMat = cab.leftCoverPanel.color || cab.doorColor || state.doorColor;
 
       parts.push({
@@ -520,7 +520,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
       const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island' || cab.type === 'closet';
       const coverExtend = cab.rightCoverPanel.extendToFloor && isBaseOrTall;
       const coverH = coverExtend ? h : cabH;
-      const coverDepth = (hasFronts || isWineRack) ? d : effectiveDepth;
+      const coverDepth = cab.rightCoverPanel.depth || ((hasFronts || isWineRack) ? d : effectiveDepth);
       const coverMat = cab.rightCoverPanel.color || cab.doorColor || state.doorColor;
 
       parts.push({

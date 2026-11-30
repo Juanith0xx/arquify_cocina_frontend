@@ -8,6 +8,7 @@ import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish,
 import { IslandBackPanelConfigSection } from './IslandBackPanelConfigSection';
 import { DottedDepthSlider } from './DottedDepthSlider';
 import { findCornerSnapForCabinet, findPerpendicularCabinetForCorner } from '../../utils/kitchenCollision';
+import { detectContinuousCabinetRuns } from '../../utils/countertopNesting';
 
 interface AccordionSectionProps {
   id: string;
@@ -212,7 +213,10 @@ export function KitchenModuleContextMenu({
     setGolaSystem,
     islandBackConfig,
     setIslandBackConfig,
-    countertopConfig
+    countertopConfig,
+    walls,
+    architecturalElements,
+    roomConfig
   } = useKitchenStore();
   const globalStore = useStore();
   const adminTextures = useAdminStore((s) => s.textures);
@@ -2854,23 +2858,140 @@ export function KitchenModuleContextMenu({
 
             {/* Control de Profundidad / Voladizo para Isla con Regla Punteada */}
             {activeCabinet.type === 'island' && (activeCabinet.leftCoverPanel?.enabled || activeCabinet.rightCoverPanel?.enabled) && (() => {
-              const minDepth = activeCabinet.depth || 60;
-              const overhang = countertopConfig.islandOverhangCm ?? 30;
-              const maxDepth = minDepth + overhang;
-              const currentSideDepth = activeCabinet.leftCoverPanel?.depth || activeCabinet.rightCoverPanel?.depth || islandBackConfig.sideDepthCm || minDepth;
+              const round1 = (n: number) => Math.round(n * 10) / 10;
+              const minDepth = round1(activeCabinet.depth || 60);
+
+              // Determinar la corrida continua de isla a la que pertenece este módulo (misma fuente de verdad que la cubierta 3D)
+              const islandRuns = detectContinuousCabinetRuns(
+                cabinets,
+                countertopConfig,
+                walls,
+                architecturalElements,
+                roomConfig
+              ).filter((r) => r.type === 'island');
+              const activeRun = islandRuns.find((r) =>
+                r.cabinets.some((c) => c.id === activeCabinet.id)
+              );
+
+              const maxRunCabDepthCm = activeRun
+                ? Math.max(...activeRun.cabinets.map((c) => Number(c.depth) || 60))
+                : Math.max(
+                    minDepth,
+                    ...cabinets
+                      .filter((c) => c.type === 'island')
+                      .map((c) => Number(c.depth) || 60)
+                  );
+              const effectiveRearOverhangCm = activeRun
+                ? (activeRun.overhangRearMm ?? 0) / 10
+                : (countertopConfig.islandOverhangBackCm ?? countertopConfig.islandOverhangCm ?? 30);
+
+              // Profundidad exacta desde el frente de puertas hasta el borde posterior de la cubierta
+              const countertopTargetDepthCm = round1(maxRunCabDepthCm + effectiveRearOverhangCm);
+
+              // Límite constructivo según formato de placa y dirección de veta de las tapas activas
+              const getPanelBoardLimit = (side: 'left' | 'right') => {
+                const panel = side === 'left' ? activeCabinet.leftCoverPanel : activeCabinet.rightCoverPanel;
+                if (!panel?.enabled) return null;
+
+                const panelColor = panel.color || activeCabinet.doorColor || globalStore.doorColor || '#FFFFFF';
+                const panelMat = panel.material || activeCabinet.doorMaterial;
+                const customTex = adminTextures.find(
+                  (t) => t.url === panelColor || t.previewUrl === panelColor
+                );
+                const isHpl =
+                  panelMat === 'hpl' ||
+                  Boolean(
+                    customTex &&
+                      (customTex.category === 'hpl_autor' ||
+                        customTex.brand?.toLowerCase().includes('abet'))
+                  );
+
+                const dim1Cm = customTex?.sheetWidthM ? customTex.sheetWidthM * 100 : (isHpl ? 130 : 183);
+                const dim2Cm = customTex?.sheetHeightM ? customTex.sheetHeightM * 100 : (isHpl ? 305 : 250);
+                const sheetShortCm = Math.min(dim1Cm, dim2Cm);
+                const sheetLongCm = Math.max(dim1Cm, dim2Cm);
+
+                // Margen de escuadre/refilado industrial (15mm x 2 = 3cm; HPL agrega +1cm de refilado)
+                const trimAllowanceCm = isHpl ? 1 : 0;
+                const usableShortCm = Math.max(30, round1(sheetShortCm - 3 - trimAllowanceCm));
+                const usableLongCm = Math.max(30, round1(sheetLongCm - 3 - trimAllowanceCm));
+
+                const grainKey = side === 'left' ? 'leftCover' : 'rightCover';
+                const grainDir =
+                  activeCabinet.grainElements?.[grainKey] ??
+                  activeCabinet.grainDirection ??
+                  'vertical';
+                const isSolidNoGrain =
+                  !isHpl && (panelColor.startsWith('#') || customTex?.category === 'solidos');
+                const panelHeightCm = panel.extendToFloor
+                  ? activeCabinet.height
+                  : Math.max(10, activeCabinet.height - (useKitchenStore.getState().socleHeight ?? 10));
+
+                let maxAllowedDepthCm: number;
+                let orientationLabel: string;
+                if (isSolidNoGrain) {
+                  // Color sólido sin veta: puede rotarse si la altura cabe en el lado corto de la placa
+                  maxAllowedDepthCm = panelHeightCm <= usableShortCm ? usableLongCm : usableShortCm;
+                  orientationLabel = 'sin veta';
+                } else if (grainDir === 'horizontal') {
+                  maxAllowedDepthCm = panelHeightCm <= usableShortCm ? usableLongCm : usableShortCm;
+                  orientationLabel = 'veta horizontal';
+                } else {
+                  maxAllowedDepthCm = usableShortCm;
+                  orientationLabel = 'veta vertical';
+                }
+
+                return {
+                  maxAllowedDepthCm,
+                  sheetShortCm: Math.round(sheetShortCm),
+                  sheetLongCm: Math.round(sheetLongCm),
+                  orientationLabel,
+                  materialLabel: isHpl ? 'HPL' : 'Melamina',
+                };
+              };
+
+              const activeLimits = [
+                getPanelBoardLimit('left'),
+                getPanelBoardLimit('right'),
+              ].filter((x): x is NonNullable<typeof x> => x !== null);
+
+              const strictestLimit = activeLimits.reduce<NonNullable<ReturnType<typeof getPanelBoardLimit>> | null>(
+                (acc, curr) => (!acc || curr.maxAllowedDepthCm < acc.maxAllowedDepthCm ? curr : acc),
+                null
+              );
+
+              const maxDepthByBoardCm = strictestLimit ? strictestLimit.maxAllowedDepthCm : 180;
+              const maxDepth = round1(Math.max(minDepth, Math.min(countertopTargetDepthCm, maxDepthByBoardCm)));
+              const isCappedByBoard = strictestLimit !== null && countertopTargetDepthCm > maxDepthByBoardCm + 0.05;
+
+              const currentSideDepth = round1(
+                activeCabinet.leftCoverPanel?.depth ||
+                  activeCabinet.rightCoverPanel?.depth ||
+                  islandBackConfig.sideDepthCm ||
+                  minDepth
+              );
+
+              const boardFormatInfo = strictestLimit
+                ? `Formato placa (${strictestLimit.materialLabel}): ${strictestLimit.sheetShortCm}×${strictestLimit.sheetLongCm} cm (${strictestLimit.orientationLabel}) · Máx. útil ${strictestLimit.maxAllowedDepthCm} cm`
+                : undefined;
+              const boardLimitWarning =
+                isCappedByBoard && strictestLimit
+                  ? `Límite por formato de placa (${strictestLimit.sheetShortCm}×${strictestLimit.sheetLongCm} cm, ${strictestLimit.orientationLabel}): máx. ${strictestLimit.maxAllowedDepthCm} cm de una pieza (cubierta llega a ${countertopTargetDepthCm} cm).`
+                  : undefined;
 
               const handleDepthChange = (newDepth: number) => {
+                const clampedDepth = round1(Math.min(Math.max(newDepth, minDepth), maxDepth));
                 updateCabinet(activeCabinet.id, {
                   leftCoverPanel: activeCabinet.leftCoverPanel?.enabled
-                    ? { ...activeCabinet.leftCoverPanel, depth: newDepth }
+                    ? { ...activeCabinet.leftCoverPanel, depth: clampedDepth }
                     : activeCabinet.leftCoverPanel,
                   rightCoverPanel: activeCabinet.rightCoverPanel?.enabled
-                    ? { ...activeCabinet.rightCoverPanel, depth: newDepth }
+                    ? { ...activeCabinet.rightCoverPanel, depth: clampedDepth }
                     : activeCabinet.rightCoverPanel,
                 });
                 setIslandBackConfig({
                   sidesEnabled: true,
-                  sideDepthCm: newDepth,
+                  sideDepthCm: clampedDepth,
                   sideLeftEnabled: !!activeCabinet.leftCoverPanel?.enabled,
                   sideRightEnabled: !!activeCabinet.rightCoverPanel?.enabled,
                 });
@@ -2880,11 +3001,14 @@ export function KitchenModuleContextMenu({
                 <DottedDepthSlider
                   min={minDepth}
                   max={maxDepth}
-                  step={1}
+                  step={0.1}
                   value={currentSideDepth}
                   onChange={handleDepthChange}
                   label="Profundidad Lateral Isla"
-                  overhangCm={overhang}
+                  overhangCm={round1(Math.max(0, countertopTargetDepthCm - minDepth))}
+                  countertopTargetCm={countertopTargetDepthCm}
+                  boardFormatInfo={boardFormatInfo}
+                  boardLimitWarning={boardLimitWarning}
                   isLight={isLight}
                 />
               );
