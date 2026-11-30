@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useStore } from '../../store';
-import { detectContinuousCabinetRuns } from '../../utils/countertopNesting';
+import { detectContinuousCabinetRuns, computeIslandBackPanelEndTrimsMm } from '../../utils/countertopNesting';
 import { Board } from '../Board';
 import { Edges } from '@react-three/drei';
 
@@ -89,7 +89,6 @@ export function KitchenIslandBackPanel() {
         const localZ = -maxCabDepthCm / 2 - thicknessCm / 2;
 
         const maxMonolithicLenCm = isCountertopMaterial ? 320 : 244;
-        const needsSplits = totalLengthCm > maxMonolithicLenCm;
 
         // Material y dimensiones para la placa perpendicular de quiebre (cuando useSteppedMode === true)
         const stepReturnMode = islandBackConfig.stepReturnMaterialMode || 'same_as_back';
@@ -113,6 +112,20 @@ export function KitchenIslandBackPanel() {
         // Construcción de grupos consecutivos por profundidad y retornos perpendiculares proyectando posición real de cada módulo
         const leftCoverThickCm = (run.leftCoverThickMm || 0) / 10;
         const rightCoverThickCm = (run.rightCoverThickMm || 0) / 10;
+        const { leftTrimMm, rightTrimMm } = computeIslandBackPanelEndTrimsMm(
+          run,
+          countertopConfig,
+          islandBackConfig
+        );
+        const leftTrimCm = leftTrimMm / 10;
+        const rightTrimCm = rightTrimMm / 10;
+        const backLeftCoverExtCm = Math.max(0, leftCoverThickCm - leftTrimCm);
+        const backRightCoverExtCm = Math.max(0, rightCoverThickCm - rightTrimCm);
+        const flatBackLeftX = -totalLengthCm / 2 + leftTrimCm;
+        const flatBackRightX = totalLengthCm / 2 - rightTrimCm;
+        const flatBackLengthCm = Math.max(0.1, flatBackRightX - flatBackLeftX);
+        const flatBackCenterX = (flatBackLeftX + flatBackRightX) / 2;
+        const effectiveNeedsSplits = flatBackLengthCm > maxMonolithicLenCm;
         const uRunX = Math.cos(run.rotation || 0);
         const uRunZ = -Math.sin(run.rotation || 0);
         const projectCabCenterRelX = (cab: { position?: [number, number, number] }) =>
@@ -133,8 +146,8 @@ export function KitchenIslandBackPanel() {
             const rawLeft = relX - cab.width / 2;
             const rawRight = relX + cab.width / 2;
 
-            const xLeft = idx === 0 ? rawLeft - leftCoverThickCm : rawLeft;
-            const xRight = idx === run.cabinets.length - 1 ? rawRight + rightCoverThickCm : rawRight;
+            const xLeft = idx === 0 ? rawLeft - backLeftCoverExtCm : rawLeft;
+            const xRight = idx === run.cabinets.length - 1 ? rawRight + backRightCoverExtCm : rawRight;
 
             const prev = depthGroups[depthGroups.length - 1];
             if (prev && Math.abs(prev.depthCm - cabD) <= 0.5) {
@@ -333,12 +346,15 @@ export function KitchenIslandBackPanel() {
               </>
             ) : isCountertopMaterial ? (
               // === TERMINACIÓN CUBIERTA (CUARZO / PIEDRA SINTERIZADA QSTONE) ===
-              needsSplits ? (
+              effectiveNeedsSplits ? (
                 // Si excede 320cm, seccionado limpio según los módulos o tramos simétricos
                 (() => {
-                  let accumulatedX = -totalLengthCm / 2;
+                  let accumulatedX = flatBackLeftX;
                   return run.cabinets.map((cab, idx) => {
-                    const segLen = cab.width;
+                    const segLen =
+                      cab.width +
+                      (idx === 0 ? backLeftCoverExtCm : 0) +
+                      (idx === run.cabinets.length - 1 ? backRightCoverExtCm : 0);
                     const segCenterX = accumulatedX + segLen / 2;
                     accumulatedX += segLen;
                     return (
@@ -363,8 +379,8 @@ export function KitchenIslandBackPanel() {
                 })()
               ) : (
                 // Monolítico continuo de una sola pieza (<= 3200 mm)
-                <mesh position={[0, panelCenterY, localZ]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
-                  <boxGeometry args={[totalLengthCm, panelHeightCm, thicknessCm]} />
+                <mesh position={[flatBackCenterX, panelCenterY, localZ]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
+                  <boxGeometry args={[flatBackLengthCm, panelHeightCm, thicknessCm]} />
                   <meshStandardMaterial
                     key={isTransparent ? 'transp' : 'solid'}
                     color={isTransparent ? '#cbd5e1' : (stoneTexture ? '#ffffff' : stoneColor)}
@@ -380,12 +396,15 @@ export function KitchenIslandBackPanel() {
               )
             ) : (
               // === TERMINACIÓN DECORATIVA (MELAMINA / HPL DEL CONFIGURADOR) ===
-              needsSplits ? (
+              effectiveNeedsSplits ? (
                 // Si excede 244cm, seccionado continuo en los módulos con el mismo decorativo
                 (() => {
-                  let accumulatedX = -totalLengthCm / 2;
+                  let accumulatedX = flatBackLeftX;
                   return run.cabinets.map((cab, idx) => {
-                    const segLen = cab.width;
+                    const segLen =
+                      cab.width +
+                      (idx === 0 ? backLeftCoverExtCm : 0) +
+                      (idx === run.cabinets.length - 1 ? backRightCoverExtCm : 0);
                     const segCenterX = accumulatedX + segLen / 2;
                     accumulatedX += segLen;
                     return (
@@ -409,8 +428,8 @@ export function KitchenIslandBackPanel() {
               ) : (
                 // Monolítico continuo de una sola pieza corrida (<= 2440 mm)
                 <Board
-                  position={[0, panelCenterY, localZ]}
-                  args={[totalLengthCm, panelHeightCm, thicknessCm]}
+                  position={[flatBackCenterX, panelCenterY, localZ]}
+                  args={[flatBackLengthCm, panelHeightCm, thicknessCm]}
                   color={islandBackConfig.decorativeColor}
                   textureUrl={
                     islandBackConfig.decorativeColor.startsWith('#')
@@ -469,12 +488,15 @@ export function KitchenIslandBackPanel() {
                 return (
                   <group name="islandSteppedRearSocles">
                     {depthGroups.map((group, gIdx) => {
-                      const segLen = group.xRight - group.xLeft;
+                      const socleLeft = gIdx === 0 ? group.xLeft + backLeftCoverExtCm : group.xLeft;
+                      const socleRight =
+                        gIdx === depthGroups.length - 1 ? group.xRight - backRightCoverExtCm : group.xRight;
+                      const segLen = socleRight - socleLeft;
                       if (segLen <= 0.2) return null;
                       const groupRearZ = maxCabDepthCm / 2 - group.depthCm;
                       return renderSoclePiece(
                         `socle-step-grp-${run.id}-${gIdx}`,
-                        [(group.xLeft + group.xRight) / 2, socleH / 2, groupRearZ + 2],
+                        [(socleLeft + socleRight) / 2, socleH / 2, groupRearZ + 2],
                         [segLen, socleH, socleThickness]
                       );
                     })}
@@ -490,10 +512,12 @@ export function KitchenIslandBackPanel() {
               }
 
               const socleZ = -maxCabDepthCm / 2 + 2;
+              const socleFlatLen = Math.max(0.1, totalLengthCm - leftCoverThickCm - rightCoverThickCm);
+              const socleFlatCenterX = (leftCoverThickCm - rightCoverThickCm) / 2;
               return renderSoclePiece(
                 `socle-flat-${run.id}`,
-                [0, socleH / 2, socleZ],
-                [totalLengthCm, socleH, socleThickness]
+                [socleFlatCenterX, socleH / 2, socleZ],
+                [socleFlatLen, socleH, socleThickness]
               );
             })()}
 

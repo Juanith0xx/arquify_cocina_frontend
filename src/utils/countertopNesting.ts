@@ -676,6 +676,87 @@ function computeSafeSegmentLengthsMm(
 }
 
 /**
+ * Determina el descuento (mm) por extremo para la placa trasera de isla cuando existe una tapa lateral
+ * de melamina/HPL cuya profundidad sobrepasa la cara trasera del módulo extremo (voladizo o isla escalonada),
+ * evitando colisión/superposición y dejando la trasera estrictamente de tope contra la cara interior del lateral.
+ */
+export function computeIslandBackPanelEndTrimsMm(
+  run: ContinuousRunInfo,
+  config?: CountertopConfig,
+  islandBackConfig?: IslandBackConfig
+): { leftTrimMm: number; rightTrimMm: number } {
+  if (run.type !== 'island' || !run.cabinets || run.cabinets.length === 0) {
+    return { leftTrimMm: 0, rightTrimMm: 0 };
+  }
+
+  const leftCoverThickMm = run.leftCoverThickMm || 0;
+  const rightCoverThickMm = run.rightCoverThickMm || 0;
+  if (leftCoverThickMm <= 0 && rightCoverThickMm <= 0) {
+    return { leftTrimMm: 0, rightTrimMm: 0 };
+  }
+
+  const firstCab = run.cabinets[0];
+  const lastCab = run.cabinets[run.cabinets.length - 1];
+  const maxCabDepthCm = Math.max(...run.cabinets.map((c) => Number(c.depth) || 60));
+  const hasMixedDepth = run.cabinets.some(
+    (c) => Math.abs((Number(c.depth) || 60) - maxCabDepthCm) > 0.5
+  );
+  const useSteppedMode =
+    hasMixedDepth && (islandBackConfig?.steppedLayoutMode || 'stepped') === 'stepped';
+
+  const isCountertopMaterial = islandBackConfig?.materialType === 'countertop';
+  const runOv = config?.runOverrides?.[run.id];
+  const isWaterLeft =
+    runOv?.waterfallLeft !== undefined
+      ? runOv.waterfallLeft
+      : (config?.islandWaterfallLeft ?? config?.waterfallLeft ?? false);
+  const isWaterRight =
+    runOv?.waterfallRight !== undefined
+      ? runOv.waterfallRight
+      : (config?.islandWaterfallRight ?? config?.waterfallRight ?? false);
+
+  const hasConfigSideLeft =
+    !isCountertopMaterial &&
+    Boolean(islandBackConfig?.sidesEnabled) &&
+    islandBackConfig?.sideLeftEnabled !== false &&
+    !isWaterLeft &&
+    !firstCab?.leftCoverPanel?.enabled;
+  const hasConfigSideRight =
+    !isCountertopMaterial &&
+    Boolean(islandBackConfig?.sidesEnabled) &&
+    islandBackConfig?.sideRightEnabled !== false &&
+    !isWaterRight &&
+    !lastCab?.rightCoverPanel?.enabled;
+
+  const configSideDepthCm = islandBackConfig?.sideDepthCm ?? maxCabDepthCm;
+
+  const leftSideDepthCm = firstCab?.leftCoverPanel?.enabled
+    ? (firstCab.leftCoverPanel.depth || (Number(firstCab.depth) || 60))
+    : hasConfigSideLeft
+      ? configSideDepthCm
+      : 0;
+  const rightSideDepthCm = lastCab?.rightCoverPanel?.enabled
+    ? (lastCab.rightCoverPanel.depth || (Number(lastCab.depth) || 60))
+    : hasConfigSideRight
+      ? configSideDepthCm
+      : 0;
+
+  const leftBackRefDepthCm = useSteppedMode ? (Number(firstCab.depth) || 60) : maxCabDepthCm;
+  const rightBackRefDepthCm = useSteppedMode ? (Number(lastCab.depth) || 60) : maxCabDepthCm;
+
+  return {
+    leftTrimMm:
+      leftCoverThickMm > 0 && leftSideDepthCm > leftBackRefDepthCm + 0.05
+        ? leftCoverThickMm
+        : 0,
+    rightTrimMm:
+      rightCoverThickMm > 0 && rightSideDepthCm > rightBackRefDepthCm + 0.05
+        ? rightCoverThickMm
+        : 0,
+  };
+}
+
+/**
  * Agrupa gabinetes adyacentes y alineados en corridas continuas (runs).
  */
 export function detectContinuousCabinetRuns(
@@ -1620,7 +1701,8 @@ export function generateCountertopPieces(
 
     // 5. Panel Trasero Trasdosado Continuo de Isla (en material de cubierta, siempre a piso)
     if (isIsland && islandBackConfig?.enabled && islandBackConfig.materialType === 'countertop') {
-      const panelLengthMm = run.totalLengthMm;
+      const { leftTrimMm, rightTrimMm } = computeIslandBackPanelEndTrimsMm(run, config, islandBackConfig);
+      const panelLengthMm = Math.max(100, run.totalLengthMm - leftTrimMm - rightTrimMm);
       const panelHeightMm = run.heightMm; // estrictamente a piso
       pieces.push({
         id: `${prefix}-TRASERA-ISLA`,
