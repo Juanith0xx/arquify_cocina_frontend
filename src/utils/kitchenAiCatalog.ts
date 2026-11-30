@@ -456,8 +456,10 @@ export function buildCurrentKitchenStateSummary() {
   const wallLabelById = new Map<string, string>();
   walls.forEach((w) => wallLabelById.set(w.id, w.label));
 
-  const islandCab = (s.cabinets || []).find((c) => c.type === 'island');
-  const islandMinDepthCm = islandCab?.depth || 60;
+  const islandCabs = (s.cabinets || []).filter((c) => c.type === 'island');
+  const islandDepths = islandCabs.map((c) => Number(c.depth) || 60);
+  const islandMinDepthCm = islandDepths.length > 0 ? Math.min(...islandDepths) : 60;
+  const islandMaxCabDepthCm = islandDepths.length > 0 ? Math.max(...islandDepths) : 60;
   const runOverrides = s.countertopConfig.runOverrides;
   const islandRunOverhangBackOverride = runOverrides
     ? Object.keys(runOverrides)
@@ -470,7 +472,7 @@ export function buildCurrentKitchenStateSummary() {
     s.countertopConfig.islandOverhangBackCm ??
     s.countertopConfig.islandOverhangCm ??
     30;
-  const islandMaxSideDepthCm = islandMinDepthCm + islandOverhangCm;
+  const islandMaxSideDepthCm = islandMaxCabDepthCm + islandOverhangCm;
   const approvedBoardTextures = getApprovedBoardTextures();
   const islandBackTexMatch = approvedBoardTextures.find(
     (t) => t.url.toLowerCase() === (s.islandBackConfig.decorativeColor || '').toLowerCase()
@@ -598,7 +600,7 @@ export function buildCurrentKitchenStateSummary() {
         sidesEnabled: Boolean(s.islandBackConfig.sidesEnabled),
         sideLeftEnabled: s.islandBackConfig.sideLeftEnabled !== false,
         sideRightEnabled: s.islandBackConfig.sideRightEnabled !== false,
-        sideDepthCm: s.islandBackConfig.sideDepthCm ?? islandMinDepthCm,
+        sideDepthCm: s.islandBackConfig.sideDepthCm ?? islandMaxCabDepthCm,
         sideDepthRangeCm: [islandMinDepthCm, islandMaxSideDepthCm],
         sideHeightMode: s.islandBackConfig.sideHeightMode || s.islandBackConfig.heightMode,
       },

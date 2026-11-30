@@ -406,7 +406,29 @@ function buildCoverPanelFromInput(
   };
 
   if (cab.type === 'island' && input.depthCm !== undefined && Number.isFinite(Number(input.depthCm))) {
-    nextPanel.depth = Math.round(clamp(Number(input.depthCm), cab.depth, cab.depth + 45) * 10) / 10;
+    const st = useKitchenStore.getState();
+    const islandCabs = st.cabinets.filter((c) => c.type === 'island');
+    const maxIslandCabDepth = Math.max(
+      cab.depth,
+      ...islandCabs.map((c) => Number(c.depth) || 60)
+    );
+    const runOverrides = st.countertopConfig?.runOverrides;
+    const runBackOverride = runOverrides
+      ? Object.keys(runOverrides)
+          .filter((runId) => runId.startsWith('ISL-'))
+          .map((runId) => runOverrides[runId]?.overhangBackCm)
+          .find((val): val is number => val !== undefined)
+      : undefined;
+    const effectiveRearOverhang =
+      runBackOverride ??
+      st.countertopConfig?.islandOverhangBackCm ??
+      st.countertopConfig?.islandOverhangCm ??
+      30;
+    const maxAllowedCoverDepth = Math.min(
+      180,
+      Math.max(cab.depth + 45, maxIslandCabDepth + effectiveRearOverhang)
+    );
+    nextPanel.depth = Math.round(clamp(Number(input.depthCm), cab.depth, maxAllowedCoverDepth) * 10) / 10;
   } else if (existing?.depth !== undefined) {
     nextPanel.depth = existing.depth;
   }
@@ -1664,9 +1686,10 @@ function applyFinishesToStore(
     if (applyIslandOverhangBackCm !== undefined) {
       const latestSt = useKitchenStore.getState();
       if (latestSt.islandBackConfig?.sidesEnabled && latestSt.islandBackConfig.sideDepthCm !== undefined) {
-        const islandCab = latestSt.cabinets.find((c) => c.type === 'island');
-        const minDepth = islandCab?.depth || 60;
-        const maxDepth = minDepth + applyIslandOverhangBackCm;
+        const islandCabs = latestSt.cabinets.filter((c) => c.type === 'island');
+        const maxCabDepth =
+          islandCabs.length > 0 ? Math.max(...islandCabs.map((c) => Number(c.depth) || 60)) : 60;
+        const maxDepth = maxCabDepth + applyIslandOverhangBackCm;
         if (latestSt.islandBackConfig.sideDepthCm > maxDepth) {
           latestSt.setIslandBackConfig({ sideDepthCm: Math.round(maxDepth) });
         }
@@ -1853,11 +1876,23 @@ function applyFinishesToStore(
         }
 
         if (ib.sideDepthCm !== undefined && Number.isFinite(Number(ib.sideDepthCm))) {
-          const islandCab = latestSt.cabinets.find((c) => c.type === 'island');
-          const minDepth = islandCab?.depth || 60;
+          const islandCabs = latestSt.cabinets.filter((c) => c.type === 'island');
+          const islandDepths = islandCabs.map((c) => Number(c.depth) || 60);
+          const minDepth = islandDepths.length > 0 ? Math.min(...islandDepths) : 60;
+          const maxCabDepth = islandDepths.length > 0 ? Math.max(...islandDepths) : 60;
+          const runOverrides = latestSt.countertopConfig.runOverrides;
+          const runBackOverride = runOverrides
+            ? Object.keys(runOverrides)
+                .filter((runId) => runId.startsWith('ISL-'))
+                .map((runId) => runOverrides[runId]?.overhangBackCm)
+                .find((val): val is number => val !== undefined)
+            : undefined;
           const overhang =
-            latestSt.countertopConfig.islandOverhangBackCm ?? latestSt.countertopConfig.islandOverhangCm ?? 30;
-          const maxDepth = minDepth + overhang;
+            runBackOverride ??
+            latestSt.countertopConfig.islandOverhangBackCm ??
+            latestSt.countertopConfig.islandOverhangCm ??
+            30;
+          const maxDepth = maxCabDepth + overhang;
           updates.sideDepthCm = Math.round(clamp(Number(ib.sideDepthCm), minDepth, maxDepth));
         }
 

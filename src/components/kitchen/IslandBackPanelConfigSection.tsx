@@ -117,7 +117,18 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
   const stepReturnMat =
     islandBackConfig.stepReturnDecorativeMaterial || islandBackConfig.decorativeMaterial || 'melamina';
 
-  const overhang = countertopConfig.islandOverhangCm ?? 30;
+  const runOverrides = countertopConfig.runOverrides;
+  const runBackOverride = runOverrides
+    ? Object.keys(runOverrides)
+        .filter((runId) => runId.startsWith('ISL-'))
+        .map((runId) => runOverrides[runId]?.overhangBackCm)
+        .find((val): val is number => val !== undefined)
+    : undefined;
+  const overhang =
+    runBackOverride ??
+    countertopConfig.islandOverhangBackCm ??
+    countertopConfig.islandOverhangCm ??
+    30;
   const maxDepth = minDepth + overhang;
   const currentSideDepth = islandBackConfig.sideDepthCm ?? minDepth;
 
