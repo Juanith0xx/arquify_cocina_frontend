@@ -732,9 +732,10 @@ export function detectContinuousCabinetRuns(
 
   // Encontrar vecino derecho (en islas admite también contacto en la línea frontal cuando difieren en profundidad)
   const findRightNeighbor = (cab: CabinetType, list: CabinetType[]) => {
+    if (!cab.position) return undefined;
     const { right, frontRight } = getFlanks(cab);
     return list.find((other) => {
-      if (other.id === cab.id || !areCollinear(cab, other)) return false;
+      if (other.id === cab.id || !other.position || !areCollinear(cab, other)) return false;
       const otherFlanks = getFlanks(other);
       return (
         dist(right, otherFlanks.left) < 4.5 ||
@@ -745,9 +746,10 @@ export function detectContinuousCabinetRuns(
 
   // Encontrar vecino izquierdo
   const findLeftNeighbor = (cab: CabinetType, list: CabinetType[]) => {
+    if (!cab.position) return undefined;
     const { left, frontLeft } = getFlanks(cab);
     return list.find((other) => {
-      if (other.id === cab.id || !areCollinear(cab, other)) return false;
+      if (other.id === cab.id || !other.position || !areCollinear(cab, other)) return false;
       const otherFlanks = getFlanks(other);
       return (
         dist(left, otherFlanks.right) < 4.5 ||

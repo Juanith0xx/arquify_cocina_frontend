@@ -54,14 +54,17 @@ export function KitchenIslandBackPanel() {
   return (
     <group name="kitchenIslandBackPanels">
       {islandRuns.map((run) => {
+        if (!run.cabinets || run.cabinets.length === 0) return null;
         const totalLengthCm = run.totalLengthMm / 10;
-        const maxCabDepthCm = Math.max(...run.cabinets.map((c) => c.depth || 60));
+        const maxCabDepthCm = Math.max(...run.cabinets.map((c) => Number(c.depth) || 60));
         const hasMixedDepth = run.cabinets.some(
-          (c) => Math.abs((c.depth || 60) - maxCabDepthCm) > 0.5
+          (c) => Math.abs((Number(c.depth) || 60) - maxCabDepthCm) > 0.5
         );
         const steppedLayoutMode = islandBackConfig.steppedLayoutMode || 'stepped';
         const useSteppedMode = hasMixedDepth && steppedLayoutMode === 'stepped';
         const cabTopY = (run.heightMm || 850) / 10;
+        const safeDecorativeColor = islandBackConfig.decorativeColor || '#FFFFFF';
+        const safeDecorativeMaterial = islandBackConfig.decorativeMaterial || 'melamina';
 
         let panelHeightCm: number;
         let panelCenterY: number;
@@ -98,12 +101,12 @@ export function KitchenIslandBackPanel() {
           : (islandBackConfig.thicknessCm || 1.8);
         const returnDecorativeColor =
           stepReturnMode === 'decorative'
-            ? (islandBackConfig.stepReturnDecorativeColor || islandBackConfig.decorativeColor)
-            : islandBackConfig.decorativeColor;
+            ? (islandBackConfig.stepReturnDecorativeColor || safeDecorativeColor)
+            : safeDecorativeColor;
         const returnDecorativeMaterial =
           stepReturnMode === 'decorative'
-            ? (islandBackConfig.stepReturnDecorativeMaterial || islandBackConfig.decorativeMaterial)
-            : islandBackConfig.decorativeMaterial;
+            ? (islandBackConfig.stepReturnDecorativeMaterial || safeDecorativeMaterial)
+            : safeDecorativeMaterial;
         const returnHeightCm = isReturnCountertop ? cabTopY : panelHeightCm;
         const returnCenterY = isReturnCountertop ? cabTopY / 2 : panelCenterY;
 
@@ -248,13 +251,13 @@ export function KitchenIslandBackPanel() {
                         key={`dec-step-grp-${run.id}-${gIdx}`}
                         position={[centerX, panelCenterY, groupPanelZ]}
                         args={[effLen, panelHeightCm, thicknessCm]}
-                        color={islandBackConfig.decorativeColor}
+                        color={safeDecorativeColor}
                         textureUrl={
-                          islandBackConfig.decorativeColor.startsWith('#')
+                          safeDecorativeColor.startsWith('#')
                             ? undefined
-                            : islandBackConfig.decorativeColor
+                            : safeDecorativeColor
                         }
-                        materialType={islandBackConfig.decorativeMaterial}
+                        materialType={safeDecorativeMaterial}
                         isFrontPanel={true}
                         grainDirection={islandBackConfig.grainDirection || 'vertical'}
                       />
@@ -280,13 +283,13 @@ export function KitchenIslandBackPanel() {
                             key={`dec-step-seg-${cabSeg.id}-${cIdx}`}
                             position={[segCenterX, panelCenterY, groupPanelZ]}
                             args={[Math.max(0.1, segLen - 0.02), panelHeightCm, thicknessCm]}
-                            color={islandBackConfig.decorativeColor}
+                            color={safeDecorativeColor}
                             textureUrl={
-                              islandBackConfig.decorativeColor.startsWith('#')
+                              safeDecorativeColor.startsWith('#')
                                 ? undefined
-                                : islandBackConfig.decorativeColor
+                                : safeDecorativeColor
                             }
-                            materialType={islandBackConfig.decorativeMaterial}
+                            materialType={safeDecorativeMaterial}
                             isFrontPanel={true}
                             grainDirection={islandBackConfig.grainDirection || 'vertical'}
                           />

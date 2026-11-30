@@ -113,9 +113,9 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
   const steppedLayoutMode = islandBackConfig.steppedLayoutMode || 'stepped';
   const stepReturnMaterialMode = islandBackConfig.stepReturnMaterialMode || 'same_as_back';
   const stepReturnColor =
-    islandBackConfig.stepReturnDecorativeColor || islandBackConfig.decorativeColor;
+    islandBackConfig.stepReturnDecorativeColor || islandBackConfig.decorativeColor || '#FFFFFF';
   const stepReturnMat =
-    islandBackConfig.stepReturnDecorativeMaterial || islandBackConfig.decorativeMaterial;
+    islandBackConfig.stepReturnDecorativeMaterial || islandBackConfig.decorativeMaterial || 'melamina';
 
   const overhang = countertopConfig.islandOverhangCm ?? 30;
   const maxDepth = minDepth + overhang;

@@ -839,18 +839,20 @@ function SimulatedPreviewCountertopMesh({
     shape.closePath();
 
     if (cutoutW > 0 && cutoutD > 0) {
-      const hole = new THREE.Path();
       const margin = 0.4;
       const hLeft = Math.max(-halfW + margin, -cutoutW / 2);
       const hRight = Math.min(halfW - margin, cutoutW / 2);
       const hBack = Math.max(-halfD + margin, cutoutLocalZ - cutoutD / 2);
       const hFront = Math.min(halfD - margin, cutoutLocalZ + cutoutD / 2);
-      hole.moveTo(hLeft, hBack);
-      hole.lineTo(hRight, hBack);
-      hole.lineTo(hRight, hFront);
-      hole.lineTo(hLeft, hFront);
-      hole.closePath();
-      shape.holes.push(hole);
+      if (hRight - hLeft > 1 && hFront - hBack > 1) {
+        const hole = new THREE.Path();
+        hole.moveTo(hLeft, hBack);
+        hole.lineTo(hRight, hBack);
+        hole.lineTo(hRight, hFront);
+        hole.lineTo(hLeft, hFront);
+        hole.closePath();
+        shape.holes.push(hole);
+      }
     }
 
     const g = new THREE.ExtrudeGeometry(shape, {

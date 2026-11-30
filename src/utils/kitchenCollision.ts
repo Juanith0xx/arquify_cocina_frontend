@@ -963,7 +963,10 @@ export function resolvePlacement({
       const rightDist = (cab.width + cabWidth) / 2;
       const leftDist = -(cab.width + cabWidth) / 2;
       // En muebles isla, enrasar la línea frontal (puertas/cajones) cuando las profundidades difieren
-      const frontAlignOffset = cabType === 'island' ? (cab.depth - cabDepth) / 2 : 0;
+      const frontAlignOffset =
+        cabType === 'island' && cab.type === 'island'
+          ? ((Number(cab.depth) || 60) - (Number(cabDepth) || 60)) / 2
+          : 0;
 
       const candidateRight: [number, number, number] = [
         cab.position[0] + rightDist * uX[0] + frontAlignOffset * nFront[0],
