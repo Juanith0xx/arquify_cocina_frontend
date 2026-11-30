@@ -681,6 +681,7 @@ export function KitchenModuleContextMenu({
       case 'leftCoverPanel':
         updateCabinet(activeCabinetId, {
           leftCoverPanel: {
+            ...activeCabinet.leftCoverPanel,
             enabled: true,
             extendToFloor: activeCabinet.leftCoverPanel?.extendToFloor ?? false,
             color: url,
@@ -692,6 +693,7 @@ export function KitchenModuleContextMenu({
       case 'rightCoverPanel':
         updateCabinet(activeCabinetId, {
           rightCoverPanel: {
+            ...activeCabinet.rightCoverPanel,
             enabled: true,
             extendToFloor: activeCabinet.rightCoverPanel?.extendToFloor ?? false,
             color: url,
@@ -910,6 +912,26 @@ export function KitchenModuleContextMenu({
     if (target === 'drawerInner') return drawerInnerColor?.toLowerCase() === url.toLowerCase();
     if (target === 'shelves') return shelfColor?.toLowerCase() === url.toLowerCase();
     if (target === 'back') return backColor?.toLowerCase() === url.toLowerCase();
+    if (target === 'leftCoverPanel') {
+      const leftColor = activeCabinet.leftCoverPanel?.color || doorColor;
+      return leftColor?.toLowerCase() === url.toLowerCase();
+    }
+    if (target === 'rightCoverPanel') {
+      const rightColor = activeCabinet.rightCoverPanel?.color || doorColor;
+      return rightColor?.toLowerCase() === url.toLowerCase();
+    }
+    if (target === 'coverPanels') {
+      const leftEnabled = Boolean(activeCabinet.leftCoverPanel?.enabled);
+      const rightEnabled = Boolean(activeCabinet.rightCoverPanel?.enabled);
+      const leftColor = activeCabinet.leftCoverPanel?.color || doorColor;
+      const rightColor = activeCabinet.rightCoverPanel?.color || doorColor;
+      if (leftEnabled && rightEnabled) {
+        return leftColor?.toLowerCase() === url.toLowerCase() && rightColor?.toLowerCase() === url.toLowerCase();
+      }
+      if (leftEnabled) return leftColor?.toLowerCase() === url.toLowerCase();
+      if (rightEnabled) return rightColor?.toLowerCase() === url.toLowerCase();
+      return false;
+    }
     if (target === 'all') return doorColor?.toLowerCase() === url.toLowerCase() && structColor?.toLowerCase() === url.toLowerCase();
     return doorColor?.toLowerCase() === url.toLowerCase();
   };
@@ -2628,6 +2650,7 @@ export function KitchenModuleContextMenu({
                           color: activeCabinet.leftCoverPanel?.color,
                           material: activeCabinet.leftCoverPanel?.material,
                           thickness: activeCabinet.leftCoverPanel?.thickness,
+                          depth: activeCabinet.leftCoverPanel?.depth,
                         } : { enabled: false },
                         rightCoverPanel: preset.r ? {
                           enabled: true,
@@ -2635,6 +2658,7 @@ export function KitchenModuleContextMenu({
                           color: activeCabinet.rightCoverPanel?.color,
                           material: activeCabinet.rightCoverPanel?.material,
                           thickness: activeCabinet.rightCoverPanel?.thickness,
+                          depth: activeCabinet.rightCoverPanel?.depth,
                         } : { enabled: false }
                       });
                     }}
@@ -2671,7 +2695,8 @@ export function KitchenModuleContextMenu({
                           extendToFloor: activeCabinet.leftCoverPanel?.extendToFloor ?? false,
                           color: activeCabinet.leftCoverPanel?.color,
                           material: activeCabinet.leftCoverPanel?.material,
-                          thickness: activeCabinet.leftCoverPanel?.thickness
+                          thickness: activeCabinet.leftCoverPanel?.thickness,
+                          depth: activeCabinet.leftCoverPanel?.depth
                         } : { enabled: false }
                       });
                     }}
@@ -2717,6 +2742,9 @@ export function KitchenModuleContextMenu({
                       onClick={() => {
                         setTargetZone('leftCoverPanel');
                         setOpenSections(prev => ({ ...prev, finishes: true }));
+                        requestAnimationFrame(() => {
+                          document.getElementById('accordion-finishes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        });
                       }}
                       className={`py-1 px-2 rounded-md text-[9px] font-bold transition-all cursor-pointer ${
                         activeCabinet.leftCoverPanel.color
@@ -2773,7 +2801,8 @@ export function KitchenModuleContextMenu({
                           extendToFloor: activeCabinet.rightCoverPanel?.extendToFloor ?? false,
                           color: activeCabinet.rightCoverPanel?.color,
                           material: activeCabinet.rightCoverPanel?.material,
-                          thickness: activeCabinet.rightCoverPanel?.thickness
+                          thickness: activeCabinet.rightCoverPanel?.thickness,
+                          depth: activeCabinet.rightCoverPanel?.depth
                         } : { enabled: false }
                       });
                     }}
@@ -2819,6 +2848,9 @@ export function KitchenModuleContextMenu({
                       onClick={() => {
                         setTargetZone('rightCoverPanel');
                         setOpenSections(prev => ({ ...prev, finishes: true }));
+                        requestAnimationFrame(() => {
+                          document.getElementById('accordion-finishes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        });
                       }}
                       className={`py-1 px-2 rounded-md text-[9px] font-bold transition-all cursor-pointer ${
                         activeCabinet.rightCoverPanel.color
@@ -2989,12 +3021,6 @@ export function KitchenModuleContextMenu({
                     ? { ...activeCabinet.rightCoverPanel, depth: clampedDepth }
                     : activeCabinet.rightCoverPanel,
                 });
-                setIslandBackConfig({
-                  sidesEnabled: true,
-                  sideDepthCm: clampedDepth,
-                  sideLeftEnabled: !!activeCabinet.leftCoverPanel?.enabled,
-                  sideRightEnabled: !!activeCabinet.rightCoverPanel?.enabled,
-                });
               };
 
               return (
@@ -3077,7 +3103,9 @@ export function KitchenModuleContextMenu({
                   { id: 'shelves', label: 'Repisas' },
                   { id: 'back', label: 'Trasera / Fondo' },
                 ].map(part => {
-                  const isSelected = targetZone === part.id;
+                  const isSelected =
+                    targetZone === part.id ||
+                    (part.id === 'coverPanels' && (targetZone === 'leftCoverPanel' || targetZone === 'rightCoverPanel'));
                   return (
                     <button 
                       key={part.id}
@@ -3098,6 +3126,24 @@ export function KitchenModuleContextMenu({
                   );
                 })}
               </div>
+
+              {(targetZone === 'leftCoverPanel' || targetZone === 'rightCoverPanel' || targetZone === 'coverPanels') && (
+                <div className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-semibold ${
+                  isLight
+                    ? 'bg-orange-50 border-orange-200 text-orange-900'
+                    : 'bg-orange-500/15 border-orange-500/30 text-orange-300'
+                }`}>
+                  Editando acabado de:{' '}
+                  <strong>
+                    {targetZone === 'leftCoverPanel'
+                      ? 'Tapa Lateral Izquierda'
+                      : targetZone === 'rightCoverPanel'
+                        ? 'Tapa Lateral Derecha'
+                        : 'Tapas Laterales Activas'}
+                  </strong>
+                  . Selecciona un decorativo del catálogo inferior.
+                </div>
+              )}
 
               {/* Panel de Opciones Específicas de Trasera / Fondo para el módulo seleccionado */}
               {targetZone === 'back' && (

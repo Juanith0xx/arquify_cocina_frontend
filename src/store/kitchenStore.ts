@@ -457,22 +457,35 @@ function resolveCabinetsWithResize(
     updatedTarget.width = Math.min(30, Math.max(15, updatedTarget.width));
   }
 
-  // Helper to get left and right flanks in XZ
+  // Helper to get left and right flanks in XZ (Three.js: uX = [cos, -sin], nFront = [sin, cos])
   const getFlanks = (cab: CabinetType) => {
-    const cCos = Math.cos(cab.rotation || 0);
-    const cSin = Math.sin(cab.rotation || 0);
+    const rot = cab.rotation || 0;
+    const cCos = Math.cos(rot);
+    const cSin = Math.sin(rot);
     const left: [number, number] = [
       cab.position[0] - (cab.width / 2) * cCos,
-      cab.position[2] - (cab.width / 2) * cSin,
+      cab.position[2] + (cab.width / 2) * cSin,
     ];
     const right: [number, number] = [
       cab.position[0] + (cab.width / 2) * cCos,
-      cab.position[2] + (cab.width / 2) * cSin,
+      cab.position[2] - (cab.width / 2) * cSin,
     ];
-    return { left, right };
+    const halfD = (cab.depth || 60) / 2;
+    const frontLeft: [number, number] = [
+      left[0] + halfD * cSin,
+      left[1] + halfD * cCos,
+    ];
+    const frontRight: [number, number] = [
+      right[0] + halfD * cSin,
+      right[1] + halfD * cCos,
+    ];
+    return { left, right, frontLeft, frontRight };
   };
 
   const dist = (p1: [number, number], p2: [number, number]) => Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+
+  const isAlignedRotation = (c1: CabinetType, c2: CabinetType) =>
+    Math.cos((c1.rotation || 0) - (c2.rotation || 0)) > 0.92;
 
   // Helper to check if two cabinets share vertical space (overlap along Y axis > 10 cm)
   const hasVerticalOverlap = (c1: CabinetType, c2: CabinetType) => {
@@ -483,25 +496,37 @@ function resolveCabinetsWithResize(
     return (Math.min(max1, max2) - Math.max(min1, min2)) > 10;
   };
 
-  // Find left neighbor of a cabinet
+  // Find left neighbor of a cabinet (en islas admite contacto por línea frontal cuando difieren en profundidad)
   const findLeftNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { left } = getFlanks(cab);
+    const { left, frontLeft } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id) return false;
       if (!hasVerticalOverlap(cab, other)) return false;
       const otherFlanks = getFlanks(other);
-      return dist(left, otherFlanks.right) < 4;
+      return (
+        dist(left, otherFlanks.right) < 4 ||
+        (cab.type === 'island' &&
+          other.type === 'island' &&
+          isAlignedRotation(cab, other) &&
+          dist(frontLeft, otherFlanks.frontRight) < 4.5)
+      );
     });
   };
 
-  // Find right neighbor of a cabinet
+  // Find right neighbor of a cabinet (en islas admite contacto por línea frontal cuando difieren en profundidad)
   const findRightNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { right } = getFlanks(cab);
+    const { right, frontRight } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id) return false;
       if (!hasVerticalOverlap(cab, other)) return false;
       const otherFlanks = getFlanks(other);
-      return dist(right, otherFlanks.left) < 4;
+      return (
+        dist(right, otherFlanks.left) < 4 ||
+        (cab.type === 'island' &&
+          other.type === 'island' &&
+          isAlignedRotation(cab, other) &&
+          dist(frontRight, otherFlanks.frontLeft) < 4.5)
+      );
     });
   };
 
@@ -594,7 +619,7 @@ function resolveCabinetsWithResize(
   const rot = target.rotation || 0;
   const cos = Math.cos(rot);
   const sin = Math.sin(rot);
-  const u: [number, number] = [cos, sin];
+  const u: [number, number] = [cos, -sin];
 
   // Build left chain (all continuous neighbors to the left)
   const leftChain: CabinetType[] = [];

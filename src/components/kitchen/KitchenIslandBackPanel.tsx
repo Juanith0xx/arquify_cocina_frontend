@@ -110,9 +110,15 @@ export function KitchenIslandBackPanel() {
         const returnHeightCm = isReturnCountertop ? cabTopY : panelHeightCm;
         const returnCenterY = isReturnCountertop ? cabTopY / 2 : panelCenterY;
 
-        // Construcción de grupos consecutivos por profundidad y retornos perpendiculares sin solapamiento
+        // Construcción de grupos consecutivos por profundidad y retornos perpendiculares proyectando posición real de cada módulo
         const leftCoverThickCm = (run.leftCoverThickMm || 0) / 10;
-        let cursorX = -totalLengthCm / 2 + leftCoverThickCm;
+        const rightCoverThickCm = (run.rightCoverThickMm || 0) / 10;
+        const uRunX = Math.cos(run.rotation || 0);
+        const uRunZ = -Math.sin(run.rotation || 0);
+        const projectCabCenterRelX = (cab: { position?: [number, number, number] }) =>
+          ((cab.position?.[0] ?? 0) - run.centerWorld[0]) * uRunX +
+          ((cab.position?.[2] ?? 0) - run.centerWorld[2]) * uRunZ;
+
         const depthGroups: {
           depthCm: number;
           xLeft: number;
@@ -123,12 +129,12 @@ export function KitchenIslandBackPanel() {
         if (useSteppedMode) {
           run.cabinets.forEach((cab, idx) => {
             const cabD = cab.depth || 60;
-            const rawLeft = cursorX;
-            const rawRight = cursorX + cab.width;
-            cursorX = rawRight;
+            const relX = projectCabCenterRelX(cab);
+            const rawLeft = relX - cab.width / 2;
+            const rawRight = relX + cab.width / 2;
 
-            const xLeft = idx === 0 ? -totalLengthCm / 2 : rawLeft;
-            const xRight = idx === run.cabinets.length - 1 ? totalLengthCm / 2 : rawRight;
+            const xLeft = idx === 0 ? rawLeft - leftCoverThickCm : rawLeft;
+            const xRight = idx === run.cabinets.length - 1 ? rawRight + rightCoverThickCm : rawRight;
 
             const prev = depthGroups[depthGroups.length - 1];
             if (prev && Math.abs(prev.depthCm - cabD) <= 0.5) {
@@ -164,7 +170,7 @@ export function KitchenIslandBackPanel() {
           for (let i = 0; i < depthGroups.length - 1; i++) {
             const leftG = depthGroups[i];
             const rightG = depthGroups[i + 1];
-            const xJ = leftG.xRight;
+            const xJ = leftG.depthCm > rightG.depthCm ? leftG.xRight : rightG.xLeft;
             const rearZLeft = maxCabDepthCm / 2 - leftG.depthCm;
             const rearZRight = maxCabDepthCm / 2 - rightG.depthCm;
 
@@ -493,8 +499,16 @@ export function KitchenIslandBackPanel() {
 
             {/* === COSTADOS / LATERALES DECORATIVOS DE ISLA (MELAMINA / HPL / MDF LAMINADO) === */}
             {!isCountertopMaterial && islandBackConfig.sidesEnabled && (() => {
-              const sideLeft = islandBackConfig.sideLeftEnabled !== false && !countertopConfig.waterfallLeft;
-              const sideRight = islandBackConfig.sideRightEnabled !== false && !countertopConfig.waterfallRight;
+              const firstCab = run.cabinets[0];
+              const lastCab = run.cabinets[run.cabinets.length - 1];
+              const sideLeft =
+                islandBackConfig.sideLeftEnabled !== false &&
+                !countertopConfig.waterfallLeft &&
+                !firstCab?.leftCoverPanel?.enabled;
+              const sideRight =
+                islandBackConfig.sideRightEnabled !== false &&
+                !countertopConfig.waterfallRight &&
+                !lastCab?.rightCoverPanel?.enabled;
               const sideDepthCm = islandBackConfig.sideDepthCm ?? maxCabDepthCm;
               const sideHeightMode = islandBackConfig.sideHeightMode || effectiveHeightMode;
 
@@ -512,8 +526,14 @@ export function KitchenIslandBackPanel() {
 
               // Posición Z: El frente común de la isla está en +maxCabDepthCm/2 y el panel corre hacia el fondo
               const localSideZ = (maxCabDepthCm / 2) - (sideDepthCm / 2);
-              const localLeftX = -totalLengthCm / 2 - thicknessCm / 2;
-              const localRightX = totalLengthCm / 2 + thicknessCm / 2;
+              const firstLeftEdge = firstCab
+                ? projectCabCenterRelX(firstCab) - firstCab.width / 2
+                : -totalLengthCm / 2;
+              const lastRightEdge = lastCab
+                ? projectCabCenterRelX(lastCab) + lastCab.width / 2
+                : totalLengthCm / 2;
+              const localLeftX = firstLeftEdge - thicknessCm / 2;
+              const localRightX = lastRightEdge + thicknessCm / 2;
 
               return (
                 <group name="islandDecorativeSidePanels">
