@@ -683,12 +683,45 @@ export function detectContinuousCabinetRuns(
   config?: CountertopConfig,
   walls?: { id: string; start: [number, number]; end: [number, number]; thickness?: number }[],
   architecturalElements?: ArchitecturalElement[],
-  roomConfig?: any
+  roomConfig?: any,
+  islandBackConfig?: IslandBackConfig
 ): ContinuousRunInfo[] {
   const eligible = cabinets.filter(
     (c) => (c.type === 'base' || c.type === 'island') && !c.variant?.startsWith('deco_')
   );
   if (eligible.length === 0) return [];
+
+  const resolveEndCoverThickCm = (
+    cab: CabinetType,
+    side: 'left' | 'right',
+    isIsland: boolean,
+    runId: string
+  ) => {
+    const panel = side === 'left' ? cab.leftCoverPanel : cab.rightCoverPanel;
+    if (panel?.enabled) {
+      return panel.thickness || 1.5;
+    }
+    if (
+      isIsland &&
+      islandBackConfig?.enabled &&
+      islandBackConfig.materialType !== 'countertop' &&
+      islandBackConfig.sidesEnabled
+    ) {
+      const sideEnabled =
+        side === 'left'
+          ? islandBackConfig.sideLeftEnabled !== false
+          : islandBackConfig.sideRightEnabled !== false;
+      const override = config?.runOverrides?.[runId];
+      const isWater =
+        side === 'left'
+          ? (override?.waterfallLeft ?? config?.islandWaterfallLeft ?? config?.waterfallLeft ?? false)
+          : (override?.waterfallRight ?? config?.islandWaterfallRight ?? config?.waterfallRight ?? false);
+      if (sideEnabled && !isWater) {
+        return islandBackConfig.thicknessCm || 1.8;
+      }
+    }
+    return 0;
+  };
 
   const bType = config?.buildingType || 'casa';
   const maxSegmentLengthMm = bType === 'edificio' ? 2000 : 2500;
@@ -800,10 +833,11 @@ export function detectContinuousCabinetRuns(
         )
       );
       const heightMm = Math.round(cabTopCm * 10);
+      const runId = `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`;
       const firstCab = chain[0];
       const lastCab = chain[chain.length - 1];
-      const leftCoverThickCm = firstCab.leftCoverPanel?.enabled ? (firstCab.leftCoverPanel.thickness || 1.5) : 0;
-      const rightCoverThickCm = lastCab.rightCoverPanel?.enabled ? (lastCab.rightCoverPanel.thickness || 1.5) : 0;
+      const leftCoverThickCm = resolveEndCoverThickCm(firstCab, 'left', isIsland, runId);
+      const rightCoverThickCm = resolveEndCoverThickCm(lastCab, 'right', isIsland, runId);
       const leftCoverThickMm = Math.round(leftCoverThickCm * 10);
       const rightCoverThickMm = Math.round(rightCoverThickCm * 10);
 
@@ -866,7 +900,6 @@ export function detectContinuousCabinetRuns(
         config
       );
 
-      const runId = `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`;
       const centerWorld: [number, number, number] = [
         (effectiveStartFlank[0] + effectiveEndFlank[0]) / 2,
         chain[0].position[1] + chain[0].height / 2,
@@ -924,8 +957,9 @@ export function detectContinuousCabinetRuns(
     const cabTopCm = cab.position ? cab.position[1] + cab.height / 2 : cab.height || 85;
     const heightMm = Math.round(cabTopCm * 10);
 
-    const leftCoverThickCm = cab.leftCoverPanel?.enabled ? (cab.leftCoverPanel.thickness || 1.5) : 0;
-    const rightCoverThickCm = cab.rightCoverPanel?.enabled ? (cab.rightCoverPanel.thickness || 1.5) : 0;
+    const runId = `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`;
+    const leftCoverThickCm = resolveEndCoverThickCm(cab, 'left', isIsland, runId);
+    const rightCoverThickCm = resolveEndCoverThickCm(cab, 'right', isIsland, runId);
     const leftCoverThickMm = Math.round(leftCoverThickCm * 10);
     const rightCoverThickMm = Math.round(rightCoverThickCm * 10);
 
@@ -960,7 +994,7 @@ export function detectContinuousCabinetRuns(
     ];
 
     runs.push({
-      id: `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`,
+      id: runId,
       name: `Mueble Aislado (${totalLengthMm} mm)`,
       type: isIsland ? 'island' : 'base',
       cabinets: [cab],
@@ -1299,7 +1333,7 @@ export function generateCountertopPieces(
   const maxSegmentLengthMm = config.buildingType === 'edificio' ? 2000 : 2500;
   const pieces: CountertopPiece[] = [];
 
-  const continuousRuns = detectContinuousCabinetRuns(cabinets, config, walls, architecturalElements, roomConfig);
+  const continuousRuns = detectContinuousCabinetRuns(cabinets, config, walls, architecturalElements, roomConfig, islandBackConfig);
   if (continuousRuns.length === 0) return null;
 
   let pieceCounter = 1;

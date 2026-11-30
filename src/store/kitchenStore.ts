@@ -1278,20 +1278,68 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         let changedCountertop = false;
         let newWaterfallLeft = state.countertopConfig.waterfallLeft;
         let newWaterfallRight = state.countertopConfig.waterfallRight;
+        let newIslandWaterfallLeft = state.countertopConfig.islandWaterfallLeft;
+        let newIslandWaterfallRight = state.countertopConfig.islandWaterfallRight;
+        let newBaseWaterfallLeft = state.countertopConfig.baseWaterfallLeft;
+        let newBaseWaterfallRight = state.countertopConfig.baseWaterfallRight;
+        let nextRunOverrides = state.countertopConfig.runOverrides;
+        const isIslandCab = targetCab?.type === 'island';
+        const runPrefix = isIslandCab ? 'ISL-' : 'BASE-';
 
-        if (updates.leftCoverPanel?.enabled && state.countertopConfig.waterfallLeft) {
-          newWaterfallLeft = false;
-          changedCountertop = true;
+        if (updates.leftCoverPanel?.enabled) {
+          if (state.countertopConfig.waterfallLeft) {
+            newWaterfallLeft = false;
+            changedCountertop = true;
+          }
+          if (isIslandCab && state.countertopConfig.islandWaterfallLeft) {
+            newIslandWaterfallLeft = false;
+            changedCountertop = true;
+          }
+          if (!isIslandCab && state.countertopConfig.baseWaterfallLeft) {
+            newBaseWaterfallLeft = false;
+            changedCountertop = true;
+          }
+          if (nextRunOverrides) {
+            for (const [rId, ov] of Object.entries(nextRunOverrides)) {
+              if (rId.startsWith(runPrefix) && ov?.waterfallLeft) {
+                nextRunOverrides = { ...nextRunOverrides, [rId]: { ...ov, waterfallLeft: false } };
+                changedCountertop = true;
+              }
+            }
+          }
         }
-        if (updates.rightCoverPanel?.enabled && state.countertopConfig.waterfallRight) {
-          newWaterfallRight = false;
-          changedCountertop = true;
+        if (updates.rightCoverPanel?.enabled) {
+          if (state.countertopConfig.waterfallRight) {
+            newWaterfallRight = false;
+            changedCountertop = true;
+          }
+          if (isIslandCab && state.countertopConfig.islandWaterfallRight) {
+            newIslandWaterfallRight = false;
+            changedCountertop = true;
+          }
+          if (!isIslandCab && state.countertopConfig.baseWaterfallRight) {
+            newBaseWaterfallRight = false;
+            changedCountertop = true;
+          }
+          if (nextRunOverrides) {
+            for (const [rId, ov] of Object.entries(nextRunOverrides)) {
+              if (rId.startsWith(runPrefix) && ov?.waterfallRight) {
+                nextRunOverrides = { ...nextRunOverrides, [rId]: { ...ov, waterfallRight: false } };
+                changedCountertop = true;
+              }
+            }
+          }
         }
         if (changedCountertop) {
           nextCountertopConfig = {
             ...state.countertopConfig,
             waterfallLeft: newWaterfallLeft,
             waterfallRight: newWaterfallRight,
+            islandWaterfallLeft: newIslandWaterfallLeft,
+            islandWaterfallRight: newIslandWaterfallRight,
+            baseWaterfallLeft: newBaseWaterfallLeft,
+            baseWaterfallRight: newBaseWaterfallRight,
+            ...(nextRunOverrides !== state.countertopConfig.runOverrides ? { runOverrides: nextRunOverrides } : {}),
           };
         }
       }
@@ -1618,7 +1666,64 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       if (next.materialType === 'countertop') {
         next.heightMode = 'to_floor';
       }
-      return { islandBackConfig: next };
+      // Al activar costados laterales de melamina/HPL, desactivar cascadas laterales de cuarzo en los flancos correspondientes
+      let nextCountertopConfig = state.countertopConfig;
+      if (next.enabled && next.materialType !== 'countertop' && next.sidesEnabled) {
+        let changed = false;
+        let newWaterfallLeft = state.countertopConfig.waterfallLeft;
+        let newWaterfallRight = state.countertopConfig.waterfallRight;
+        let newIslandWaterfallLeft = state.countertopConfig.islandWaterfallLeft;
+        let newIslandWaterfallRight = state.countertopConfig.islandWaterfallRight;
+        let nextRunOverrides = state.countertopConfig.runOverrides;
+
+        if (next.sideLeftEnabled !== false) {
+          if (state.countertopConfig.islandWaterfallLeft) {
+            newIslandWaterfallLeft = false;
+            changed = true;
+          }
+          if (state.countertopConfig.waterfallLeft) {
+            newWaterfallLeft = false;
+            changed = true;
+          }
+          if (nextRunOverrides) {
+            for (const [rId, ov] of Object.entries(nextRunOverrides)) {
+              if (rId.startsWith('ISL-') && ov?.waterfallLeft) {
+                nextRunOverrides = { ...nextRunOverrides, [rId]: { ...ov, waterfallLeft: false } };
+                changed = true;
+              }
+            }
+          }
+        }
+        if (next.sideRightEnabled !== false) {
+          if (state.countertopConfig.islandWaterfallRight) {
+            newIslandWaterfallRight = false;
+            changed = true;
+          }
+          if (state.countertopConfig.waterfallRight) {
+            newWaterfallRight = false;
+            changed = true;
+          }
+          if (nextRunOverrides) {
+            for (const [rId, ov] of Object.entries(nextRunOverrides)) {
+              if (rId.startsWith('ISL-') && ov?.waterfallRight) {
+                nextRunOverrides = { ...nextRunOverrides, [rId]: { ...ov, waterfallRight: false } };
+                changed = true;
+              }
+            }
+          }
+        }
+        if (changed) {
+          nextCountertopConfig = {
+            ...state.countertopConfig,
+            waterfallLeft: newWaterfallLeft,
+            waterfallRight: newWaterfallRight,
+            islandWaterfallLeft: newIslandWaterfallLeft,
+            islandWaterfallRight: newIslandWaterfallRight,
+            ...(nextRunOverrides !== state.countertopConfig.runOverrides ? { runOverrides: nextRunOverrides } : {}),
+          };
+        }
+      }
+      return { islandBackConfig: next, countertopConfig: nextCountertopConfig };
     }),
   updateQstoneCatalogItemPrice: (id, priceM2Clp) =>
     set((state) => ({

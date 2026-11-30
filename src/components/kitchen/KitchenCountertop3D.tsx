@@ -981,7 +981,7 @@ function ContinuousSlabSegmentMesh({
 // =========================================================================
 export function KitchenCountertop3D() {
   const isTransparent = useStore((state) => state.isTransparent);
-  const { countertopConfig, qstoneCatalog, cabinets, walls, architecturalElements, roomConfig } = useKitchenStore();
+  const { countertopConfig, islandBackConfig, qstoneCatalog, cabinets, walls, architecturalElements, roomConfig } = useKitchenStore();
 
   const selectedProduct = useMemo(() => {
     return (
@@ -1020,8 +1020,8 @@ export function KitchenCountertop3D() {
 
   // Agrupamiento geométrico en corridas continuas
   const continuousRuns = useMemo(() => {
-    return detectContinuousCabinetRuns(cabinets, countertopConfig, walls, architecturalElements, roomConfig);
-  }, [cabinets, countertopConfig, walls, architecturalElements, roomConfig]);
+    return detectContinuousCabinetRuns(cabinets, countertopConfig, walls, architecturalElements, roomConfig, islandBackConfig);
+  }, [cabinets, countertopConfig, walls, architecturalElements, roomConfig, islandBackConfig]);
 
   // Si la cubierta NO está habilitada en el proyecto, renderizar ÚNICAMENTE la cubierta simulada semitransparente
   // de apoyo sobre los muebles con accesorios (lavaplatos o encimera) para que no floten en el aire y sea evidente

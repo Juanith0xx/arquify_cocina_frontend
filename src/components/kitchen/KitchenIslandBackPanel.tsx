@@ -20,9 +20,9 @@ export function KitchenIslandBackPanel() {
 
   const islandRuns = useMemo(() => {
     if (!islandBackConfig?.enabled) return [];
-    return detectContinuousCabinetRuns(cabinets, countertopConfig, walls, architecturalElements, roomConfig)
+    return detectContinuousCabinetRuns(cabinets, countertopConfig, walls, architecturalElements, roomConfig, islandBackConfig)
       .filter((r) => r.type === 'island');
-  }, [cabinets, countertopConfig, islandBackConfig?.enabled, walls, architecturalElements, roomConfig]);
+  }, [cabinets, countertopConfig, islandBackConfig, walls, architecturalElements, roomConfig]);
 
   const product = useMemo(() => {
     return qstoneCatalog.find((p) => p.id === countertopConfig.selectedProductId) || qstoneCatalog[0];
@@ -501,13 +501,22 @@ export function KitchenIslandBackPanel() {
             {!isCountertopMaterial && islandBackConfig.sidesEnabled && (() => {
               const firstCab = run.cabinets[0];
               const lastCab = run.cabinets[run.cabinets.length - 1];
+              const runOv = countertopConfig.runOverrides?.[run.id];
+              const isWaterLeft =
+                runOv?.waterfallLeft !== undefined
+                  ? runOv.waterfallLeft
+                  : (countertopConfig.islandWaterfallLeft ?? countertopConfig.waterfallLeft);
+              const isWaterRight =
+                runOv?.waterfallRight !== undefined
+                  ? runOv.waterfallRight
+                  : (countertopConfig.islandWaterfallRight ?? countertopConfig.waterfallRight);
               const sideLeft =
                 islandBackConfig.sideLeftEnabled !== false &&
-                !countertopConfig.waterfallLeft &&
+                !isWaterLeft &&
                 !firstCab?.leftCoverPanel?.enabled;
               const sideRight =
                 islandBackConfig.sideRightEnabled !== false &&
-                !countertopConfig.waterfallRight &&
+                !isWaterRight &&
                 !lastCab?.rightCoverPanel?.enabled;
               const sideDepthCm = islandBackConfig.sideDepthCm ?? maxCabDepthCm;
               const sideHeightMode = islandBackConfig.sideHeightMode || effectiveHeightMode;
