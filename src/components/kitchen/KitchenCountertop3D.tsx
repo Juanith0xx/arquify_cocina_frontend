@@ -939,9 +939,61 @@ function ContinuousSlabSegmentMesh({
 
     if (!hasValidHole) return null;
 
+    const slabW = Math.max(0.001, halfW * 2);
+    const slabD = Math.max(0.001, depthCm);
+    const slabT = Math.max(0.001, stoneThicknessCm);
+
+    const normalizedUVGenerator: THREE.UVGenerator = {
+      generateTopUV(_geometry, vertices, indexA, indexB, indexC) {
+        const ax = vertices[indexA * 3];
+        const ay = vertices[indexA * 3 + 1];
+        const bx = vertices[indexB * 3];
+        const by = vertices[indexB * 3 + 1];
+        const cx = vertices[indexC * 3];
+        const cy = vertices[indexC * 3 + 1];
+
+        return [
+          new THREE.Vector2((ax + halfW) / slabW, 1 - (ay + halfD) / slabD),
+          new THREE.Vector2((bx + halfW) / slabW, 1 - (by + halfD) / slabD),
+          new THREE.Vector2((cx + halfW) / slabW, 1 - (cy + halfD) / slabD),
+        ];
+      },
+      generateSideWallUV(_geometry, vertices, indexA, indexB, indexC, indexD) {
+        const ax = vertices[indexA * 3];
+        const ay = vertices[indexA * 3 + 1];
+        const az = vertices[indexA * 3 + 2];
+        const bx = vertices[indexB * 3];
+        const by = vertices[indexB * 3 + 1];
+        const bz = vertices[indexB * 3 + 2];
+        const cx = vertices[indexC * 3];
+        const cy = vertices[indexC * 3 + 1];
+        const cz = vertices[indexC * 3 + 2];
+        const dx = vertices[indexD * 3];
+        const dy = vertices[indexD * 3 + 1];
+        const dz = vertices[indexD * 3 + 2];
+
+        if (Math.abs(ay - by) < Math.abs(ax - bx)) {
+          return [
+            new THREE.Vector2((ax + halfW) / slabW, 1 - az / slabT),
+            new THREE.Vector2((bx + halfW) / slabW, 1 - bz / slabT),
+            new THREE.Vector2((cx + halfW) / slabW, 1 - cz / slabT),
+            new THREE.Vector2((dx + halfW) / slabW, 1 - dz / slabT),
+          ];
+        }
+
+        return [
+          new THREE.Vector2((ay + halfD) / slabD, 1 - az / slabT),
+          new THREE.Vector2((by + halfD) / slabD, 1 - bz / slabT),
+          new THREE.Vector2((cy + halfD) / slabD, 1 - cz / slabT),
+          new THREE.Vector2((dy + halfD) / slabD, 1 - dz / slabT),
+        ];
+      },
+    };
+
     const g = new THREE.ExtrudeGeometry(shape, {
       depth: stoneThicknessCm,
       bevelEnabled: false,
+      UVGenerator: normalizedUVGenerator,
     });
     g.rotateX(Math.PI / 2);
     g.translate(0, stoneThicknessCm, 0);
