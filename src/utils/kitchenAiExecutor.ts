@@ -132,6 +132,7 @@ export interface AiWallRunSpec {
 export interface AiIslandSpec {
   enabled: boolean;
   orientation?: 'parallel_wall_a' | 'parallel_wall_b';
+  rotationDeg?: number; // 0 | 90 | 180 | 270
   depthCm?: number;
   modules: AiDesignModuleItem[];
   overhangBackCm?: number;
@@ -200,6 +201,11 @@ export interface AiPatchDesignAction {
     deltaXCm?: number;
     deltaZCm?: number;
   };
+  rotateIsland?: {
+    angleDeg?: number; // 90 | -90 | 180 | 270
+    targetRotationDeg?: number; // 0 | 90 | 180 | 270
+    cabinetIds?: string[];
+  };
   updateCabinets?: Array<{
     cabinetId: string;
     widthCm?: number;
@@ -217,6 +223,8 @@ export interface AiPatchDesignAction {
     shelvesCountUpper?: number;
     isOpen?: boolean;
     openElements?: Record<string, boolean>;
+    deltaRotationDeg?: number;
+    rotationDeg?: number;
     deltaXCm?: number;
     deltaZCm?: number;
     xCm?: number;
@@ -731,6 +739,42 @@ function getThreeRightVector(rot: number): [number, number] {
 
 function getThreeFrontVector(rot: number): [number, number] {
   return [Math.sin(rot), Math.cos(rot)];
+}
+
+function normalizeQuarterTurnDegrees(rawDeg: number): 0 | 90 | 180 | 270 | null {
+  if (!Number.isFinite(rawDeg)) return null;
+  const snapped = Math.round(rawDeg / 90) * 90;
+  if (Math.abs(rawDeg - snapped) > 1.5) return null;
+  const mod = ((snapped % 360) + 360) % 360;
+  if (mod === 0 || mod === 90 || mod === 180 || mod === 270) return mod;
+  return null;
+}
+
+function normalizeRotationRad(rad: number): number {
+  const twoPi = Math.PI * 2;
+  let norm = ((rad % twoPi) + twoPi) % twoPi;
+  const quarterStep = Math.round(norm / (Math.PI / 2)) * (Math.PI / 2);
+  if (Math.abs(norm - quarterStep) < 1e-4) {
+    norm = quarterStep % twoPi;
+  }
+  return norm;
+}
+
+function rotatePointXZThree(
+  x: number,
+  z: number,
+  pivotX: number,
+  pivotZ: number,
+  deltaRad: number
+): [number, number] {
+  const dx = x - pivotX;
+  const dz = z - pivotZ;
+  const c = Math.cos(deltaRad);
+  const s = Math.sin(deltaRad);
+  return [
+    Math.round((pivotX + dx * c + dz * s) * 10) / 10,
+    Math.round((pivotZ - dx * s + dz * c) * 10) / 10,
+  ];
 }
 
 function getThreeCabinetBox2D(cab: {
@@ -2078,15 +2122,34 @@ function placeErgonomicIsland(
   const scoreHoriz = Math.max(workScoreNorth, workScoreSouth);
   const scoreVert = Math.max(workScoreEast, workScoreWest);
 
-  const horizRot = workScoreNorth >= workScoreSouth ? Math.PI : 0; // rot=PI mira hacia -Z (Muro A)
-  const vertRot = workScoreEast >= workScoreWest ? Math.PI / 2 : -Math.PI / 2; // rot=PI/2 mira hacia +X (Muro B)
+  const explicitIslandRotDeg =
+    islandSpec.rotationDeg !== undefined
+      ? normalizeQuarterTurnDegrees(Number(islandSpec.rotationDeg))
+      : null;
+
+  const horizRot =
+    explicitIslandRotDeg === 0 || explicitIslandRotDeg === 180
+      ? (explicitIslandRotDeg * Math.PI) / 180
+      : workScoreNorth >= workScoreSouth
+      ? Math.PI
+      : 0; // rot=PI mira hacia -Z (Muro A)
+  const vertRot =
+    explicitIslandRotDeg === 90 || explicitIslandRotDeg === 270
+      ? (explicitIslandRotDeg * Math.PI) / 180
+      : workScoreEast >= workScoreWest
+      ? Math.PI / 2
+      : -Math.PI / 2; // rot=PI/2 mira hacia +X (Muro B)
 
   type CandidateOrient = { rot: number; availLen: number; availDep: number; label: string };
   const orientHorizontal: CandidateOrient = { rot: horizRot, availLen: availX, availDep: availZ, label: 'horizontal' };
   const orientVertical: CandidateOrient = { rot: vertRot, availLen: availZ, availDep: availX, label: 'vertical' };
 
   const orderedOrients: CandidateOrient[] =
-    islandSpec.orientation === 'parallel_wall_b' || (islandSpec.orientation === undefined && scoreVert > scoreHoriz)
+    explicitIslandRotDeg === 90 || explicitIslandRotDeg === 270
+      ? [orientVertical, orientHorizontal]
+      : explicitIslandRotDeg === 0 || explicitIslandRotDeg === 180
+      ? [orientHorizontal, orientVertical]
+      : islandSpec.orientation === 'parallel_wall_b' || (islandSpec.orientation === undefined && scoreVert > scoreHoriz)
       ? [orientVertical, orientHorizontal]
       : [orientHorizontal, orientVertical];
 
@@ -2620,9 +2683,175 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     if (removed > 0) appliedSummary.push(`Eliminados ${removed} módulo(s) por tipo`);
   }
 
-  // Mover la isla completa en bloque atómico validando muros, límites y despeje frontal
+  // Girar muebles isla en 90° o 180° en bloque rígido atómico validando colisiones físicas y despeje frontal
   let islandMovedByBlock = false;
-  if (patch.moveIsland && !patch.clearIsland) {
+  let islandRotatedByBlock = false;
+  const rotatedIslandIdSet = new Set<string>();
+
+  if (patch.rotateIsland && !patch.clearIsland) {
+    const st = useKitchenStore.getState();
+    const allIslandCabs = st.cabinets.filter((c) => c.type === 'island');
+    const requestedIds = Array.isArray(patch.rotateIsland.cabinetIds) && patch.rotateIsland.cabinetIds.length > 0
+      ? new Set(patch.rotateIsland.cabinetIds)
+      : null;
+
+    if (requestedIds) {
+      const hasNonIsland = st.cabinets.some((c) => requestedIds.has(c.id) && c.type !== 'island');
+      if (hasNonIsland) {
+        warnings.push(
+          'GIRO BLOQUEADO: SOLO SE PERMITE GIRAR MUEBLES TIPO ISLA EN 90° O 180° (LOS MUEBLES DE MURO NO SE ROTARON).'
+        );
+      }
+    }
+
+    const targetIslandCabs = requestedIds
+      ? allIslandCabs.filter((c) => requestedIds.has(c.id))
+      : allIslandCabs;
+
+    if (targetIslandCabs.length === 0) {
+      warnings.push('No existe ningún mueble isla en el diseño actual para girar.');
+    } else {
+      let deltaDeg: 0 | 90 | 180 | 270 | null = null;
+      let targetNormDeg: 0 | 90 | 180 | 270 | null = null;
+
+      if (patch.rotateIsland.angleDeg !== undefined) {
+        deltaDeg = normalizeQuarterTurnDegrees(Number(patch.rotateIsland.angleDeg));
+      } else if (patch.rotateIsland.targetRotationDeg !== undefined) {
+        targetNormDeg = normalizeQuarterTurnDegrees(Number(patch.rotateIsland.targetRotationDeg));
+        if (targetNormDeg !== null) {
+          const currentDeg =
+            normalizeQuarterTurnDegrees(((targetIslandCabs[0].rotation || 0) * 180) / Math.PI) ?? 0;
+          const diff = (((targetNormDeg - currentDeg) % 360) + 360) % 360;
+          deltaDeg = diff === 0 || diff === 90 || diff === 180 || diff === 270 ? diff : null;
+        }
+      }
+
+      if (deltaDeg === null) {
+        warnings.push(
+          'GIRO DE ISLA BLOQUEADO: SOLO SE PERMITEN GIROS EN ÁNGULOS DE 90° O 180° (MÚLTIPLOS EXACTOS DE 90°).'
+        );
+      } else if (deltaDeg === 0) {
+        appliedSummary.push(
+          targetNormDeg !== null
+            ? `La isla ya se encontraba orientada a ${targetNormDeg}°`
+            : 'La isla mantuvo su orientación actual'
+        );
+        targetIslandCabs.forEach((c) => rotatedIslandIdSet.add(c.id));
+        islandRotatedByBlock = true;
+      } else {
+        const deltaRad = (deltaDeg * Math.PI) / 180;
+        const targetIdSet = new Set(targetIslandCabs.map((c) => c.id));
+        const otherCabs = st.cabinets.filter((c) => !targetIdSet.has(c.id));
+        const roomPoly: [number, number][] = (st.roomConfig?.vertices || []).map((v) => [v.x, v.y]);
+
+        // Calcular pivote geométrico (centro del bounding box real de los módulos isla a girar)
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const c of targetIslandCabs) {
+          const box = getThreeCabinetBox2D(c);
+          for (const [px, pz] of box.corners) {
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (pz < minZ) minZ = pz;
+            if (pz > maxZ) maxZ = pz;
+          }
+        }
+        const pivotX = (minX + maxX) / 2;
+        const pivotZ = (minZ + maxZ) / 2;
+
+        // Si en el mismo patch viene moveIsland para toda la isla, combinarlo en el mismo bloque atómico
+        const combineMove = !requestedIds && Boolean(patch.moveIsland);
+        const moveDx = combineMove ? Number(patch.moveIsland?.deltaXCm) || 0 : 0;
+        const moveDz = combineMove ? Number(patch.moveIsland?.deltaZCm) || 0 : 0;
+
+        const rotatedIslandCabs = targetIslandCabs.map((c) => {
+          const [rx, rz] = rotatePointXZThree(c.position[0], c.position[2], pivotX, pivotZ, deltaRad);
+          return {
+            ...c,
+            position: [
+              Math.round((rx + moveDx) * 10) / 10,
+              c.position[1],
+              Math.round((rz + moveDz) * 10) / 10,
+            ] as [number, number, number],
+            rotation: normalizeRotationRad((c.rotation || 0) + deltaRad),
+          };
+        });
+
+        let blockedByPhysics = false;
+        let blockedByAccess = false;
+        for (const cand of rotatedIslandCabs) {
+          const validPhysics = isCandidateValid(
+            cand as any,
+            otherCabs,
+            st.walls,
+            null,
+            roomPoly,
+            st.architecturalElements
+          );
+          if (!validPhysics) {
+            blockedByPhysics = true;
+            break;
+          }
+          const validAccess = hasClearFrontAccessAndNoClash(
+            {
+              position: cand.position,
+              width: cand.width,
+              depth: cand.depth,
+              height: cand.height,
+              rotation: cand.rotation || 0,
+              type: cand.type,
+              variant: cand.variant,
+            },
+            otherCabs,
+            st.walls,
+            st.architecturalElements,
+            roomPoly
+          );
+          if (!validAccess) {
+            blockedByAccess = true;
+            break;
+          }
+        }
+
+        const rawAngle = patch.rotateIsland.angleDeg !== undefined ? Math.round(Number(patch.rotateIsland.angleDeg)) : null;
+        const angleLabel =
+          rawAngle === -90
+            ? '-90°'
+            : deltaDeg === 270
+            ? '-90° (270°)'
+            : `${deltaDeg}°`;
+
+        if (!blockedByPhysics && !blockedByAccess) {
+          const rotatedById = new Map(rotatedIslandCabs.map((c) => [c.id, c]));
+          const nextCabinets = st.cabinets.map((c) => rotatedById.get(c.id) || c);
+          useKitchenStore.setState({ cabinets: nextCabinets });
+          targetIslandCabs.forEach((c) => rotatedIslandIdSet.add(c.id));
+          islandRotatedByBlock = true;
+          if (combineMove && (Math.abs(moveDx) > 0.05 || Math.abs(moveDz) > 0.05)) {
+            islandMovedByBlock = true;
+          }
+          const finalDeg = Math.round(((rotatedIslandCabs[0].rotation || 0) * 180) / Math.PI) % 360;
+          const moveParts: string[] = [];
+          if (combineMove && Math.abs(moveDx) > 0.05) moveParts.push(`${moveDx > 0 ? '+' : ''}${Math.round(moveDx)} cm en X`);
+          if (combineMove && Math.abs(moveDz) > 0.05) moveParts.push(`${moveDz > 0 ? '+' : ''}${Math.round(moveDz)} cm en Z`);
+          const moveNote = moveParts.length > 0 ? ` y desplazada (${moveParts.join(', ')})` : '';
+          appliedSummary.push(
+            `Isla girada ${angleLabel} (orientación final ${finalDeg}°)${moveNote}`
+          );
+        } else if (blockedByPhysics) {
+          warnings.push(
+            `GIRO DE ISLA BLOQUEADO: NO SE PUDO GIRAR LA ISLA ${angleLabel} PORQUE COLISIONARÍA CON UN MURO, PILAR, OTRO MUEBLE O SALDRÍA DEL RECINTO.`
+          );
+        } else {
+          warnings.push(
+            `GIRO DE ISLA BLOQUEADO POR FALTA DE DESPEJE FRONTAL: NO SE PUDO GIRAR LA ISLA ${angleLabel} PORQUE SUS PUERTAS O CAJONES QUEDARÍAN CON MENOS DE 54 CM DE APERTURA LIBRE O BLOQUEARÍAN LA APERTURA DE OTRO MUEBLE.`
+          );
+        }
+      }
+    }
+  }
+
+  // Mover la isla completa en bloque atómico validando muros, límites y despeje frontal
+  if (patch.moveIsland && !patch.clearIsland && !islandMovedByBlock) {
     const dx = Number(patch.moveIsland.deltaXCm) || 0;
     const dz = Number(patch.moveIsland.deltaZCm) || 0;
     if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
@@ -2696,6 +2925,9 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
   const pendingMoves: Array<{
     cabinetId: string;
     newPosition: [number, number, number];
+    newRotation?: number;
+    hasPositionChange: boolean;
+    hasRotationChange: boolean;
     label: string;
   }> = [];
 
@@ -2854,20 +3086,28 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       appliedSummary.push(`Actualizado ${getCabinetLabel(cab, 0)}`);
     }
 
-    // Recopilar cambios de posición XZ para validarlos en lote atómico (evita auto-colisión entre módulos contiguos)
+    // Recopilar cambios de posición XZ y rotación (solo muebles isla en 90°/180°) para validarlos en lote atómico
     const skipRedundantIslandMove = islandMovedByBlock && cab.type === 'island';
-    if (!skipRedundantIslandMove) {
+    const skipRedundantIslandRotate = islandRotatedByBlock && rotatedIslandIdSet.has(cab.id);
+    {
       const freshCab = useKitchenStore.getState().cabinets.find((c) => c.id === cab.id) || cab;
       const hasPosUpdate =
-        upd.deltaXCm !== undefined ||
-        upd.deltaZCm !== undefined ||
-        upd.xCm !== undefined ||
-        upd.zCm !== undefined ||
-        (Array.isArray(upd.position) && upd.position.length >= 3);
+        !skipRedundantIslandMove &&
+        (upd.deltaXCm !== undefined ||
+          upd.deltaZCm !== undefined ||
+          upd.xCm !== undefined ||
+          upd.zCm !== undefined ||
+          (Array.isArray(upd.position) && upd.position.length >= 3));
+
+      const hasRotUpdate =
+        !skipRedundantIslandRotate &&
+        (upd.deltaRotationDeg !== undefined || upd.rotationDeg !== undefined);
+
+      let nextX = freshCab.position[0];
+      let nextZ = freshCab.position[2];
+      let hasPositionChange = false;
 
       if (hasPosUpdate) {
-        let nextX = freshCab.position[0];
-        let nextZ = freshCab.position[2];
         if (Array.isArray(upd.position) && upd.position.length >= 3) {
           if (Number.isFinite(Number(upd.position[0]))) nextX = Number(upd.position[0]);
           if (Number.isFinite(Number(upd.position[2]))) nextZ = Number(upd.position[2]);
@@ -2879,14 +3119,55 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
 
         nextX = Math.round(nextX * 10) / 10;
         nextZ = Math.round(nextZ * 10) / 10;
+        hasPositionChange =
+          Math.abs(nextX - freshCab.position[0]) > 0.05 || Math.abs(nextZ - freshCab.position[2]) > 0.05;
+      }
 
-        if (Math.abs(nextX - freshCab.position[0]) > 0.05 || Math.abs(nextZ - freshCab.position[2]) > 0.05) {
-          pendingMoves.push({
-            cabinetId: cab.id,
-            newPosition: [nextX, freshCab.position[1], nextZ],
-            label: getCabinetLabel(cab, 0),
-          });
+      let nextRotation: number | undefined;
+      let hasRotationChange = false;
+
+      if (hasRotUpdate) {
+        if (freshCab.type !== 'island') {
+          warnings.push(
+            `GIRO BLOQUEADO: ${getCabinetLabel(cab, 0)} NO ES UN MUEBLE ISLA; SOLO SE PERMITE GIRAR MUEBLES ISLA EN 90° O 180°.`
+          );
+        } else {
+          let resolvedRad: number | null = null;
+          if (upd.deltaRotationDeg !== undefined) {
+            const deltaNorm = normalizeQuarterTurnDegrees(Number(upd.deltaRotationDeg));
+            if (deltaNorm !== null) {
+              resolvedRad = normalizeRotationRad((freshCab.rotation || 0) + (deltaNorm * Math.PI) / 180);
+            }
+          } else if (upd.rotationDeg !== undefined) {
+            const targetNorm = normalizeQuarterTurnDegrees(Number(upd.rotationDeg));
+            if (targetNorm !== null) {
+              resolvedRad = normalizeRotationRad((targetNorm * Math.PI) / 180);
+            }
+          }
+
+          if (resolvedRad === null) {
+            warnings.push(
+              `GIRO BLOQUEADO: SOLO SE PERMITEN GIROS EN ÁNGULOS DE 90° O 180° PARA ${getCabinetLabel(cab, 0).toUpperCase()}.`
+            );
+          } else {
+            const currentNorm = normalizeRotationRad(freshCab.rotation || 0);
+            if (Math.abs(resolvedRad - currentNorm) > 1e-3) {
+              nextRotation = resolvedRad;
+              hasRotationChange = true;
+            }
+          }
         }
+      }
+
+      if (hasPositionChange || hasRotationChange) {
+        pendingMoves.push({
+          cabinetId: cab.id,
+          newPosition: [nextX, freshCab.position[1], nextZ],
+          ...(hasRotationChange ? { newRotation: nextRotation } : {}),
+          hasPositionChange,
+          hasRotationChange,
+          label: getCabinetLabel(cab, 0),
+        });
       }
     }
   }
@@ -2894,10 +3175,15 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
   if (pendingMoves.length > 0) {
     const st = useKitchenStore.getState();
     const roomPoly: [number, number][] = (st.roomConfig?.vertices || []).map((v) => [v.x, v.y]);
-    const moveMap = new Map(pendingMoves.map((m) => [m.cabinetId, m.newPosition]));
+    const moveMap = new Map(pendingMoves.map((m) => [m.cabinetId, m]));
     const proposedCabinets = st.cabinets.map((c) => {
-      const targetPos = moveMap.get(c.id);
-      return targetPos ? { ...c, position: targetPos } : c;
+      const target = moveMap.get(c.id);
+      if (!target) return c;
+      return {
+        ...c,
+        position: target.newPosition,
+        ...(target.newRotation !== undefined ? { rotation: target.newRotation } : {}),
+      };
     });
 
     const validMoveIds = new Set<string>();
@@ -2931,6 +3217,16 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
 
       if (validPhysics && validAccess) {
         validMoveIds.add(move.cabinetId);
+      } else if (move.hasRotationChange) {
+        if (!validPhysics) {
+          warnings.push(
+            `GIRO BLOQUEADO: NO SE PUDO GIRAR ${move.label.toUpperCase()} PORQUE COLISIONARÍA CON UN MURO, PILAR, OTRO MUEBLE O SALDRÍA DEL RECINTO.`
+          );
+        } else {
+          warnings.push(
+            `GIRO BLOQUEADO POR FALTA DE DESPEJE FRONTAL: NO SE PUDO GIRAR ${move.label.toUpperCase()} PORQUE SUS PUERTAS O CAJONES QUEDARÍAN CON MENOS DE 54 CM DE APERTURA LIBRE O BLOQUEARÍAN OTRO MUEBLE.`
+          );
+        }
       } else {
         warnings.push(
           `No se pudo mover ${move.label} a la nueva posición porque colisiona con un muro, límite del recinto o la apertura de otro mueble.`
@@ -2941,11 +3237,18 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     if (validMoveIds.size > 0) {
       const nextCabinets = st.cabinets.map((c) => {
         if (!validMoveIds.has(c.id)) return c;
-        const targetPos = moveMap.get(c.id)!;
-        return { ...c, position: targetPos };
+        const target = moveMap.get(c.id)!;
+        return {
+          ...c,
+          position: target.newPosition,
+          ...(target.newRotation !== undefined ? { rotation: target.newRotation } : {}),
+        };
       });
       useKitchenStore.setState({ cabinets: nextCabinets });
-      appliedSummary.push(`Reposicionado(s) ${validMoveIds.size} módulo(s)`);
+      const rotatedCount = pendingMoves.filter((m) => validMoveIds.has(m.cabinetId) && m.hasRotationChange).length;
+      const repositionedCount = pendingMoves.filter((m) => validMoveIds.has(m.cabinetId) && m.hasPositionChange).length;
+      if (rotatedCount > 0) appliedSummary.push(`Girado(s) ${rotatedCount} módulo(s) isla`);
+      if (repositionedCount > 0) appliedSummary.push(`Reposicionado(s) ${repositionedCount} módulo(s)`);
     }
   }
 
