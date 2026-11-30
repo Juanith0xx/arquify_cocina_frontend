@@ -55,7 +55,12 @@ export function KitchenIslandBackPanel() {
     <group name="kitchenIslandBackPanels">
       {islandRuns.map((run) => {
         const totalLengthCm = run.totalLengthMm / 10;
-        const cabDepthCm = run.cabinets[0]?.depth || 60;
+        const maxCabDepthCm = Math.max(...run.cabinets.map((c) => c.depth || 60));
+        const hasMixedDepth = run.cabinets.some(
+          (c) => Math.abs((c.depth || 60) - maxCabDepthCm) > 0.5
+        );
+        const steppedLayoutMode = islandBackConfig.steppedLayoutMode || 'stepped';
+        const useSteppedMode = hasMixedDepth && steppedLayoutMode === 'stepped';
         const cabTopY = (run.heightMm || 850) / 10;
 
         let panelHeightCm: number;
@@ -77,11 +82,141 @@ export function KitchenIslandBackPanel() {
           : (islandBackConfig.thicknessCm || 1.8);
 
         // Posición local relativa al centro de la corrida (run.centerWorld)
-        // La cara posterior de los gabinetes está en Z = -cabDepthCm / 2
-        const localZ = -cabDepthCm / 2 - thicknessCm / 2;
+        // Frente común de la isla en +maxCabDepthCm / 2; trasera del más profundo en -maxCabDepthCm / 2
+        const localZ = -maxCabDepthCm / 2 - thicknessCm / 2;
 
         const maxMonolithicLenCm = isCountertopMaterial ? 320 : 244;
         const needsSplits = totalLengthCm > maxMonolithicLenCm;
+
+        // Material y dimensiones para la placa perpendicular de quiebre (cuando useSteppedMode === true)
+        const stepReturnMode = islandBackConfig.stepReturnMaterialMode || 'same_as_back';
+        const isReturnCountertop =
+          stepReturnMode === 'countertop' ||
+          (stepReturnMode === 'same_as_back' && isCountertopMaterial);
+        const returnThicknessCm = isReturnCountertop
+          ? stoneThicknessCm
+          : (islandBackConfig.thicknessCm || 1.8);
+        const returnDecorativeColor =
+          stepReturnMode === 'decorative'
+            ? (islandBackConfig.stepReturnDecorativeColor || islandBackConfig.decorativeColor)
+            : islandBackConfig.decorativeColor;
+        const returnDecorativeMaterial =
+          stepReturnMode === 'decorative'
+            ? (islandBackConfig.stepReturnDecorativeMaterial || islandBackConfig.decorativeMaterial)
+            : islandBackConfig.decorativeMaterial;
+        const returnHeightCm = isReturnCountertop ? cabTopY : panelHeightCm;
+        const returnCenterY = isReturnCountertop ? cabTopY / 2 : panelCenterY;
+
+        // Construcción de grupos consecutivos por profundidad y retornos perpendiculares sin solapamiento
+        const leftCoverThickCm = (run.leftCoverThickMm || 0) / 10;
+        let cursorX = -totalLengthCm / 2 + leftCoverThickCm;
+        const depthGroups: {
+          depthCm: number;
+          xLeft: number;
+          xRight: number;
+          cabinets: { id: string; xLeft: number; xRight: number }[];
+        }[] = [];
+
+        if (useSteppedMode) {
+          run.cabinets.forEach((cab, idx) => {
+            const cabD = cab.depth || 60;
+            const rawLeft = cursorX;
+            const rawRight = cursorX + cab.width;
+            cursorX = rawRight;
+
+            const xLeft = idx === 0 ? -totalLengthCm / 2 : rawLeft;
+            const xRight = idx === run.cabinets.length - 1 ? totalLengthCm / 2 : rawRight;
+
+            const prev = depthGroups[depthGroups.length - 1];
+            if (prev && Math.abs(prev.depthCm - cabD) <= 0.5) {
+              prev.xRight = xRight;
+              prev.cabinets.push({ id: cab.id, xLeft: rawLeft, xRight });
+            } else {
+              depthGroups.push({
+                depthCm: cabD,
+                xLeft,
+                xRight,
+                cabinets: [{ id: cab.id, xLeft, xRight }],
+              });
+            }
+          });
+        }
+
+        const groupRenderBounds = depthGroups.map((g) => ({
+          xLeft: g.xLeft,
+          xRight: g.xRight,
+        }));
+
+        const stepReturns: {
+          key: string;
+          centerX: number;
+          centerZ: number;
+          depthZ: number;
+          socleX: number;
+          socleCenterZ: number;
+          socleDepthZ: number;
+        }[] = [];
+
+        if (useSteppedMode) {
+          for (let i = 0; i < depthGroups.length - 1; i++) {
+            const leftG = depthGroups[i];
+            const rightG = depthGroups[i + 1];
+            const xJ = leftG.xRight;
+            const rearZLeft = maxCabDepthCm / 2 - leftG.depthCm;
+            const rearZRight = maxCabDepthCm / 2 - rightG.depthCm;
+
+            if (leftG.depthCm > rightG.depthCm) {
+              // Izquierda más profunda: retorno adosado al costado derecho de leftG [xJ, xJ + returnThicknessCm]
+              groupRenderBounds[i + 1].xLeft += returnThicknessCm;
+              const zMin = rearZLeft - thicknessCm;
+              const zMax = rearZRight;
+              stepReturns.push({
+                key: `step-return-${run.id}-${i}`,
+                centerX: xJ + returnThicknessCm / 2,
+                centerZ: (zMin + zMax) / 2,
+                depthZ: Math.max(0.5, zMax - zMin),
+                socleX: xJ - 0.6,
+                socleCenterZ: (rearZLeft + 2 + rearZRight + 2) / 2,
+                socleDepthZ: Math.max(0.5, (rearZRight + 2) - (rearZLeft + 2)),
+              });
+            } else if (rightG.depthCm > leftG.depthCm) {
+              // Derecha más profunda: retorno adosado al costado izquierdo de rightG [xJ - returnThicknessCm, xJ]
+              groupRenderBounds[i].xRight -= returnThicknessCm;
+              const zMin = rearZRight - thicknessCm;
+              const zMax = rearZLeft;
+              stepReturns.push({
+                key: `step-return-${run.id}-${i}`,
+                centerX: xJ - returnThicknessCm / 2,
+                centerZ: (zMin + zMax) / 2,
+                depthZ: Math.max(0.5, zMax - zMin),
+                socleX: xJ + 0.6,
+                socleCenterZ: (rearZRight + 2 + rearZLeft + 2) / 2,
+                socleDepthZ: Math.max(0.5, (rearZLeft + 2) - (rearZRight + 2)),
+              });
+            }
+          }
+        }
+
+        const renderStoneBox = (
+          key: string,
+          position: [number, number, number],
+          args: [number, number, number]
+        ) => (
+          <mesh key={key} position={position} castShadow={!isTransparent} receiveShadow={!isTransparent}>
+            <boxGeometry args={args} />
+            <meshStandardMaterial
+              key={isTransparent ? 'transp' : 'solid'}
+              color={isTransparent ? '#cbd5e1' : (stoneTexture ? '#ffffff' : stoneColor)}
+              map={isTransparent ? null : stoneTexture}
+              roughness={isTransparent ? 0.1 : stoneRoughness}
+              metalness={0.05}
+              transparent={isTransparent}
+              opacity={isTransparent ? 0.3 : 1}
+              depthWrite={!isTransparent}
+            />
+            <Edges threshold={25} color={isTransparent ? '#555555' : '#94a3b8'} />
+          </mesh>
+        );
 
         return (
           <group
@@ -89,7 +224,105 @@ export function KitchenIslandBackPanel() {
             position={[run.centerWorld[0], 0, run.centerWorld[2]]}
             rotation={[0, run.rotation, 0]}
           >
-            {isCountertopMaterial ? (
+            {useSteppedMode ? (
+              <>
+                {/* === TRAMOS TRASEROS ESCALONADOS SEGÚN PROFUNDIDAD REAL DE CADA GRUPO === */}
+                {depthGroups.map((group, gIdx) => {
+                  const bounds = groupRenderBounds[gIdx];
+                  const effLen = bounds.xRight - bounds.xLeft;
+                  if (effLen <= 0.2) return null;
+                  const groupRearZ = maxCabDepthCm / 2 - group.depthCm;
+                  const groupPanelZ = groupRearZ - thicknessCm / 2;
+                  const groupNeedsSplits = effLen > maxMonolithicLenCm;
+
+                  if (!groupNeedsSplits) {
+                    const centerX = (bounds.xLeft + bounds.xRight) / 2;
+                    return isCountertopMaterial ? (
+                      renderStoneBox(
+                        `stone-step-grp-${run.id}-${gIdx}`,
+                        [centerX, panelCenterY, groupPanelZ],
+                        [effLen, panelHeightCm, thicknessCm]
+                      )
+                    ) : (
+                      <Board
+                        key={`dec-step-grp-${run.id}-${gIdx}`}
+                        position={[centerX, panelCenterY, groupPanelZ]}
+                        args={[effLen, panelHeightCm, thicknessCm]}
+                        color={islandBackConfig.decorativeColor}
+                        textureUrl={
+                          islandBackConfig.decorativeColor.startsWith('#')
+                            ? undefined
+                            : islandBackConfig.decorativeColor
+                        }
+                        materialType={islandBackConfig.decorativeMaterial}
+                        isFrontPanel={true}
+                        grainDirection={islandBackConfig.grainDirection || 'vertical'}
+                      />
+                    );
+                  }
+
+                  return (
+                    <group key={`step-grp-split-${run.id}-${gIdx}`}>
+                      {group.cabinets.map((cabSeg, cIdx) => {
+                        const segLeft = Math.max(bounds.xLeft, cabSeg.xLeft);
+                        const segRight = Math.min(bounds.xRight, cabSeg.xRight);
+                        const segLen = segRight - segLeft;
+                        if (segLen <= 0.2) return null;
+                        const segCenterX = (segLeft + segRight) / 2;
+                        return isCountertopMaterial ? (
+                          renderStoneBox(
+                            `stone-step-seg-${cabSeg.id}-${cIdx}`,
+                            [segCenterX, panelCenterY, groupPanelZ],
+                            [Math.max(0.1, segLen - 0.04), panelHeightCm, thicknessCm]
+                          )
+                        ) : (
+                          <Board
+                            key={`dec-step-seg-${cabSeg.id}-${cIdx}`}
+                            position={[segCenterX, panelCenterY, groupPanelZ]}
+                            args={[Math.max(0.1, segLen - 0.02), panelHeightCm, thicknessCm]}
+                            color={islandBackConfig.decorativeColor}
+                            textureUrl={
+                              islandBackConfig.decorativeColor.startsWith('#')
+                                ? undefined
+                                : islandBackConfig.decorativeColor
+                            }
+                            materialType={islandBackConfig.decorativeMaterial}
+                            isFrontPanel={true}
+                            grainDirection={islandBackConfig.grainDirection || 'vertical'}
+                          />
+                        );
+                      })}
+                    </group>
+                  );
+                })}
+
+                {/* === PLACAS PERPENDICULARES DE QUIEBRE / RETORNO ENTRE DISTINTAS PROFUNDIDADES === */}
+                {stepReturns.map((ret) =>
+                  isReturnCountertop ? (
+                    renderStoneBox(
+                      ret.key,
+                      [ret.centerX, returnCenterY, ret.centerZ],
+                      [returnThicknessCm, returnHeightCm, ret.depthZ]
+                    )
+                  ) : (
+                    <Board
+                      key={ret.key}
+                      position={[ret.centerX, returnCenterY, ret.centerZ]}
+                      args={[returnThicknessCm, returnHeightCm, ret.depthZ]}
+                      color={returnDecorativeColor}
+                      textureUrl={
+                        returnDecorativeColor.startsWith('#')
+                          ? undefined
+                          : returnDecorativeColor
+                      }
+                      materialType={returnDecorativeMaterial}
+                      isFrontPanel={true}
+                      grainDirection={islandBackConfig.grainDirection || 'vertical'}
+                    />
+                  )
+                )}
+              </>
+            ) : isCountertopMaterial ? (
               // === TERMINACIÓN CUBIERTA (CUARZO / PIEDRA SINTERIZADA QSTONE) ===
               needsSplits ? (
                 // Si excede 320cm, seccionado limpio según los módulos o tramos simétricos
@@ -182,7 +415,7 @@ export function KitchenIslandBackPanel() {
               )
             )}
 
-            {/* Zócalo trasero continuo cuando se selecciona trasera con decorativo y opción "Con zócalo" */}
+            {/* Zócalo trasero continuo (o por tramos escalonados cuando difieren profundidades) */}
             {effectiveHeightMode === 'with_socle' && (() => {
               const isBlack = socleFinish === 'black';
               const defaultSocleColor = isBlack ? '#18181b' : '#e2e8f0';
@@ -191,12 +424,16 @@ export function KitchenIslandBackPanel() {
               const socleRoughness = isBlack ? 0.70 : 0.28;
               const socleThickness = 1.2;
               const socleH = socleHeight;
-              const socleZ = -cabDepthCm / 2 + 2;
-              return (
-                <group position={[0, socleH / 2, socleZ]}>
+
+              const renderSoclePiece = (
+                key: string,
+                position: [number, number, number],
+                args: [number, number, number]
+              ) => (
+                <group key={key} position={position}>
                   {socleColor.startsWith('#') ? (
                     <mesh castShadow={!isTransparent} receiveShadow={!isTransparent}>
-                      <boxGeometry args={[totalLengthCm, socleH, socleThickness]} />
+                      <boxGeometry args={args} />
                       <meshStandardMaterial
                         color={socleColor}
                         metalness={socleMetalness}
@@ -210,7 +447,7 @@ export function KitchenIslandBackPanel() {
                   ) : (
                     <Board
                       position={[0, 0, 0]}
-                      args={[totalLengthCm, socleH, socleThickness]}
+                      args={args}
                       color="#ffffff"
                       textureUrl={socleColor}
                       materialType={run.cabinets[0]?.socleMaterial || 'melamina'}
@@ -218,13 +455,44 @@ export function KitchenIslandBackPanel() {
                   )}
                 </group>
               );
+
+              if (useSteppedMode) {
+                return (
+                  <group name="islandSteppedRearSocles">
+                    {depthGroups.map((group, gIdx) => {
+                      const segLen = group.xRight - group.xLeft;
+                      if (segLen <= 0.2) return null;
+                      const groupRearZ = maxCabDepthCm / 2 - group.depthCm;
+                      return renderSoclePiece(
+                        `socle-step-grp-${run.id}-${gIdx}`,
+                        [(group.xLeft + group.xRight) / 2, socleH / 2, groupRearZ + 2],
+                        [segLen, socleH, socleThickness]
+                      );
+                    })}
+                    {stepReturns.map((ret) =>
+                      renderSoclePiece(
+                        `socle-${ret.key}`,
+                        [ret.socleX, socleH / 2, ret.socleCenterZ],
+                        [socleThickness, socleH, ret.socleDepthZ]
+                      )
+                    )}
+                  </group>
+                );
+              }
+
+              const socleZ = -maxCabDepthCm / 2 + 2;
+              return renderSoclePiece(
+                `socle-flat-${run.id}`,
+                [0, socleH / 2, socleZ],
+                [totalLengthCm, socleH, socleThickness]
+              );
             })()}
 
             {/* === COSTADOS / LATERALES DECORATIVOS DE ISLA (MELAMINA / HPL / MDF LAMINADO) === */}
             {!isCountertopMaterial && islandBackConfig.sidesEnabled && (() => {
               const sideLeft = islandBackConfig.sideLeftEnabled !== false && !countertopConfig.waterfallLeft;
               const sideRight = islandBackConfig.sideRightEnabled !== false && !countertopConfig.waterfallRight;
-              const sideDepthCm = islandBackConfig.sideDepthCm ?? cabDepthCm;
+              const sideDepthCm = islandBackConfig.sideDepthCm ?? maxCabDepthCm;
               const sideHeightMode = islandBackConfig.sideHeightMode || effectiveHeightMode;
 
               let sideHeightCm: number;
@@ -239,8 +507,8 @@ export function KitchenIslandBackPanel() {
                 sideCenterY = socleGapCm + sideHeightCm / 2;
               }
 
-              // Posición Z: El frente del mueble está en +cabDepthCm/2 y el panel corre hacia el fondo
-              const localSideZ = (cabDepthCm / 2) - (sideDepthCm / 2);
+              // Posición Z: El frente común de la isla está en +maxCabDepthCm/2 y el panel corre hacia el fondo
+              const localSideZ = (maxCabDepthCm / 2) - (sideDepthCm / 2);
               const localLeftX = -totalLengthCm / 2 - thicknessCm / 2;
               const localRightX = totalLengthCm / 2 + thicknessCm / 2;
 

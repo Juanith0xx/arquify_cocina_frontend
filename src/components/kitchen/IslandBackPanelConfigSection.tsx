@@ -34,6 +34,8 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
 
   const [showTexturePicker, setShowTexturePicker] = useState(false);
   const [pickerTab, setPickerTab] = useState<'abet' | 'masisa' | 'all'>('abet');
+  const [showStepReturnPicker, setShowStepReturnPicker] = useState(false);
+  const [stepReturnPickerTab, setStepReturnPickerTab] = useState<'abet' | 'masisa' | 'all'>('abet');
   const adminTextures = useAdminStore((s) => s.textures);
 
   // Verificar si hay muebles de isla en la escena
@@ -92,11 +94,29 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
         ? masisaTextures
         : allTextures;
 
+  const stepReturnDisplayedTextures =
+    stepReturnPickerTab === 'abet'
+      ? abetTextures
+      : stepReturnPickerTab === 'masisa'
+        ? masisaTextures
+        : allTextures;
+
   const isCountertopMat = islandBackConfig.materialType === 'countertop';
 
-  // Referencias de profundidad para laterales decorativos de isla
-  const islandCab = cabinets.find((c) => c.type === 'island');
-  const minDepth = islandCab?.depth || 60;
+  // Referencias de profundidad para laterales decorativos y detección de profundidades mixtas en isla
+  const islandCabinets = cabinets.filter((c) => c.type === 'island');
+  const islandDepths = islandCabinets.map((c) => c.depth || 60);
+  const minDepth = islandDepths.length > 0 ? Math.max(...islandDepths) : 60;
+  const hasMixedIslandDepth =
+    islandDepths.length >= 2 &&
+    Math.max(...islandDepths) - Math.min(...islandDepths) > 0.5;
+  const steppedLayoutMode = islandBackConfig.steppedLayoutMode || 'stepped';
+  const stepReturnMaterialMode = islandBackConfig.stepReturnMaterialMode || 'same_as_back';
+  const stepReturnColor =
+    islandBackConfig.stepReturnDecorativeColor || islandBackConfig.decorativeColor;
+  const stepReturnMat =
+    islandBackConfig.stepReturnDecorativeMaterial || islandBackConfig.decorativeMaterial;
+
   const overhang = countertopConfig.islandOverhangCm ?? 30;
   const maxDepth = minDepth + overhang;
   const currentSideDepth = islandBackConfig.sideDepthCm ?? minDepth;
@@ -108,6 +128,16 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
       decorativeColor: url,
       decorativeMaterial: isHPL ? 'hpl' : 'melamina',
       materialType: 'decorative',
+    });
+  };
+
+  const handleSelectStepReturnTexture = (url: string, name: string) => {
+    const nameLower = name.toLowerCase();
+    const isHPL = nameLower.includes('abet') || nameLower.includes('hpl') || nameLower.includes('laminati');
+    setIslandBackConfig({
+      stepReturnMaterialMode: 'decorative',
+      stepReturnDecorativeColor: url,
+      stepReturnDecorativeMaterial: isHPL ? 'hpl' : 'melamina',
     });
   };
 
@@ -848,6 +878,388 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                     overhangCm={overhang}
                     isLight={isLight}
                   />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Encuentro por Distinta Profundidad en Isla (solo visible cuando existen módulos isla con distintas profundidades) */}
+          {hasMixedIslandDepth && (
+            <div
+              className={`p-3.5 rounded-xl border flex flex-col gap-3 transition-all ${
+                isLight
+                  ? 'bg-orange-50/40 border-orange-300 shadow-xs'
+                  : 'bg-orange-500/10 border-orange-500/30'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span
+                    className={`text-[11px] uppercase tracking-wider font-bold ${
+                      isLight ? 'text-slate-800' : 'text-slate-200'
+                    }`}
+                  >
+                    Encuentro por Distinta Profundidad:
+                  </span>
+                  <span
+                    className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+                      isLight
+                        ? 'bg-orange-100 text-orange-800'
+                        : 'bg-orange-500/20 text-orange-300'
+                    }`}
+                  >
+                    {steppedLayoutMode === 'stepped' ? 'Escalonado' : 'Plano corrido'}
+                  </span>
+                </div>
+                <p
+                  className={`text-[10px] leading-snug ${
+                    isLight ? 'text-slate-600' : 'text-slate-400'
+                  }`}
+                >
+                  Tu isla combina módulos con distinta profundidad. Elige cómo resolver el revestimiento trasero:
+                </p>
+              </div>
+
+              {/* Modo: Escalonado con retorno vs Plano corrido */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIslandBackConfig({ steppedLayoutMode: 'stepped' })}
+                  className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                    steppedLayoutMode === 'stepped'
+                      ? 'border-orange-500 bg-orange-500/10 shadow-sm'
+                      : isLight
+                        ? 'bg-white border-slate-300 hover:border-slate-400'
+                        : 'bg-white/5 border-white/10 hover:border-white/20'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full mb-1">
+                    <span
+                      className={`text-[11px] font-bold uppercase tracking-wider ${
+                        steppedLayoutMode === 'stepped'
+                          ? isLight
+                            ? 'text-orange-700'
+                            : 'text-orange-400'
+                          : isLight
+                            ? 'text-slate-800'
+                            : 'text-slate-200'
+                      }`}
+                    >
+                      Escalonado
+                    </span>
+                    {steppedLayoutMode === 'stepped' && (
+                      <div className="w-4 h-4 rounded-full bg-orange-500 text-black flex items-center justify-center shrink-0">
+                        <Check size={10} strokeWidth={3} />
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[10px] leading-tight ${
+                      isLight ? 'text-slate-500' : 'text-slate-400'
+                    }`}
+                  >
+                    Sigue cada módulo + placa perpendicular
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIslandBackConfig({ steppedLayoutMode: 'flat_deepest' })}
+                  className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                    steppedLayoutMode === 'flat_deepest'
+                      ? 'border-orange-500 bg-orange-500/10 shadow-sm'
+                      : isLight
+                        ? 'bg-white border-slate-300 hover:border-slate-400'
+                        : 'bg-white/5 border-white/10 hover:border-white/20'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full mb-1">
+                    <span
+                      className={`text-[11px] font-bold uppercase tracking-wider ${
+                        steppedLayoutMode === 'flat_deepest'
+                          ? isLight
+                            ? 'text-orange-700'
+                            : 'text-orange-400'
+                          : isLight
+                            ? 'text-slate-800'
+                            : 'text-slate-200'
+                      }`}
+                    >
+                      Plano Corrido
+                    </span>
+                    {steppedLayoutMode === 'flat_deepest' && (
+                      <div className="w-4 h-4 rounded-full bg-orange-500 text-black flex items-center justify-center shrink-0">
+                        <Check size={10} strokeWidth={3} />
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[10px] leading-tight ${
+                      isLight ? 'text-slate-500' : 'text-slate-400'
+                    }`}
+                  >
+                    Al ras del módulo más profundo
+                  </span>
+                </button>
+              </div>
+
+              {/* Selector de material de la placa perpendicular de quiebre (solo en modo escalonado) */}
+              {steppedLayoutMode === 'stepped' && (
+                <div className="flex flex-col gap-2 pt-2.5 border-t border-orange-200/60 dark:border-white/10">
+                  <label
+                    className={`block text-[10px] uppercase tracking-wider font-bold ${
+                      isLight ? 'text-slate-700' : 'text-slate-300'
+                    }`}
+                  >
+                    Material Placa Perpendicular de Quiebre:
+                  </label>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIslandBackConfig({ stepReturnMaterialMode: 'same_as_back' })}
+                      className={`p-2 rounded-lg border text-center transition-all cursor-pointer ${
+                        stepReturnMaterialMode === 'same_as_back'
+                          ? 'border-orange-500 bg-orange-500/15 shadow-xs'
+                          : isLight
+                            ? 'bg-white border-slate-300 hover:border-slate-400'
+                            : 'bg-white/5 border-white/10 hover:border-white/20'
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider block ${
+                          stepReturnMaterialMode === 'same_as_back'
+                            ? isLight
+                              ? 'text-orange-800'
+                              : 'text-orange-300'
+                            : isLight
+                              ? 'text-slate-700'
+                              : 'text-slate-300'
+                        }`}
+                      >
+                        Igual a Trasera
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIslandBackConfig({ stepReturnMaterialMode: 'countertop' })}
+                      className={`p-2 rounded-lg border text-center transition-all cursor-pointer ${
+                        stepReturnMaterialMode === 'countertop'
+                          ? 'border-orange-500 bg-orange-500/15 shadow-xs'
+                          : isLight
+                            ? 'bg-white border-slate-300 hover:border-slate-400'
+                            : 'bg-white/5 border-white/10 hover:border-white/20'
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider block ${
+                          stepReturnMaterialMode === 'countertop'
+                            ? isLight
+                              ? 'text-orange-800'
+                              : 'text-orange-300'
+                            : isLight
+                              ? 'text-slate-700'
+                              : 'text-slate-300'
+                        }`}
+                      >
+                        Piedra Cubierta
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIslandBackConfig({
+                          stepReturnMaterialMode: 'decorative',
+                          stepReturnDecorativeColor: stepReturnColor,
+                          stepReturnDecorativeMaterial: stepReturnMat,
+                        })
+                      }
+                      className={`p-2 rounded-lg border text-center transition-all cursor-pointer ${
+                        stepReturnMaterialMode === 'decorative'
+                          ? 'border-orange-500 bg-orange-500/15 shadow-xs'
+                          : isLight
+                            ? 'bg-white border-slate-300 hover:border-slate-400'
+                            : 'bg-white/5 border-white/10 hover:border-white/20'
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider block ${
+                          stepReturnMaterialMode === 'decorative'
+                            ? isLight
+                              ? 'text-orange-800'
+                              : 'text-orange-300'
+                            : isLight
+                              ? 'text-slate-700'
+                              : 'text-slate-300'
+                        }`}
+                      >
+                        Melamina / HPL
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Selector de textura propio cuando el retorno es Melamina / HPL independiente */}
+                  {stepReturnMaterialMode === 'decorative' && (
+                    <div className="flex flex-col gap-2 mt-1">
+                      <div
+                        className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded-lg border ${
+                          isLight
+                            ? 'bg-white border-slate-300'
+                            : 'bg-black/30 border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <div
+                            className="w-7 h-7 rounded-md border border-slate-400 shrink-0 bg-cover bg-center"
+                            style={
+                              stepReturnColor.startsWith('#')
+                                ? { backgroundColor: stepReturnColor }
+                                : { backgroundImage: `url('${stepReturnColor}')` }
+                            }
+                          />
+                          <div className="min-w-0 flex-1">
+                            <span
+                              className={`text-[11px] font-bold block truncate ${
+                                isLight ? 'text-slate-900' : 'text-white'
+                              }`}
+                            >
+                              {allTextures.find((t) => t.url === stepReturnColor)?.name || stepReturnColor}
+                            </span>
+                            <span
+                              className={`text-[9px] uppercase tracking-wider font-semibold block truncate ${
+                                isLight ? 'text-slate-500' : 'text-slate-400'
+                              }`}
+                            >
+                              {stepReturnMat.toUpperCase()} (Retorno 18 mm)
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowStepReturnPicker(!showStepReturnPicker)}
+                          className={`flex items-center justify-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer border shrink-0 ${
+                            isLight
+                              ? 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-300'
+                              : 'bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 border-orange-500/30'
+                          }`}
+                        >
+                          <Palette size={12} />
+                          <span>{showStepReturnPicker ? 'Cerrar' : 'Elegir'}</span>
+                          {showStepReturnPicker ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                        </button>
+                      </div>
+
+                      {showStepReturnPicker && (
+                        <div
+                          className={`p-2.5 rounded-lg border max-h-60 overflow-y-auto ${
+                            isLight
+                              ? 'bg-orange-50/50 border-orange-300 shadow-inner'
+                              : 'bg-black/40 border-orange-500/30'
+                          }`}
+                        >
+                          <div className="flex gap-1 mb-2 pb-1.5 border-b border-orange-200 dark:border-white/10">
+                            <button
+                              type="button"
+                              onClick={() => setStepReturnPickerTab('abet')}
+                              className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                                stepReturnPickerTab === 'abet'
+                                  ? 'bg-orange-500 text-black shadow-sm'
+                                  : isLight
+                                    ? 'bg-white text-slate-700 border border-slate-300'
+                                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                              }`}
+                            >
+                              Abet HPL ({abetTextures.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setStepReturnPickerTab('masisa')}
+                              className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                                stepReturnPickerTab === 'masisa'
+                                  ? 'bg-orange-500 text-black shadow-sm'
+                                  : isLight
+                                    ? 'bg-white text-slate-700 border border-slate-300'
+                                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                              }`}
+                            >
+                              Masisa ({masisaTextures.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setStepReturnPickerTab('all')}
+                              className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                                stepReturnPickerTab === 'all'
+                                  ? 'bg-orange-500 text-black shadow-sm'
+                                  : isLight
+                                    ? 'bg-white text-slate-700 border border-slate-300'
+                                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                              }`}
+                            >
+                              Todas ({allTextures.length})
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {stepReturnDisplayedTextures.map((tex) => {
+                              const isSelected = stepReturnColor === tex.url;
+                              const isHPL =
+                                tex.name.toLowerCase().includes('abet') ||
+                                tex.name.toLowerCase().includes('hpl') ||
+                                tex.name.toLowerCase().includes('laminati');
+                              return (
+                                <button
+                                  type="button"
+                                  key={`ret-${tex.id}`}
+                                  onClick={() => handleSelectStepReturnTexture(tex.url, tex.name)}
+                                  className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border transition-all cursor-pointer ${
+                                    isSelected
+                                      ? 'border-orange-500 bg-orange-500/20 ring-1 ring-orange-500'
+                                      : isLight
+                                        ? 'bg-white border-slate-300 hover:border-orange-400'
+                                        : 'bg-white/5 border-white/10 hover:border-white/20'
+                                  }`}
+                                  title={tex.name}
+                                >
+                                  <div
+                                    className="w-full aspect-square rounded border border-slate-300 bg-cover bg-center relative"
+                                    style={
+                                      tex.url.startsWith('#')
+                                        ? { backgroundColor: tex.url }
+                                        : { backgroundImage: `url('${tex.url}')` }
+                                    }
+                                  >
+                                    <span
+                                      className={`absolute bottom-0.5 right-0.5 text-[7px] font-black uppercase px-1 rounded ${
+                                        isHPL ? 'bg-orange-500 text-black' : 'bg-slate-800/80 text-white'
+                                      }`}
+                                    >
+                                      {isHPL ? 'HPL' : 'MEL'}
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`text-[9px] font-bold uppercase tracking-wider truncate w-full text-center ${
+                                      isSelected
+                                        ? isLight
+                                          ? 'text-orange-900 font-extrabold'
+                                          : 'text-orange-300 font-extrabold'
+                                        : isLight
+                                          ? 'text-slate-700'
+                                          : 'text-slate-300'
+                                    }`}
+                                  >
+                                    {tex.name}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
