@@ -19,6 +19,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
    const wallColor = useKitchenStore((s) => s.wallColor) || '#E2E8F0';
    const viewMode = useKitchenStore((s) => s.viewMode);
    const roomConfig = useKitchenStore((s) => s.roomConfig);
+   const storeWalls = useKitchenStore((s) => s.walls);
    const architecturalElements = useKitchenStore((s) => s.architecturalElements);
    const activeArchElementId = useKitchenStore((s) => s.activeArchElementId);
    const setActiveArchElement = useKitchenStore((s) => s.setActiveArchElement);
@@ -133,6 +134,90 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
    const isInteriorWall = Boolean(isInterior || (id && !id.startsWith('wall_v_') && !/^wall_\d+_/.test(id)));
    const isWallSelected = isInteriorWall && !!id && activeWallId === id;
 
+   // Encuentro a tope en esquinas de 90° entre muros perimetrales:
+   // un muro sobrepasa (+espesor_vecino/2) y el perpendicular topa (-espesor_vecino/2),
+   // evitando superposición/z-fighting y la cuña faltante en la arista exterior.
+   const { zMin, zMax, visualLength, visualCenterZ } = useMemo(() => {
+      const baseHalf = length / 2;
+      if (isInteriorWall || length < 1) {
+         return { zMin: -baseHalf, zMax: baseHalf, visualLength: length, visualCenterZ: 0 };
+      }
+
+      const sourceWalls =
+         storeWalls && storeWalls.length > 0
+            ? storeWalls
+            : roomConfig?.vertices && roomConfig.vertices.length >= 3
+              ? roomConfig.vertices.map((v, i, arr) => {
+                   const next = arr[(i + 1) % arr.length];
+                   return {
+                      id: `wall_v_${i}`,
+                      start: [v.x, v.y] as [number, number],
+                      end: [next.x, next.y] as [number, number],
+                      thickness: roomConfig.wallThickness || 20,
+                      height: roomConfig.wallHeight || 250,
+                      isInterior: false,
+                   };
+                })
+              : [];
+
+      const perimeterWalls = sourceWalls.filter(
+         (w) => !(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)))
+      );
+
+      const uX = (end[0] - start[0]) / length;
+      const uZ = (end[1] - start[1]) / length;
+      const isPassingDirection = (vx: number, vz: number) => {
+         const ax = Math.abs(vx);
+         const az = Math.abs(vz);
+         if (Math.abs(ax - az) > 1e-4) return ax > az;
+         return vx * vz > 0;
+      };
+      const selfPasses = isPassingDirection(uX, uZ);
+
+      const getEndpointDelta = (pt: [number, number]) => {
+         for (const w of perimeterWalls) {
+            if (id && w.id === id) continue;
+            const wLen = Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]);
+            if (wLen < 1) continue;
+
+            const sameSegment =
+               (Math.hypot(w.start[0] - start[0], w.start[1] - start[1]) < 0.5 &&
+                  Math.hypot(w.end[0] - end[0], w.end[1] - end[1]) < 0.5) ||
+               (Math.hypot(w.start[0] - end[0], w.start[1] - end[1]) < 0.5 &&
+                  Math.hypot(w.end[0] - start[0], w.end[1] - start[1]) < 0.5);
+            if (sameSegment) continue;
+
+            const touchesPt =
+               Math.hypot(w.start[0] - pt[0], w.start[1] - pt[1]) < 0.5 ||
+               Math.hypot(w.end[0] - pt[0], w.end[1] - pt[1]) < 0.5;
+            if (!touchesPt) continue;
+
+            const nUx = (w.end[0] - w.start[0]) / wLen;
+            const nUz = (w.end[1] - w.start[1]) / wLen;
+            const dot = Math.abs(uX * nUx + uZ * nUz);
+            if (dot < 0.05) {
+               const neighborThick = w.thickness || thickness || 20;
+               return selfPasses ? neighborThick / 2 : -neighborThick / 2;
+            }
+         }
+         return 0;
+      };
+
+      const startDelta = getEndpointDelta(start);
+      const endDelta = getEndpointDelta(end);
+      const nextZMin = -baseHalf - endDelta;
+      const nextZMax = baseHalf + startDelta;
+      const nextVisualLength = Math.max(1, nextZMax - nextZMin);
+      const nextVisualCenterZ = (nextZMin + nextZMax) / 2;
+
+      return {
+         zMin: nextZMin,
+         zMax: nextZMax,
+         visualLength: nextVisualLength,
+         visualCenterZ: nextVisualCenterZ,
+      };
+   }, [isInteriorWall, length, start, end, thickness, id, storeWalls, roomConfig]);
+
    const groupRef = useRef<THREE.Group>(null);
    const wallBodyRef = useRef<THREE.Group>(null);
    const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -167,8 +252,8 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
                el,
                centerZ,
                halfW,
-               zStart: Math.max(-length / 2, centerZ - halfW),
-               zEnd: Math.min(length / 2, centerZ + halfW),
+               zStart: Math.max(zMin, centerZ - halfW),
+               zEnd: Math.min(zMax, centerZ + halfW),
                elev: el.elevation || 0,
                openingH: el.height,
             };
@@ -176,7 +261,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
          .sort((a, b) => a.zStart - b.zStart);
 
       const elements: React.ReactNode[] = [];
-      let currentZ = -length / 2;
+      let currentZ = zMin;
 
       sorted.forEach((op, idx) => {
          // Solid wall segment before opening
@@ -224,8 +309,8 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
       });
 
       // Tail solid wall segment
-      if (currentZ < length / 2 - 0.1) {
-         const segLen = length / 2 - currentZ;
+      if (currentZ < zMax - 0.1) {
+         const segLen = zMax - currentZ;
          const segCenterZ = currentZ + segLen / 2;
          elements.push(
             <mesh key="solid-tail" position={[0, 0, segCenterZ]} castShadow receiveShadow>
@@ -237,7 +322,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
       }
 
       return elements;
-   }, [wallOpenings, length, thickness, height, wallColor, viewMode, isWallSelected, wall3DColor, wallTexture]);
+   }, [wallOpenings, zMin, zMax, thickness, height, wallColor, viewMode, isWallSelected, wall3DColor, wallTexture]);
 
    // Vector normal hacia el interior de la habitación
    const inwardNormal = useMemo(() => {
@@ -339,8 +424,8 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
          }}
        >
          {wallOpenings.length === 0 ? (
-           <mesh name="wall" castShadow receiveShadow>
-             <boxGeometry args={[thickness, height, length]} />
+           <mesh name="wall" position={[0, 0, visualCenterZ]} castShadow receiveShadow>
+             <boxGeometry args={[thickness, height, visualLength]} />
              <meshStandardMaterial 
                color={isWallSelected ? (viewMode === '2d' ? '#ea580c' : '#fb923c') : (viewMode === '2d' ? '#334155' : wall3DColor)} 
                map={viewMode === '2d' ? null : wallTexture} 
@@ -357,9 +442,9 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
 
          {/* Visual outline and bounding highlight when wall is selected */}
          {(isWallSelected || isHighlightedInDeco) && (
-           <group position={[0, 0, 0]}>
+           <group position={[0, 0, visualCenterZ]}>
              <mesh position={[0, 0, 0]}>
-               <boxGeometry args={[thickness + 1.2, height + 1.2, length + 1.2]} />
+               <boxGeometry args={[thickness + 1.2, height + 1.2, visualLength + 1.2]} />
                <meshBasicMaterial color="#f97316" wireframe transparent opacity={0.6} />
              </mesh>
            </group>
