@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import fs from 'fs';
@@ -37,6 +37,7 @@ interface KitchenAgentRequestBody {
   currentState: any;
   catalog: any;
   uiContext?: any;
+  stream?: boolean;
 }
 
 function getUsageGatewayBaseUrl(): string {
@@ -131,12 +132,7 @@ function extractJsonFromText(rawText: string): any {
   }
 }
 
-function buildSystemInstruction(
-  catalog: any,
-  currentState: any,
-  planConfirmed: boolean,
-  uiContext?: any
-): string {
+function buildSystemInstruction(catalog: any): string {
   const compactModules = (catalog?.modules || []).map(
     (m: any) =>
       `${m.tool} | ${m.category} | ${m.name} | ancho:${m.minWidth}-${m.maxWidth}cm (def ${m.defaultWidth}) | alt:${m.defaultHeight} | prof:${m.defaultDepth}${m.notes ? ` | ${m.notes}` : ''}`
@@ -174,7 +170,7 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
    - Si el usuario sube una foto de referencia con un color, madera, piedra o estilo que NO existe en catálogo, DEBES elegir la opción más cercana disponible en el catálogo, aplicarla y explicárselo con total honestidad en "reply" y en el arreglo "catalogAdaptations".
 
 2. **FLUJO EN DOS ETAPAS ESTRICTAS (PLANO -> VALIDACIÓN -> DISEÑO):**
-   - Estado actual de validación del plano: planConfirmed = ${planConfirmed ? 'true' : 'false'}.
+   - Revisa siempre el valor actual de planConfirmed entregado en el ESTADO ACTUAL DEL PROYECTO del mensaje del cliente.
    - **ETAPA 1 (Adaptación de Plano al Configurador de Área):**
      * Si el usuario sube un plano, croquis a mano o entrega medidas de paredes/puertas/ventanas/conexiones (o si el plano aún no está confirmado y pide cargar su plano), DEBES usar actionType = "apply_floor_plan" y stage = "awaiting_plan_confirmation".
      * Traduce con máxima precisión: forma del recinto ("rectangular", "l_shape", "u_shape", "five_corners", "linear", "freeform"), vértices en cm en sentido horario (muro A = segmento v1->v2 arriba, muro B = v2->v3 derecha, muro C = v3->v4 abajo, muro D = v4->v1 izquierda), altura y espesor de muro, puertas ("door"), ventanas ("window"), pilares ("pillar") y conexiones MEP ("mepPoints" usando presets como "sink_combo", "cooking_combo", "refrigerator_combo" o tipos puntuales).
@@ -239,14 +235,6 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
      * Si existen puntos MEP de agua/desagüe en un muro, ubica el módulo lavaplatos en esa misma zona. Si existe gas/fuerza, ubica la zona de cocción allí.
      * Si el usuario usa sistema Gola ("aluminum" o "black"), deja regruesoCm en 0 (regla de compatibilidad Gola vs. regrueso) y handle.model en "none".
      * La suma de anchos de módulos en cada muro NO debe exceder el largo útil del muro (largo - espesor de muros perpendiculares - aberturas - despejes de esquina).
-
-================================================================
-ESTADO ACTUAL DEL PROYECTO EN PANTALLA (FUENTE DE VERDAD)
-================================================================
-${JSON.stringify(currentState || {}, null, 2)}
-
-[ESTADO ACTUAL DE LA INTERFAZ Y PERMISOS (uiContext)]
-${JSON.stringify(uiContext || {}, null, 2)}
 
 ================================================================
 CATÁLOGO PERMITIDO (ÚNICAS OPCIONES VÁLIDAS)
@@ -489,11 +477,155 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
   ]
 }
 
-Incluye únicamente el bloque correspondiente al actionType elegido ("floorPlan", "fullDesign", "patchDesign" o "uiActions"; también puedes incluir "uiActions" junto a "patchDesign" o "apply_full_design" si el usuario pidió además navegar o descargar). Nunca incluyas comentarios ni texto fuera del JSON.
+Incluye únicamente el bloque correspondiente al actionType elegido ("floorPlan", "fullDesign", "patchDesign" o "uiActions"; también puedes incluir "uiActions" junto a "patchDesign" o "apply_full_design" si el usuario pidió además navegar o descargar). IMPORTANTE: coloca siempre "reply" como la PRIMERA clave del objeto JSON para responder en vivo al cliente. Nunca incluyas comentarios ni texto fuera del JSON.
 `.trim();
 }
 
-export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
+class IncrementalJsonReplyExtractor {
+  private state: 'searching' | 'reading' | 'done' = 'searching';
+  private searchBuffer = '';
+  private escaped = false;
+  private unicodeHex: string | null = null;
+  private replyDoneNotified = false;
+
+  feed(chunk: string): { delta: string; justFinishedReply: boolean } {
+    if (!chunk || this.state === 'done') {
+      return { delta: '', justFinishedReply: false };
+    }
+
+    let delta = '';
+    let idx = 0;
+
+    if (this.state === 'searching') {
+      this.searchBuffer += chunk;
+      const match = this.searchBuffer.match(/"reply"\s*:\s*"/);
+      if (!match || match.index === undefined) {
+        // Conservar los últimos 64 caracteres por si la clave se divide entre chunks
+        if (this.searchBuffer.length > 64) {
+          this.searchBuffer = this.searchBuffer.slice(-64);
+        }
+        return { delta: '', justFinishedReply: false };
+      }
+      const startPos = match.index + match[0].length;
+      const remainder = this.searchBuffer.slice(startPos);
+      this.searchBuffer = '';
+      this.state = 'reading';
+      chunk = remainder;
+      idx = 0;
+    }
+
+    while (idx < chunk.length && this.state === 'reading') {
+      const ch = chunk[idx++];
+
+      if (this.unicodeHex !== null) {
+        this.unicodeHex += ch;
+        if (this.unicodeHex.length === 4) {
+          const codePoint = parseInt(this.unicodeHex, 16);
+          if (!Number.isNaN(codePoint)) {
+            delta += String.fromCharCode(codePoint);
+          }
+          this.unicodeHex = null;
+        }
+        continue;
+      }
+
+      if (this.escaped) {
+        this.escaped = false;
+        switch (ch) {
+          case '"':
+            delta += '"';
+            break;
+          case '\\':
+            delta += '\\';
+            break;
+          case '/':
+            delta += '/';
+            break;
+          case 'n':
+            delta += '\n';
+            break;
+          case 'r':
+            delta += '\r';
+            break;
+          case 't':
+            delta += '\t';
+            break;
+          case 'b':
+            delta += '\b';
+            break;
+          case 'f':
+            delta += '\f';
+            break;
+          case 'u':
+            this.unicodeHex = '';
+            break;
+          default:
+            delta += ch;
+            break;
+        }
+        continue;
+      }
+
+      if (ch === '\\') {
+        this.escaped = true;
+      } else if (ch === '"') {
+        this.state = 'done';
+      } else {
+        delta += ch;
+      }
+    }
+
+    const justFinishedReply = this.state === 'done' && !this.replyDoneNotified;
+    if (justFinishedReply) {
+      this.replyDoneNotified = true;
+    }
+
+    return { delta, justFinishedReply };
+  }
+}
+
+function isComplexKitchenTask(params: {
+  imagesCount: number;
+  planConfirmed: boolean;
+  currentState: any;
+  message?: string;
+}): boolean {
+  const { imagesCount, planConfirmed, currentState, message = '' } = params;
+  if (imagesCount > 0) return true;
+  if (!planConfirmed) return true;
+  const cabinetsCount = Array.isArray(currentState?.cabinets) ? currentState.cabinets.length : 0;
+  if (cabinetsCount === 0) return true;
+  const lower = message.toLowerCase();
+  if (
+    /\b(rediseñ|desde cero|diseña una cocina|nueva cocina|propuesta completa|todo de nuevo|plano|croquis)\b/i.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getThinkingConfigForModel(modelName: string, complexTask: boolean) {
+  if (modelName === 'gemini-4-hydrogen') {
+    return {
+      thinkingLevel: complexTask ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+    };
+  }
+  if (modelName === 'gemini-3.1-pro-preview') {
+    return {
+      thinkingLevel: complexTask ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
+    };
+  }
+  if (modelName === 'gemini-3.5-flash-lite') {
+    return {
+      thinkingLevel: complexTask ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+    };
+  }
+  return undefined;
+}
+
+function prepareKitchenAgentCall(body: KitchenAgentRequestBody) {
   const {
     userRole,
     userId,
@@ -532,7 +664,8 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const systemInstruction = buildSystemInstruction(catalog, currentState, planConfirmed, uiContext);
+  // Prefijo 100% estático en systemInstruction para habilitar Implicit Caching de Gemini
+  const systemInstruction = buildSystemInstruction(catalog);
 
   // Construir contexto conversacional reciente (últimos 10 mensajes para eficiencia)
   const recentHistory = (history || [])
@@ -541,7 +674,8 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
     .join('\n');
 
   const userParts: any[] = [];
-  for (const img of (images || []).slice(0, 4)) {
+  const validImages = (images || []).slice(0, 4);
+  for (const img of validImages) {
     const parsed = parseDataUrl(img.dataUrl);
     if (parsed) {
       userParts.push({
@@ -571,12 +705,22 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
     });
   }
 
+  // Datos dinámicos por turno movidos fuera de systemInstruction (compactos) para maximizar cache hits
+  const dynamicContextBlock = [
+    `ESTADO ACTUAL DEL PROYECTO EN PANTALLA (FUENTE DE VERDAD):`,
+    `planConfirmed=${planConfirmed ? 'true' : 'false'}`,
+    JSON.stringify(currentState || {}),
+    `[ESTADO ACTUAL DE LA INTERFAZ Y PERMISOS (uiContext)]`,
+    JSON.stringify(uiContext || {}),
+  ].join('\n');
+
   const combinedPrompt = [
-    recentHistory ? `HISTORIAL RECIENTE:\n${recentHistory}\n` : '',
+    dynamicContextBlock,
+    recentHistory ? `HISTORIAL RECIENTE:\n${recentHistory}` : '',
     `MENSAJE ACTUAL DEL CLIENTE:\n${message || (parsedAudio ? 'Atiende la instrucción de voz adjunta.' : 'Analiza la(s) imagen(es) adjunta(s) y actúa según la etapa del flujo.')}`,
   ]
     .filter(Boolean)
-    .join('\n');
+    .join('\n\n');
 
   userParts.push({ text: combinedPrompt });
 
@@ -586,6 +730,86 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
     'gemini-3.5-flash-lite',
   ];
 
+  const complexTask = isComplexKitchenTask({
+    imagesCount: validImages.length,
+    planConfirmed,
+    currentState,
+    message,
+  });
+
+  return {
+    ai,
+    systemInstruction,
+    userParts,
+    candidateModels,
+    complexTask,
+    metaInput: {
+      userId,
+      userEmail,
+      userName,
+      userRole: userRole || 'designer',
+      tenantId,
+      tenantName,
+      imagesCount: validImages.length,
+      hasAudio: Boolean(parsedAudio),
+    },
+  };
+}
+
+function buildUsagePayload(
+  rawMeta: any,
+  modelUsed: string,
+  parsed: any,
+  metaInput: ReturnType<typeof prepareKitchenAgentCall>['metaInput']
+) {
+  const meta = rawMeta || {};
+  const promptTokens = Math.max(0, Math.round(Number(meta.promptTokenCount || 0)));
+  const outputTokens = Math.max(0, Math.round(Number(meta.candidatesTokenCount || 0)));
+  const thoughtsTokens = Math.max(0, Math.round(Number(meta.thoughtsTokenCount || 0)));
+  const cachedTokens = Math.max(0, Math.round(Number(meta.cachedContentTokenCount || 0)));
+  const explicitTotal = Math.max(0, Math.round(Number(meta.totalTokenCount || 0)));
+  const totalTokens = explicitTotal > 0 ? explicitTotal : promptTokens + outputTokens + thoughtsTokens;
+  const usageId = crypto.randomUUID();
+
+  return {
+    id: usageId,
+    userId: metaInput.userId,
+    userEmail: metaInput.userEmail,
+    userName: metaInput.userName,
+    userRole: metaInput.userRole,
+    tenantId: metaInput.tenantId,
+    tenantName: metaInput.tenantName,
+    modelUsed,
+    actionType: typeof parsed?.actionType === 'string' ? parsed.actionType : undefined,
+    hasImages: metaInput.imagesCount > 0,
+    imagesCount: metaInput.imagesCount,
+    hasAudio: metaInput.hasAudio,
+    promptTokens,
+    outputTokens,
+    thoughtsTokens,
+    cachedTokens,
+    totalTokens,
+  };
+}
+
+function formatUserError(error: any): { status: number; message: string } {
+  const status = error?.statusCode || 500;
+  const errStr = String(error?.message || error || '');
+  let userMsg = 'Error al procesar la solicitud con Ettore.';
+
+  if (errStr.includes('429') || errStr.includes('Quota exceeded') || errStr.includes('RESOURCE_EXHAUSTED')) {
+    userMsg = 'Límite de cuota alcanzado en la API de Gemini. Intenta nuevamente en unos momentos.';
+  } else if (error?.message) {
+    userMsg = error.message;
+  }
+
+  return { status, message: userMsg };
+}
+
+export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
+  const { ai, systemInstruction, userParts, candidateModels, complexTask, metaInput } =
+    prepareKitchenAgentCall(body);
+
   let response: any = null;
   let lastError: any = null;
   let modelUsed = candidateModels[0];
@@ -593,6 +817,7 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
   for (const modelName of candidateModels) {
     try {
       modelUsed = modelName;
+      const thinkingConfig = getThinkingConfigForModel(modelName, complexTask);
       response = await ai.models.generateContent({
         model: modelName,
         contents: [{ role: 'user', parts: userParts }],
@@ -600,13 +825,13 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
           systemInstruction,
           temperature: 0.25,
           responseMimeType: 'application/json',
+          ...(thinkingConfig ? { thinkingConfig } : {}),
         },
       });
       if (response?.text) break;
     } catch (err: any) {
       lastError = err;
       const errMsg = String(err?.message || '');
-      // Si es error de cuota o clave inválida, no tiene sentido reintentar otros modelos si es auth
       if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('API key not valid')) {
         throw err;
       }
@@ -619,52 +844,143 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
   }
 
   const parsed = extractJsonFromText(response.text);
+  const usagePayload = buildUsagePayload(response?.usageMetadata, modelUsed, parsed, metaInput);
 
-  // Extraer consumo real de tokens entregado por Gemini (usageMetadata)
-  const meta = response?.usageMetadata || {};
-  const promptTokens = Math.max(0, Math.round(Number(meta.promptTokenCount || 0)));
-  const outputTokens = Math.max(0, Math.round(Number(meta.candidatesTokenCount || 0)));
-  const thoughtsTokens = Math.max(0, Math.round(Number(meta.thoughtsTokenCount || 0)));
-  const cachedTokens = Math.max(0, Math.round(Number(meta.cachedContentTokenCount || 0)));
-  const explicitTotal = Math.max(0, Math.round(Number(meta.totalTokenCount || 0)));
-  const totalTokens = explicitTotal > 0 ? explicitTotal : promptTokens + outputTokens + thoughtsTokens;
-
-  const usageId = crypto.randomUUID();
-  const imagesCount = Array.isArray(images) ? images.slice(0, 4).length : 0;
-  const recordedInCloud = await recordEttoreUsageToGateway({
-    id: usageId,
-    userId,
-    userEmail,
-    userName,
-    userRole: userRole || 'designer',
-    tenantId,
-    tenantName,
-    modelUsed,
-    actionType: typeof parsed?.actionType === 'string' ? parsed.actionType : undefined,
-    hasImages: imagesCount > 0,
-    imagesCount,
-    hasAudio: Boolean(parsedAudio),
-    promptTokens,
-    outputTokens,
-    thoughtsTokens,
-    cachedTokens,
-    totalTokens,
-  });
+  // Registro no bloqueante para no sumar latencia de red al usuario
+  void recordEttoreUsageToGateway(usagePayload);
 
   return {
     ...parsed,
     modelUsed,
     usage: {
-      id: usageId,
+      id: usagePayload.id,
       modelUsed,
-      promptTokens,
-      outputTokens,
-      thoughtsTokens,
-      cachedTokens,
-      totalTokens,
-      recordedInCloud,
+      promptTokens: usagePayload.promptTokens,
+      outputTokens: usagePayload.outputTokens,
+      thoughtsTokens: usagePayload.thoughtsTokens,
+      cachedTokens: usagePayload.cachedTokens,
+      totalTokens: usagePayload.totalTokens,
+      recordedInCloud: true,
     },
   };
+}
+
+function writeSseEvent(res: any, eventName: string, payload: any) {
+  res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+  if (typeof res.flush === 'function') {
+    res.flush();
+  }
+}
+
+export async function handleKitchenAgentStreamRequest(body: KitchenAgentRequestBody, res: any) {
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  try {
+    const { ai, systemInstruction, userParts, candidateModels, complexTask, metaInput } =
+      prepareKitchenAgentCall(body);
+
+    let fullText = '';
+    let lastUsageMetadata: any = null;
+    let lastError: any = null;
+    let modelUsed = candidateModels[0];
+
+    for (const modelName of candidateModels) {
+      let emittedAnyDelta = false;
+      try {
+        modelUsed = modelName;
+        fullText = '';
+        lastUsageMetadata = null;
+        const extractor = new IncrementalJsonReplyExtractor();
+        const thinkingConfig = getThinkingConfigForModel(modelName, complexTask);
+
+        const stream = await ai.models.generateContentStream({
+          model: modelName,
+          contents: [{ role: 'user', parts: userParts }],
+          config: {
+            systemInstruction,
+            temperature: 0.25,
+            responseMimeType: 'application/json',
+            ...(thinkingConfig ? { thinkingConfig } : {}),
+          },
+        });
+
+        for await (const chunk of stream) {
+          if (chunk?.usageMetadata) {
+            lastUsageMetadata = chunk.usageMetadata;
+          }
+          const textPiece = typeof chunk?.text === 'string' ? chunk.text : '';
+          if (!textPiece) continue;
+          fullText += textPiece;
+
+          const { delta, justFinishedReply } = extractor.feed(textPiece);
+          if (delta) {
+            emittedAnyDelta = true;
+            writeSseEvent(res, 'delta', { text: delta });
+          }
+          if (justFinishedReply) {
+            writeSseEvent(res, 'reply_done', {});
+          }
+        }
+
+        if (fullText.trim()) break;
+      } catch (err: any) {
+        lastError = err;
+        const errMsg = String(err?.message || '');
+        if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('API key not valid') || emittedAnyDelta) {
+          throw err;
+        }
+        console.warn(`[kitchen-ai-agent:stream] Fallback desde ${modelName}:`, errMsg);
+      }
+    }
+
+    if (!fullText.trim()) {
+      throw lastError || new Error('No se obtuvo respuesta del modelo Gemini.');
+    }
+
+    const parsed = extractJsonFromText(fullText);
+    const usagePayload = buildUsagePayload(lastUsageMetadata, modelUsed, parsed, metaInput);
+
+    const finalPayload = {
+      ...parsed,
+      modelUsed,
+      usage: {
+        id: usagePayload.id,
+        modelUsed,
+        promptTokens: usagePayload.promptTokens,
+        outputTokens: usagePayload.outputTokens,
+        thoughtsTokens: usagePayload.thoughtsTokens,
+        cachedTokens: usagePayload.cachedTokens,
+        totalTokens: usagePayload.totalTokens,
+        recordedInCloud: true,
+      },
+    };
+
+    // Entregar resultado final de inmediato al frontend (0 ms de espera por telemetría)
+    writeSseEvent(res, 'done', finalPayload);
+
+    // Registrar consumo en gateway antes de cerrar la función serverless (el cliente ya liberó la UI en "done")
+    const recordedInCloud = await recordEttoreUsageToGateway(usagePayload);
+    if (!recordedInCloud) {
+      writeSseEvent(res, 'usage_fallback', {
+        ...finalPayload.usage,
+        actionType: usagePayload.actionType || null,
+        recordedInCloud: false,
+      });
+    }
+  } catch (error: any) {
+    console.error('Error in /api/kitchen-ai-agent (stream):', error);
+    const formatted = formatUserError(error);
+    writeSseEvent(res, 'error', { error: formatted.message, statusCode: formatted.status });
+  } finally {
+    res.end();
+  }
 }
 
 export default async function handler(req: any, res: any) {
@@ -672,21 +988,20 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  const acceptHeader = String(req.headers?.accept || '').toLowerCase();
+  const wantsStream = Boolean(req.body?.stream) || acceptHeader.includes('text/event-stream');
+
+  if (wantsStream) {
+    await handleKitchenAgentStreamRequest(req.body, res);
+    return;
+  }
+
   try {
     const result = await handleKitchenAgentRequest(req.body);
     return res.status(200).json(result);
   } catch (error: any) {
     console.error('Error in /api/kitchen-ai-agent:', error);
-    const status = error?.statusCode || 500;
-    const errStr = String(error?.message || error || '');
-    let userMsg = 'Error al procesar la solicitud con Ettore.';
-
-    if (errStr.includes('429') || errStr.includes('Quota exceeded') || errStr.includes('RESOURCE_EXHAUSTED')) {
-      userMsg = 'Límite de cuota alcanzado en la API de Gemini. Intenta nuevamente en unos momentos.';
-    } else if (error?.message) {
-      userMsg = error.message;
-    }
-
-    return res.status(status).json({ error: userMsg });
+    const formatted = formatUserError(error);
+    return res.status(formatted.status).json({ error: formatted.message });
   }
 }

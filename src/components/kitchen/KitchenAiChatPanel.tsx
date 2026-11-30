@@ -51,7 +51,60 @@ interface ChatMessageItem {
   images?: ChatAttachment[];
   actionType?: AiAgentStructuredResponse['actionType'];
   report?: AiExecutionReport;
+  isStreaming?: boolean;
+  isApplyingChanges?: boolean;
   timestamp: number;
+}
+
+function getContextualThinkingSteps(params: {
+  images: ChatAttachment[];
+  hasAudio: boolean;
+  planConfirmed: boolean;
+  cabinetsCount: number;
+  text: string;
+}): string[] {
+  const { images, hasAudio, planConfirmed, cabinetsCount, text } = params;
+  const hasPlanImage = images.some((img) => img.label === 'plano') || (!planConfirmed && images.length > 0);
+  const hasInspoImage = images.some((img) => img.label === 'inspiracion');
+
+  if (hasPlanImage) {
+    return [
+      'Analizando muros y medidas del plano...',
+      'Detectando puertas, ventanas y conexiones...',
+      'Adaptando la geometría al configurador...',
+    ];
+  }
+  if (hasInspoImage) {
+    return [
+      'Analizando estilo, tonos y materiales de tu referencia...',
+      'Buscando equivalencias exactas en el catálogo real...',
+      'Armando la propuesta para tu cocina...',
+    ];
+  }
+  if (hasAudio) {
+    return [
+      'Escuchando tu instrucción de voz...',
+      'Revisando medidas y catálogo...',
+      'Preparando cambios en el configurador...',
+    ];
+  }
+  if (planConfirmed && cabinetsCount === 0) {
+    return [
+      'Revisando muros, aberturas y puntos MEP...',
+      'Calculando modulación y ergonomía...',
+      'Seleccionando módulos reales del catálogo...',
+    ];
+  }
+  if (/\b(plano|pdf|excel|cotizaci|descarg|export|bim|dxf|etiqueta|modo oscuro|modo claro|2d|3d)\b/i.test(text)) {
+    return [
+      'Procesando tu instrucción...',
+      'Preparando acción en el configurador...',
+    ];
+  }
+  return [
+    'Revisando el estado actual de tu cocina...',
+    'Preparando ajustes en el configurador...',
+  ];
 }
 
 interface KitchenAiChatPanelProps {
@@ -138,6 +191,7 @@ export function KitchenAiChatPanel({
   const [inputText, setInputText] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [isSending, setIsSending] = useState(false);
+  const [thinkingStatusText, setThinkingStatusText] = useState('Ettore está revisando medidas y catálogo...');
   const [planLoadedFromChat, setPlanLoadedFromChat] = useState(false);
   const [planConfirmed, setPlanConfirmed] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -157,6 +211,16 @@ export function KitchenAiChatPanel({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const baseTextBeforeSpeechRef = useRef<string>('');
+  const thinkingTimerRef = useRef<number | null>(null);
+
+  const clearThinkingTimer = () => {
+    if (thinkingTimerRef.current !== null) {
+      window.clearInterval(thinkingTimerRef.current);
+      thinkingTimerRef.current = null;
+    }
+  };
+
+  const hasActiveStreamingBubble = messages.some((m) => m.isStreaming || m.isApplyingChanges);
 
   const stopVoiceCapture = () => {
     if (recognitionRef.current) {
@@ -189,18 +253,22 @@ export function KitchenAiChatPanel({
   useEffect(() => {
     if (!isOpen) {
       stopVoiceCapture();
+      clearThinkingTimer();
       setIsMinimized(false);
     }
     return () => {
       stopVoiceCapture();
+      clearThinkingTimer();
     };
   }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      messagesEndRef.current?.scrollIntoView({
+        behavior: hasActiveStreamingBubble ? 'auto' : 'smooth',
+      });
     }
-  }, [messages, isOpen, isSending]);
+  }, [messages, isOpen, isSending, hasActiveStreamingBubble]);
 
   if (!isOpen) return null;
 
@@ -408,6 +476,7 @@ export function KitchenAiChatPanel({
 
   const handleResetChat = () => {
     stopVoiceCapture();
+    clearThinkingTimer();
     setMessages([INITIAL_WELCOME_MESSAGE]);
     setAttachments([]);
     setInputText('');
@@ -452,6 +521,26 @@ export function KitchenAiChatPanel({
     setAttachments([]);
     setPendingAudioDataUrl(null);
 
+    const thinkingSteps = getContextualThinkingSteps({
+      images: imagesToSend,
+      hasAudio: Boolean(audioToSend),
+      planConfirmed,
+      cabinetsCount,
+      text: textToSend,
+    });
+    let thinkingIdx = 0;
+    setThinkingStatusText(thinkingSteps[0]);
+    clearThinkingTimer();
+    if (thinkingSteps.length > 1) {
+      thinkingTimerRef.current = window.setInterval(() => {
+        thinkingIdx = Math.min(thinkingIdx + 1, thinkingSteps.length - 1);
+        setThinkingStatusText(thinkingSteps[thinkingIdx]);
+        if (thinkingIdx >= thinkingSteps.length - 1) {
+          clearThinkingTimer();
+        }
+      }, 2200);
+    }
+
     const userMsg: ChatMessageItem = {
       id: `usr_${Date.now()}`,
       role: 'user',
@@ -469,58 +558,37 @@ export function KitchenAiChatPanel({
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
 
-    try {
-      const currentState = buildCurrentKitchenStateSummary();
-      const catalog = buildAiCatalogSnapshot();
+    const streamMsgId = `ast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    let hasInsertedStreamMsg = false;
+    let finalized = false;
 
-      const res = await fetch('/api/kitchen-ai-agent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userRole: effectiveRole,
-          ...(effectiveUserId ? { userId: effectiveUserId } : {}),
-          ...(effectiveUserEmail ? { userEmail: effectiveUserEmail } : {}),
-          ...(effectiveUserName ? { userName: effectiveUserName } : {}),
-          ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
-          ...(effectiveTenantName ? { tenantName: effectiveTenantName } : {}),
-          message: textToSend || (audioToSend ? '' : userMsg.text),
-          images: imagesToSend.map((img) => ({ dataUrl: img.dataUrl, label: img.label })),
-          ...(audioToSend ? { audioDataUrl: audioToSend } : {}),
-          history: messages.map((m) => ({ role: m.role, text: m.text })),
-          planConfirmed,
-          currentState,
-          catalog,
-          ...(uiContext ? { uiContext } : {}),
-        }),
+    const persistUsageFallbackIfNeeded = (usageData: any, actionType?: any, fallbackModel?: string) => {
+      if (!usageData || usageData.recordedInCloud !== false) return;
+      void recordEttoreUsageFallback({
+        id: usageData.id || `local_${Date.now()}`,
+        userId: effectiveUserId || null,
+        userEmail: effectiveUserEmail || 'usuario-sin-correo@arquify.local',
+        userName: effectiveUserName || effectiveUserEmail || 'Usuario',
+        userRole: effectiveRole,
+        tenantId: effectiveTenantId || null,
+        tenantName: effectiveTenantName || null,
+        modelUsed: usageData.modelUsed || fallbackModel || 'unknown',
+        actionType: typeof actionType === 'string' ? actionType : null,
+        hasImages: imagesToSend.length > 0,
+        imagesCount: imagesToSend.length,
+        hasAudio: Boolean(audioToSend),
+        promptTokens: Number(usageData.promptTokens || 0),
+        outputTokens: Number(usageData.outputTokens || 0),
+        thoughtsTokens: Number(usageData.thoughtsTokens || 0),
+        cachedTokens: Number(usageData.cachedTokens || 0),
+        totalTokens: Number(usageData.totalTokens || 0),
+        createdAt: new Date().toISOString(),
       });
+    };
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Error al comunicarse con Ettore.');
-      }
-
-      if (data?.usage && data.usage.recordedInCloud === false) {
-        void recordEttoreUsageFallback({
-          id: data.usage.id || `local_${Date.now()}`,
-          userId: effectiveUserId || null,
-          userEmail: effectiveUserEmail || 'usuario-sin-correo@arquify.local',
-          userName: effectiveUserName || effectiveUserEmail || 'Usuario',
-          userRole: effectiveRole,
-          tenantId: effectiveTenantId || null,
-          tenantName: effectiveTenantName || null,
-          modelUsed: data.usage.modelUsed || data.modelUsed || 'unknown',
-          actionType: typeof data.actionType === 'string' ? data.actionType : null,
-          hasImages: imagesToSend.length > 0,
-          imagesCount: imagesToSend.length,
-          hasAudio: Boolean(audioToSend),
-          promptTokens: Number(data.usage.promptTokens || 0),
-          outputTokens: Number(data.usage.outputTokens || 0),
-          thoughtsTokens: Number(data.usage.thoughtsTokens || 0),
-          cachedTokens: Number(data.usage.cachedTokens || 0),
-          totalTokens: Number(data.usage.totalTokens || 0),
-          createdAt: new Date().toISOString(),
-        });
-      }
+    const finalizeStructuredResponse = async (data: any) => {
+      clearThinkingTimer();
+      persistUsageFallbackIfNeeded(data?.usage, data?.actionType, data?.modelUsed);
 
       const structured = data as AiAgentStructuredResponse;
       let report: AiExecutionReport | undefined;
@@ -575,21 +643,174 @@ export function KitchenAiChatPanel({
         };
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `ast_${Date.now()}`,
-          role: 'assistant',
-          text: structured.reply || 'Cambios aplicados en el configurador.',
-          actionType: structured.actionType,
-          report,
-          timestamp: Date.now(),
+      const finalText = structured.reply || 'Cambios aplicados en el configurador.';
+
+      setMessages((prev) => {
+        const existingIdx = prev.findIndex((m) => m.id === streamMsgId);
+        if (existingIdx !== -1) {
+          const updated = [...prev];
+          updated[existingIdx] = {
+            ...updated[existingIdx],
+            text: finalText,
+            actionType: structured.actionType,
+            report,
+            isStreaming: false,
+            isApplyingChanges: false,
+          };
+          return updated;
+        }
+        return [
+          ...prev,
+          {
+            id: streamMsgId,
+            role: 'assistant',
+            text: finalText,
+            actionType: structured.actionType,
+            report,
+            timestamp: Date.now(),
+          },
+        ];
+      });
+
+      finalized = true;
+      setIsSending(false);
+    };
+
+    try {
+      const currentState = buildCurrentKitchenStateSummary();
+      const catalog = buildAiCatalogSnapshot();
+
+      const res = await fetch('/api/kitchen-ai-agent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
         },
-      ]);
+        body: JSON.stringify({
+          userRole: effectiveRole,
+          ...(effectiveUserId ? { userId: effectiveUserId } : {}),
+          ...(effectiveUserEmail ? { userEmail: effectiveUserEmail } : {}),
+          ...(effectiveUserName ? { userName: effectiveUserName } : {}),
+          ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+          ...(effectiveTenantName ? { tenantName: effectiveTenantName } : {}),
+          message: textToSend || (audioToSend ? '' : userMsg.text),
+          images: imagesToSend.map((img) => ({ dataUrl: img.dataUrl, label: img.label })),
+          ...(audioToSend ? { audioDataUrl: audioToSend } : {}),
+          history: messages.map((m) => ({ role: m.role, text: m.text })),
+          planConfirmed,
+          currentState,
+          catalog,
+          ...(uiContext ? { uiContext } : {}),
+          stream: true,
+        }),
+      });
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+
+      if (res.ok && contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let sseBuffer = '';
+
+        const processSseBlock = async (block: string) => {
+          const lines = block.split(/\r?\n/);
+          let eventName = 'message';
+          const dataLines: string[] = [];
+
+          for (const line of lines) {
+            if (line.startsWith('event:')) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+
+          if (dataLines.length === 0) return;
+          const rawData = dataLines.join('\n');
+          let payload: any = null;
+          try {
+            payload = JSON.parse(rawData);
+          } catch {
+            return;
+          }
+
+          if (eventName === 'delta' && typeof payload?.text === 'string' && payload.text.length > 0) {
+            clearThinkingTimer();
+            const chunkText = payload.text;
+            if (!hasInsertedStreamMsg) {
+              hasInsertedStreamMsg = true;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: streamMsgId,
+                  role: 'assistant',
+                  text: chunkText,
+                  isStreaming: true,
+                  timestamp: Date.now(),
+                },
+              ]);
+            } else {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === streamMsgId ? { ...m, text: m.text + chunkText } : m))
+              );
+            }
+          } else if (eventName === 'reply_done') {
+            if (hasInsertedStreamMsg) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === streamMsgId
+                    ? { ...m, isStreaming: false, isApplyingChanges: true }
+                    : m
+                )
+              );
+            }
+          } else if (eventName === 'done') {
+            await finalizeStructuredResponse(payload);
+          } else if (eventName === 'usage_fallback') {
+            persistUsageFallbackIfNeeded(payload, payload?.actionType, payload?.modelUsed);
+          } else if (eventName === 'error') {
+            throw new Error(payload?.error || 'Error al comunicarse con Ettore.');
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          sseBuffer += decoder.decode(value, { stream: true });
+
+          const blocks = sseBuffer.split(/\r?\n\r?\n/);
+          sseBuffer = blocks.pop() || '';
+          for (const block of blocks) {
+            if (block.trim()) {
+              await processSseBlock(block);
+            }
+          }
+        }
+
+        if (sseBuffer.trim()) {
+          await processSseBlock(sseBuffer);
+        }
+
+        if (!finalized) {
+          throw new Error('La conexión con Ettore se cerró antes de completar la respuesta.');
+        }
+      } else {
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Error al comunicarse con Ettore.');
+        }
+        await finalizeStructuredResponse(data);
+      }
     } catch (err: any) {
+      if (hasInsertedStreamMsg && !finalized) {
+        setMessages((prev) => prev.filter((m) => m.id !== streamMsgId));
+      }
       setErrorBanner(err?.message || 'No se pudo procesar tu solicitud.');
     } finally {
-      setIsSending(false);
+      clearThinkingTimer();
+      if (!finalized) {
+        setIsSending(false);
+      }
     }
   };
 
@@ -930,7 +1151,26 @@ export function KitchenAiChatPanel({
                       </div>
                     )}
 
-                    <div className="whitespace-pre-wrap">{msg.text}</div>
+                    <div className="whitespace-pre-wrap">
+                      {msg.text}
+                      {msg.isStreaming && (
+                        <span
+                          aria-hidden="true"
+                          className="inline-block w-1.5 h-3.5 ml-0.5 align-middle bg-orange-500 animate-pulse rounded-xs"
+                        />
+                      )}
+                    </div>
+
+                    {msg.isApplyingChanges && (
+                      <div
+                        className={`mt-2 flex items-center gap-1.5 text-[11px] font-medium ${
+                          isLight ? 'text-slate-500' : 'text-slate-400'
+                        }`}
+                      >
+                        <Loader2 size={12} className="animate-spin text-orange-500 shrink-0" />
+                        <span>Aplicando cambios en el configurador...</span>
+                      </div>
+                    )}
 
                     {/* Resumen de ejecución real en el configurador */}
                     {msg.report && (
@@ -1027,7 +1267,7 @@ export function KitchenAiChatPanel({
               );
             })}
 
-            {isSending && (
+            {isSending && !hasActiveStreamingBubble && (
               <div className="flex items-end gap-2">
                 <img
                   src={ETTORE_AVATAR_URL}
@@ -1041,8 +1281,8 @@ export function KitchenAiChatPanel({
                       : 'bg-white/[0.06] border-white/10 text-slate-300'
                   }`}
                 >
-                  <Loader2 size={14} className="animate-spin text-orange-500" />
-                  <span>Ettore está revisando medidas y catálogo...</span>
+                  <Loader2 size={14} className="animate-spin text-orange-500 shrink-0" />
+                  <span>{thinkingStatusText}</span>
                 </div>
               </div>
             )}
