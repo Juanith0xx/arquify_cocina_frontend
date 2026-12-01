@@ -5,15 +5,17 @@ import { AlertTriangle, RotateCcw, X } from 'lucide-react';
 interface ResetConfirmModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onConfirmReset?: () => void;
 }
 
-export function ResetConfirmModal({ isOpen, onClose }: ResetConfirmModalProps) {
+export function ResetConfirmModal({ isOpen, onClose, onConfirmReset }: ResetConfirmModalProps) {
   const { resetKitchen } = useKitchenStore();
 
   if (!isOpen) return null;
 
   const handleConfirm = () => {
     resetKitchen();
+    onConfirmReset?.();
     onClose();
   };
 

@@ -309,6 +309,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const [isBimModalOpen, setIsBimModalOpen] = useState(false);
   const [isNanoBananaModalOpen, setIsNanoBananaModalOpen] = useState(false);
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
+  const [aiChatResetKey, setAiChatResetKey] = useState(0);
   const [isStudioRenderModalOpen, setIsStudioRenderModalOpen] = useState(false);
   const [isExportingLabels, setIsExportingLabels] = useState(false);
   const [leftTab, setLeftTab] = useState<'modules' | 'placed'>('modules');
@@ -1077,7 +1078,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       <RoomPlannerModal />
 
       {/* Modal de Confirmación para Reiniciar y Partir de Cero */}
-      <ResetConfirmModal isOpen={isResetModalOpen} onClose={() => setIsResetModalOpen(false)} />
+      <ResetConfirmModal
+        isOpen={isResetModalOpen}
+        onClose={() => setIsResetModalOpen(false)}
+        onConfirmReset={() => setAiChatResetKey((prev) => prev + 1)}
+      />
 
       <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b backdrop-blur-md z-30 transition-colors shrink-0 ${
         isLight ? 'border-slate-200 bg-white/95 shadow-xs' : 'border-white/10 bg-black/70'
@@ -3864,6 +3869,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
    {/* Panel Flotante de Chat Diseñador de Cocinas IA (Exclusivo Usuarios de Pago) */}
    <KitchenAiChatPanel
+     key={aiChatResetKey}
      isOpen={isAiChatOpen}
      onClose={() => setIsAiChatOpen(false)}
      isLight={isLight}
