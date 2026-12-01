@@ -32,6 +32,7 @@ import { CountertopConfigModal } from '../components/kitchen/CountertopConfigMod
 import { GolaRegruesoIncompatibilityModal } from '../components/kitchen/GolaRegruesoIncompatibilityModal';
 import { KitchenB2BQuoteModal } from '../components/kitchen/KitchenB2BQuoteModal';
 import { ExportBimModal } from '../components/kitchen/ExportBimModal';
+import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
 import { calculatePolygonArea } from '../utils/roomGeometry';
 import { KitchenMepPanel } from '../components/kitchen/KitchenMepPanel';
 import { detectMepClashes } from '../utils/mepClashDetection';
@@ -307,6 +308,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const [isCountertopModalOpen, setIsCountertopModalOpen] = useState(false);
   const [isB2BQuoteOpen, setIsB2BQuoteOpen] = useState(false);
   const [isBimModalOpen, setIsBimModalOpen] = useState(false);
+  const [isArModalOpen, setIsArModalOpen] = useState(false);
   const [isNanoBananaModalOpen, setIsNanoBananaModalOpen] = useState(false);
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
   const [aiChatResetKey, setAiChatResetKey] = useState(0);
@@ -501,6 +503,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       setIsCountertopModalOpen(false);
       setIsB2BQuoteOpen(false);
       setIsBimModalOpen(false);
+      setIsArModalOpen(false);
       setIsNanoBananaModalOpen(false);
       setIsStudioRenderModalOpen(false);
       setIsSaveModalOpen(false);
@@ -1350,6 +1353,26 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </span>
           </button>
 
+          {/* Botón Realidad Aumentada (QR para móvil/tablet) */}
+          <button
+            onClick={() => {
+              if (activeCabinetId) setActiveCabinet(null);
+              if (activeArchElementId) setActiveArchElement(null);
+              setIsArModalOpen(true);
+            }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold tracking-wide transition-all cursor-pointer ${
+              isArModalOpen
+                ? 'bg-orange-500 border-orange-500 text-white shadow-sm shadow-orange-500/25'
+                : isLight
+                  ? 'bg-orange-50 hover:bg-orange-100 border-orange-300 text-orange-700 shadow-xs'
+                  : 'bg-orange-500/15 hover:bg-orange-500/25 border-orange-500/35 text-orange-300'
+            }`}
+            title="Generar código QR para ver este proyecto en Realidad Aumentada (escala 1:1)"
+          >
+            <QrCode size={14} className={isArModalOpen ? 'text-white' : 'text-orange-500'} />
+            <span>Ver en AR</span>
+          </button>
+
           {/* Menú Desplegable Agrupado de Cotizaciones y Exportación */}
           <div className="relative" ref={exportMenuRef}>
             <button
@@ -1616,6 +1639,19 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 <span>Exportar 3D / BIM (.OBJ, .IFC, .DXF)</span>
               </button>
             )}
+
+            <button
+              onClick={() => {
+                setIsMobileMenuOpen(false);
+                if (activeCabinetId) setActiveCabinet(null);
+                if (activeArchElementId) setActiveArchElement(null);
+                setIsArModalOpen(true);
+              }}
+              className="flex items-center gap-3 p-3 rounded-xl border border-orange-500/40 bg-orange-500/15 text-orange-400 text-xs font-bold uppercase tracking-wider cursor-pointer"
+            >
+              <QrCode size={16} />
+              <span>Ver en Realidad Aumentada (QR)</span>
+            </button>
 
             <button
               onClick={() => { setIsMobileMenuOpen(false); setIsBackofficeOpen(true); }}
@@ -3857,6 +3893,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
    <ExportBimModal
      isOpen={isBimModalOpen}
      onClose={() => setIsBimModalOpen(false)}
+     isLight={isLight}
+   />
+
+   {/* Modal Realidad Aumentada (QR + GLB escala 1:1) */}
+   <KitchenArQrModal
+     isOpen={isArModalOpen}
+     onClose={() => setIsArModalOpen(false)}
      isLight={isLight}
    />
 
