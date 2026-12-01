@@ -18,6 +18,7 @@ import {
   Mic,
   Square,
   Minimize2,
+  FileText,
 } from 'lucide-react';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useAdminStore } from '../../store/adminStore';
@@ -153,12 +154,71 @@ async function compressImageToDataUrl(file: File, maxDim = 1280): Promise<string
   });
 }
 
+interface PdfPagePickerState {
+  fileName: string;
+  totalPages: number;
+  selectedPage: number;
+  thumbnails: Array<{ pageNum: number; dataUrl: string }>;
+  pdfDoc: any;
+  isLoading: boolean;
+  isConfirming: boolean;
+}
+
+let cachedPdfJsModule: any = null;
+
+async function getPdfJsModule(): Promise<any> {
+  if (cachedPdfJsModule) return cachedPdfJsModule;
+  const pdfjs = await import('pdfjs-dist');
+  if (pdfjs?.GlobalWorkerOptions) {
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+      'pdfjs-dist/build/pdf.worker.min.mjs',
+      import.meta.url
+    ).href;
+  }
+  cachedPdfJsModule = pdfjs;
+  return pdfjs;
+}
+
+async function renderPdfPageToDataUrl(
+  pdfDoc: any,
+  pageNum: number,
+  maxDim = 1800,
+  jpegQuality = 0.88
+): Promise<string> {
+  const page = await pdfDoc.getPage(pageNum);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const longestSide = Math.max(baseViewport.width, baseViewport.height, 1);
+  const scale = Math.min(3.5, Math.max(0.4, maxDim / longestSide));
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(viewport.width));
+  canvas.height = Math.max(1, Math.round(viewport.height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('No se pudo inicializar el lienzo para renderizar el PDF.');
+  }
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return canvas.toDataURL('image/jpeg', jpegQuality);
+}
+
+function isPdfFile(file: File): boolean {
+  return (
+    file.type === 'application/pdf' ||
+    file.name.toLowerCase().endsWith('.pdf')
+  );
+}
+
 const ETTORE_AVATAR_URL = '/assets/ettore-avatar.jpg';
 
 const INITIAL_WELCOME_MESSAGE: ChatMessageItem = {
   id: 'welcome_ai_designer',
   role: 'assistant',
-  text: '¡Hola! Soy Ettore, tu diseñador de cocinas IA. Sube un plano o croquis (prometo no juzgar el pulso) y lo cargo en tu área. Si tu espacio ya está listo, pulsa "OK" y cuéntame o muéstrame qué estilo tienes en mente.',
+  text: '¡Hola! Soy Ettore, tu diseñador IA de cocinas y clósets. Sube un plano en imagen o PDF (de una cocina o de la planta completa de una casa) y lo cargo en tu área. Si tu espacio ya está listo, pulsa "OK" y dime por qué zona partimos.',
   timestamp: Date.now(),
 };
 
@@ -197,6 +257,8 @@ export function KitchenAiChatPanel({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [pdfPicker, setPdfPicker] = useState<PdfPagePickerState | null>(null);
+  const [isProcessingPdf, setIsProcessingPdf] = useState(false);
 
   // Estado de dictado / voz por micrófono
   const [isListening, setIsListening] = useState(false);
@@ -409,31 +471,144 @@ export function KitchenAiChatPanel({
 
   const currentStage: 1 | 2 | 3 = planConfirmed ? 3 : planLoadedFromChat ? 2 : 1;
 
+  const closePdfPicker = () => {
+    setPdfPicker((prev) => {
+      if (prev?.pdfDoc && typeof prev.pdfDoc.destroy === 'function') {
+        try {
+          void prev.pdfDoc.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      return null;
+    });
+  };
+
+  const confirmSelectedPdfPage = async () => {
+    if (!pdfPicker || pdfPicker.isConfirming || !pdfPicker.pdfDoc) return;
+    setPdfPicker((prev) => (prev ? { ...prev, isConfirming: true } : null));
+    try {
+      const dataUrl = await renderPdfPageToDataUrl(pdfPicker.pdfDoc, pdfPicker.selectedPage, 1800, 0.88);
+      const baseName = pdfPicker.fileName.replace(/\.pdf$/i, '');
+      const att: ChatAttachment = {
+        id: `att_pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        dataUrl,
+        name: `${baseName} (Pág. ${pdfPicker.selectedPage}).jpg`,
+        label: 'plano',
+      };
+      setAttachments((prev) => [...prev, att].slice(0, 4));
+      closePdfPicker();
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'No se pudo convertir la página seleccionada del PDF.');
+      setPdfPicker((prev) => (prev ? { ...prev, isConfirming: false } : null));
+    }
+  };
+
+  const openPdfForPlantSelection = async (file: File) => {
+    setIsProcessingPdf(true);
+    setErrorBanner(null);
+    closePdfPicker();
+    try {
+      const pdfjs = await getPdfJsModule();
+      const buffer = await file.arrayBuffer();
+      const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
+      const pdfDoc = await loadingTask.promise;
+      const totalPages: number = pdfDoc.numPages || 1;
+
+      if (totalPages === 1) {
+        const dataUrl = await renderPdfPageToDataUrl(pdfDoc, 1, 1800, 0.88);
+        try {
+          await pdfDoc.destroy();
+        } catch {
+          // ignore
+        }
+        const baseName = file.name.replace(/\.pdf$/i, '') || 'plano';
+        setAttachments((prev) =>
+          [
+            ...prev,
+            {
+              id: `att_pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              dataUrl,
+              name: `${baseName} (Planta PDF).jpg`,
+              label: 'plano' as const,
+            },
+          ].slice(0, 4)
+        );
+        return;
+      }
+
+      // Varias páginas: mostrar selector para elegir únicamente la lámina de la planta
+      const maxThumbs = Math.min(totalPages, 16);
+      setPdfPicker({
+        fileName: file.name || 'proyecto.pdf',
+        totalPages,
+        selectedPage: 1,
+        thumbnails: [],
+        pdfDoc,
+        isLoading: true,
+        isConfirming: false,
+      });
+
+      const thumbs: Array<{ pageNum: number; dataUrl: string }> = [];
+      for (let p = 1; p <= maxThumbs; p++) {
+        try {
+          const thumbUrl = await renderPdfPageToDataUrl(pdfDoc, p, 300, 0.72);
+          thumbs.push({ pageNum: p, dataUrl: thumbUrl });
+        } catch {
+          // skip page preview error
+        }
+      }
+
+      setPdfPicker((prev) =>
+        prev && prev.pdfDoc === pdfDoc
+          ? { ...prev, thumbnails: thumbs, isLoading: false }
+          : prev
+      );
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'No se pudo leer el archivo PDF. Verifica que no esté protegido con contraseña.');
+    } finally {
+      setIsProcessingPdf(false);
+    }
+  };
+
   const handleFilesSelected = async (files: FileList | File[]) => {
     if (isFreeUser) return;
     setErrorBanner(null);
-    const list = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, 4 - attachments.length);
-    if (list.length === 0) return;
+    const allFiles = Array.from(files);
+    const pdfFile = allFiles.find(isPdfFile);
+    const imageList = allFiles
+      .filter((f) => f.type.startsWith('image/'))
+      .slice(0, Math.max(0, 4 - attachments.length));
 
-    const defaultLabel: 'plano' | 'inspiracion' = planConfirmed ? 'inspiracion' : 'plano';
-    const loaded: ChatAttachment[] = [];
+    if (imageList.length > 0) {
+      const defaultLabel: 'plano' | 'inspiracion' = planConfirmed ? 'inspiracion' : 'plano';
+      const loaded: ChatAttachment[] = [];
 
-    for (const file of list) {
-      try {
-        const dataUrl = await compressImageToDataUrl(file, 1280);
-        loaded.push({
-          id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          dataUrl,
-          name: file.name || 'imagen.jpg',
-          label: defaultLabel,
-        });
-      } catch (err: any) {
-        setErrorBanner(err?.message || 'Error al procesar una de las imágenes.');
+      for (const file of imageList) {
+        try {
+          const dataUrl = await compressImageToDataUrl(file, 1280);
+          loaded.push({
+            id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            dataUrl,
+            name: file.name || 'imagen.jpg',
+            label: defaultLabel,
+          });
+        } catch (err: any) {
+          setErrorBanner(err?.message || 'Error al procesar una de las imágenes.');
+        }
+      }
+
+      if (loaded.length > 0) {
+        setAttachments((prev) => [...prev, ...loaded].slice(0, 4));
       }
     }
 
-    if (loaded.length > 0) {
-      setAttachments((prev) => [...prev, ...loaded].slice(0, 4));
+    if (pdfFile) {
+      if (attachments.length + imageList.length >= 4) {
+        setErrorBanner('Ya alcanzaste el límite de 4 adjuntos. Quita uno antes de subir un PDF.');
+        return;
+      }
+      await openPdfForPlantSelection(pdfFile);
     }
   };
 
@@ -477,6 +652,7 @@ export function KitchenAiChatPanel({
   const handleResetChat = () => {
     stopVoiceCapture();
     clearThinkingTimer();
+    closePdfPicker();
     setMessages([INITIAL_WELCOME_MESSAGE]);
     setAttachments([]);
     setInputText('');
@@ -1325,6 +1501,151 @@ export function KitchenAiChatPanel({
             </div>
           )}
 
+          {/* Selector de página única de planta para PDFs multipágina */}
+          {isProcessingPdf && !pdfPicker && (
+            <div
+              className={`mx-3 mb-2 px-3 py-2 rounded-xl border text-[11px] flex items-center gap-2 shrink-0 ${
+                isLight
+                  ? 'bg-orange-50 border-orange-200 text-orange-900'
+                  : 'bg-orange-500/10 border-orange-500/30 text-orange-300'
+              }`}
+            >
+              <Loader2 size={13} className="animate-spin text-orange-500 shrink-0" />
+              <span>Leyendo archivo PDF para elegir la lámina de planta...</span>
+            </div>
+          )}
+
+          {pdfPicker && (
+            <div
+              className={`mx-3 mb-2 p-2.5 rounded-2xl border shrink-0 space-y-2 ${
+                isLight
+                  ? 'bg-slate-50 border-orange-300 text-slate-900'
+                  : 'bg-neutral-900/95 border-orange-500/40 text-slate-100'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                    <FileText size={13} className="text-orange-500 shrink-0" />
+                    <span className="truncate">{pdfPicker.fileName}</span>
+                    <span className="text-[10px] font-semibold opacity-70 shrink-0">
+                      ({pdfPicker.totalPages} págs.)
+                    </span>
+                  </div>
+                  <p className={`text-[10px] mt-0.5 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                    Selecciona únicamente la página que contiene la planta arquitectónica:
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closePdfPicker}
+                  disabled={pdfPicker.isConfirming}
+                  className={`p-1 rounded-lg cursor-pointer ${
+                    isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-slate-400'
+                  }`}
+                  title="Cancelar selección de PDF"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              {pdfPicker.isLoading ? (
+                <div className="flex items-center justify-center gap-2 py-4 text-[11px] opacity-75">
+                  <Loader2 size={14} className="animate-spin text-orange-500" />
+                  <span>Generando vista previa de páginas...</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
+                  {pdfPicker.thumbnails.map((thumb) => {
+                    const active = pdfPicker.selectedPage === thumb.pageNum;
+                    return (
+                      <button
+                        key={thumb.pageNum}
+                        type="button"
+                        onClick={() =>
+                          setPdfPicker((prev) =>
+                            prev ? { ...prev, selectedPage: thumb.pageNum } : null
+                          )
+                        }
+                        className={`relative rounded-xl overflow-hidden border-2 transition-all cursor-pointer bg-white ${
+                          active
+                            ? 'border-orange-500 ring-2 ring-orange-500/30'
+                            : isLight
+                            ? 'border-slate-200 hover:border-orange-300'
+                            : 'border-white/15 hover:border-orange-400/60'
+                        }`}
+                      >
+                        <img
+                          src={thumb.dataUrl}
+                          alt={`Página ${thumb.pageNum}`}
+                          className="w-full h-14 object-contain bg-white"
+                        />
+                        <span
+                          className={`absolute bottom-0 inset-x-0 text-[9px] font-bold py-0.5 text-center ${
+                            active
+                              ? 'bg-orange-500 text-black'
+                              : 'bg-black/75 text-white'
+                          }`}
+                        >
+                          Pág. {thumb.pageNum}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {pdfPicker.totalPages > 16 ? (
+                  <label className="flex items-center gap-1.5 text-[10px]">
+                    <span className={isLight ? 'text-slate-600' : 'text-slate-400'}>Ir a pág.:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={pdfPicker.totalPages}
+                      value={pdfPicker.selectedPage}
+                      onChange={(e) => {
+                        const val = Math.max(
+                          1,
+                          Math.min(pdfPicker.totalPages, parseInt(e.target.value, 10) || 1)
+                        );
+                        setPdfPicker((prev) => (prev ? { ...prev, selectedPage: val } : null));
+                      }}
+                      className={`w-14 px-1.5 py-0.5 rounded-lg border text-[11px] font-semibold ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-900'
+                          : 'bg-black/50 border-white/15 text-white'
+                      }`}
+                    />
+                  </label>
+                ) : (
+                  <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    Solo se subirá la página {pdfPicker.selectedPage}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={confirmSelectedPdfPage}
+                  disabled={pdfPicker.isConfirming || pdfPicker.isLoading}
+                  className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-black text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {pdfPicker.isConfirming ? (
+                    <>
+                      <Loader2 size={12} className="animate-spin" />
+                      <span>Preparando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check size={12} />
+                      <span>Subir planta (Pág. {pdfPicker.selectedPage})</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Previsualización de imágenes adjuntas */}
           {attachments.length > 0 && (
             <div
@@ -1424,7 +1745,7 @@ export function KitchenAiChatPanel({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,.pdf,application/pdf"
               multiple
               className="hidden"
               onChange={(e) => {
@@ -1439,11 +1760,11 @@ export function KitchenAiChatPanel({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isSending || attachments.length >= 4}
+                disabled={isSending || isProcessingPdf || attachments.length >= 4}
                 title={
                   planConfirmed
-                    ? 'Subir foto de cocina de inspiración'
-                    : 'Subir foto o dibujo del plano de tu cocina'
+                    ? 'Subir foto de inspiración o plano (imagen/PDF)'
+                    : 'Subir plano de cocina o casa (imagen o PDF)'
                 }
                 className={`p-2.5 rounded-xl border transition-colors cursor-pointer shrink-0 ${
                   isLight
@@ -1493,8 +1814,8 @@ export function KitchenAiChatPanel({
                   isListening
                     ? 'Habla ahora para dictar tu instrucción...'
                     : !planConfirmed
-                    ? 'Sube tu plano, escribe o dicta medidas y conexiones...'
-                    : 'Escribe, dicta con el micrófono o sube inspiración...'
+                    ? 'Sube un plano (imagen o PDF) o escribe medidas...'
+                    : 'Pide diseñar la cocina, un clóset o sube inspiración...'
                 }
                 className={`flex-1 resize-none rounded-xl border px-3 py-2 text-xs focus:outline-none focus:border-orange-500 transition-colors ${
                   isLight

@@ -35,6 +35,10 @@ import { calculateMepPositionOnWall } from './mepGeometry';
 import { detectMepClashes } from './mepClashDetection';
 import {
   AiModuleCatalogEntry,
+  AiFloorPlanZone,
+  getAiDetectedZones,
+  setAiDetectedZones,
+  getWallLabelForAiWall,
   cabinetSupportsShelves,
   findCatalogEntryForCabinet,
   getCabinetInteractiveElements,
@@ -71,6 +75,14 @@ export interface AiFloorPlanMep {
   name?: string;
 }
 
+export interface AiInteriorWallSpec {
+  label?: string; // 'T1', 'T2', 'T3'...
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  thicknessCm?: number; // ej. 10 a 15 cm
+  heightCm?: number;
+}
+
 export interface AiFloorPlanAction {
   shapeType: RoomShapeType;
   wallHeightCm?: number;
@@ -78,6 +90,8 @@ export interface AiFloorPlanAction {
   widthCm?: number;
   depthCm?: number;
   vertices?: Array<{ x: number; y: number }>;
+  interiorWalls?: AiInteriorWallSpec[];
+  zones?: AiFloorPlanZone[];
   orthogonalize?: boolean;
   openings?: AiFloorPlanOpening[];
   mepPoints?: AiFloorPlanMep[];
@@ -125,6 +139,9 @@ export interface AiDesignModuleItem {
 export interface AiWallRunSpec {
   wallLabel: string;
   startOffsetCm?: number;
+  facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+  faceTowardZone?: string;
+  wallSide?: 'positive' | 'negative';
   baseAndTallModules?: AiDesignModuleItem[];
   wallModules?: AiDesignModuleItem[];
 }
@@ -193,11 +210,23 @@ export interface AiFullDesignAction {
   island?: AiIslandSpec;
   finishes?: AiFinishesSpec;
   replaceExistingCabinets?: boolean;
+  targetZone?: string;
+  preserveOtherZones?: boolean;
 }
 
 export interface AiPatchDesignAction {
   finishes?: AiFinishesSpec;
-  addModules?: Array<AiDesignModuleItem & { wallLabel?: string; isIsland?: boolean }>;
+  addModules?: Array<
+    AiDesignModuleItem & {
+      wallLabel?: string;
+      isIsland?: boolean;
+      facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+      faceTowardZone?: string;
+      wallSide?: 'positive' | 'negative';
+    }
+  >;
+  addInteriorWalls?: AiInteriorWallSpec[];
+  removeInteriorWallLabels?: string[];
   removeCabinetIds?: string[];
   removeByVariant?: string[];
   moveIsland?: {
@@ -1045,11 +1074,61 @@ function enforceCatalogDimensions(
   return { width, height, depth };
 }
 
+function isInteriorWallObj(wall: WallType): boolean {
+  return Boolean(
+    wall.isInterior || (wall.id && !wall.id.startsWith('wall_v_') && !/^wall_\d+_/.test(wall.id))
+  );
+}
+
+function getEffectiveWallLabel(walls: WallType[], wallIndex: number): string {
+  let perimIdx = 0;
+  let intIdx = 0;
+  for (let i = 0; i < walls.length; i++) {
+    const isInt = isInteriorWallObj(walls[i]);
+    if (i === wallIndex) {
+      return getWallLabelForAiWall(walls[i], perimIdx, intIdx);
+    }
+    if (isInt) intIdx++;
+    else perimIdx++;
+  }
+  return getWallLabel(wallIndex);
+}
+
 function findWallByLabel(walls: WallType[], wallLabel?: string): { wall: WallType; index: number } | null {
   if (!walls || walls.length === 0) return null;
   if (!wallLabel) return { wall: walls[0], index: 0 };
 
-  const clean = wallLabel.trim().toUpperCase().replace(/^MURO\s*/i, '').replace(/^PARED\s*/i, '').replace(/^WALL\s*/i, '');
+  const clean = wallLabel
+    .trim()
+    .toUpperCase()
+    .replace(/^MURO\s*/i, '')
+    .replace(/^PARED\s*/i, '')
+    .replace(/^WALL\s*/i, '')
+    .replace(/^TABIQUE\s*/i, 'T')
+    .replace(/^INTERIOR\s*/i, 'T')
+    .replace(/^TT(\d+)$/, 'T$1');
+
+  // 1. Coincidencia exacta por ID de muro
+  for (let i = 0; i < walls.length; i++) {
+    if (walls[i].id && walls[i].id.toUpperCase() === clean) {
+      return { wall: walls[i], index: i };
+    }
+  }
+
+  // 2. Coincidencia por etiqueta normalizada (A..Z para perimetrales, T1..Tn para tabiques interiores)
+  let perimIdx = 0;
+  let intIdx = 0;
+  for (let i = 0; i < walls.length; i++) {
+    const isInt = isInteriorWallObj(walls[i]);
+    const label = getWallLabelForAiWall(walls[i], perimIdx, intIdx).toUpperCase();
+    if (label === clean) {
+      return { wall: walls[i], index: i };
+    }
+    if (isInt) intIdx++;
+    else perimIdx++;
+  }
+
+  // 3. Fallback por índice secuencial original o número
   for (let i = 0; i < walls.length; i++) {
     if (getWallLabel(i).toUpperCase() === clean) {
       return { wall: walls[i], index: i };
@@ -1061,6 +1140,83 @@ function findWallByLabel(walls: WallType[], wallLabel?: string): { wall: WallTyp
     return { wall: walls[idx], index: idx };
   }
   return { wall: walls[0], index: 0 };
+}
+
+function findZoneByName(zones: AiFloorPlanZone[], name?: string): AiFloorPlanZone | undefined {
+  if (!name || !zones.length) return undefined;
+  const q = name.trim().toLowerCase();
+  const exact = zones.find((z) => z.name.trim().toLowerCase() === q);
+  if (exact) return exact;
+  return zones.find(
+    (z) => z.name.trim().toLowerCase().includes(q) || q.includes(z.name.trim().toLowerCase())
+  );
+}
+
+function isPointInsideZone(x: number, z: number, zone: AiFloorPlanZone, margin = 12): boolean {
+  if (zone.bounds) {
+    return (
+      x >= zone.bounds.minX - margin &&
+      x <= zone.bounds.maxX + margin &&
+      z >= zone.bounds.minY - margin &&
+      z <= zone.bounds.maxY + margin
+    );
+  }
+  return false;
+}
+
+function resolveWallPlacementNormal(
+  wall: WallType,
+  roomPoly: [number, number][],
+  hint: {
+    facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+    faceTowardZone?: string;
+    wallSide?: 'positive' | 'negative';
+  },
+  zones: AiFloorPlanZone[],
+  fallbackTargetZone?: string
+): [number, number] {
+  const [x1, z1] = wall.start;
+  const [x2, z2] = wall.end;
+  const [baseNX, baseNZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+
+  if (!isInteriorWallObj(wall)) {
+    return [baseNX, baseNZ];
+  }
+
+  // 1. Dirección cardinal explícita
+  if (hint.facingDirection) {
+    const dir = hint.facingDirection.toLowerCase();
+    let targetVec: [number, number] | null = null;
+    if (dir === 'north' || dir === '-z') targetVec = [0, -1];
+    else if (dir === 'south' || dir === '+z') targetVec = [0, 1];
+    else if (dir === 'east' || dir === '+x') targetVec = [1, 0];
+    else if (dir === 'west' || dir === '-x') targetVec = [-1, 0];
+    if (targetVec) {
+      const dot = baseNX * targetVec[0] + baseNZ * targetVec[1];
+      return dot >= 0 ? [baseNX, baseNZ] : [-baseNX, -baseNZ];
+    }
+  }
+
+  // 2. Orientar hacia el centro de la zona objetivo (ej. "Dormitorio Principal" o "Cocina")
+  const zoneName = hint.faceTowardZone || fallbackTargetZone;
+  const targetZone = findZoneByName(zones, zoneName);
+  if (targetZone?.center) {
+    const midX = (x1 + x2) / 2;
+    const midZ = (z1 + z2) / 2;
+    const toZoneX = targetZone.center.x - midX;
+    const toZoneZ = targetZone.center.y - midZ;
+    const dot = baseNX * toZoneX + baseNZ * toZoneZ;
+    if (Math.abs(dot) > 1e-3) {
+      return dot >= 0 ? [baseNX, baseNZ] : [-baseNX, -baseNZ];
+    }
+  }
+
+  // 3. Lado explícito positive/negative
+  if (hint.wallSide === 'negative') {
+    return [-baseNX, -baseNZ];
+  }
+
+  return [baseNX, baseNZ];
 }
 
 function buildWallOpeningsIntervals(
@@ -1104,7 +1260,8 @@ function buildPerpendicularCornerIntervals(
   placedCabinets: CabinetType[],
   roomPoly: [number, number][],
   candidateTier: 'lower' | 'upper' | 'full',
-  candidateIsCorner: boolean
+  candidateIsCorner: boolean,
+  normalOverride?: [number, number]
 ): Array<{ start: number; end: number; reason: string }> {
   const [x1, z1] = wall.start;
   const [x2, z2] = wall.end;
@@ -1113,7 +1270,7 @@ function buildPerpendicularCornerIntervals(
 
   const uX = (x2 - x1) / wLen;
   const uZ = (z2 - z1) / wLen;
-  const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+  const [nX, nZ] = normalOverride || getWallInwardNormal(x1, z1, x2, z2, roomPoly);
   const wallThick = wall.thickness || 20;
   const intervals: Array<{ start: number; end: number; reason: string }> = [];
 
@@ -2005,20 +2162,32 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
   const wallThickness = clamp(Number(plan.wallThicknessCm) || 20, 10, 40);
 
   let vertices: RoomVertex[] = [];
+  let shiftX = 0;
+  let shiftY = 0;
 
   if (Array.isArray(plan.vertices) && plan.vertices.length >= 3) {
-    vertices = plan.vertices.map((v, idx) => ({
+    const rawVertices = plan.vertices.map((v, idx) => ({
       id: `v${idx + 1}`,
       x: Math.round(Number(v.x) || 0),
       y: Math.round(Number(v.y) || 0),
     }));
-    vertices = centerVertices(vertices);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const rv of rawVertices) {
+      if (rv.x < minX) minX = rv.x;
+      if (rv.x > maxX) maxX = rv.x;
+      if (rv.y < minY) minY = rv.y;
+      if (rv.y > maxY) maxY = rv.y;
+    }
+    shiftX = (minX + maxX) / 2;
+    shiftY = (minY + maxY) / 2;
+
+    vertices = centerVertices(rawVertices);
     if (plan.orthogonalize !== false && shapeType !== 'five_corners' && shapeType !== 'freeform') {
       vertices = orthogonalizePolygon(vertices, 1);
     }
   } else if (shapeType === 'rectangular' && (plan.widthCm || plan.depthCm)) {
-    const w = clamp(Number(plan.widthCm) || 400, 160, 1400);
-    const d = clamp(Number(plan.depthCm) || 320, 160, 1400);
+    const w = clamp(Number(plan.widthCm) || 400, 160, 3000);
+    const d = clamp(Number(plan.depthCm) || 320, 160, 3000);
     vertices = [
       { id: 'v1', x: -w / 2, y: -d / 2 },
       { id: 'v2', x: w / 2, y: -d / 2 },
@@ -2033,6 +2202,8 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
   const area = calculatePolygonArea(vertices);
   if (area < 1.5) {
     vertices = getPresetRoomVertices('rectangular');
+    shiftX = 0;
+    shiftY = 0;
     warnings.push('Las dimensiones interpretadas resultaban demasiado pequeñas; se aplicó un recinto estándar de respaldo.');
   }
 
@@ -2044,17 +2215,76 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
   };
 
   const generatedWalls: WallType[] = generateWallsFromRoom(finalRoomConfig);
+
+  // Tabiques / muros divisorios interiores (para plantas completas de casa o departamentos)
+  const interiorWalls: WallType[] = [];
+  if (Array.isArray(plan.interiorWalls) && plan.interiorWalls.length > 0) {
+    const usedLabels = new Set<string>();
+    plan.interiorWalls.forEach((iw, idx) => {
+      if (!iw?.start || !iw?.end) return;
+      const sx = Math.round(((Number(iw.start.x) || 0) - shiftX) * 10) / 10;
+      const sy = Math.round(((Number(iw.start.y) || 0) - shiftY) * 10) / 10;
+      const ex = Math.round(((Number(iw.end.x) || 0) - shiftX) * 10) / 10;
+      const ey = Math.round(((Number(iw.end.y) || 0) - shiftY) * 10) / 10;
+      const segLen = Math.hypot(ex - sx, ey - sy);
+      if (segLen < 20) return;
+
+      const rawLabel = (iw.label || `T${idx + 1}`).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      let label = /^T\d+$/.test(rawLabel) ? rawLabel : `T${idx + 1}`;
+      while (usedLabels.has(label)) {
+        label = `T${interiorWalls.length + 1}`;
+      }
+      usedLabels.add(label);
+
+      interiorWalls.push({
+        id: `wall_interior_${label}`,
+        start: [sx, sy],
+        end: [ex, ey],
+        thickness: clamp(Number(iw.thicknessCm) || 12, 8, 30),
+        height: clamp(Number(iw.heightCm) || wallHeight, 100, wallHeight),
+        isInterior: true,
+      });
+    });
+  }
+
+  const allWalls: WallType[] = [...generatedWalls, ...interiorWalls];
   const roomPoly: [number, number][] = finalRoomConfig.vertices.map((v) => [v.x, v.y]);
+
+  // Zonas detectadas en planta completa (trasladadas con el mismo desplazamiento del perímetro)
+  const normalizedZones: AiFloorPlanZone[] = [];
+  if (Array.isArray(plan.zones) && plan.zones.length > 0) {
+    for (const z of plan.zones) {
+      if (!z?.name || !z?.center) continue;
+      const cx = Math.round(((Number(z.center.x) || 0) - shiftX) * 10) / 10;
+      const cy = Math.round(((Number(z.center.y) || 0) - shiftY) * 10) / 10;
+      const bounds = z.bounds
+        ? {
+            minX: Math.round(((Number(z.bounds.minX) || 0) - shiftX) * 10) / 10,
+            maxX: Math.round(((Number(z.bounds.maxX) || 0) - shiftX) * 10) / 10,
+            minY: Math.round(((Number(z.bounds.minY) || 0) - shiftY) * 10) / 10,
+            maxY: Math.round(((Number(z.bounds.maxY) || 0) - shiftY) * 10) / 10,
+          }
+        : undefined;
+      normalizedZones.push({
+        name: z.name.trim(),
+        type: z.type || 'other',
+        center: { x: cx, y: cy },
+        ...(bounds ? { bounds } : {}),
+        ...(Array.isArray(z.wallLabels) && z.wallLabels.length > 0 ? { wallLabels: z.wallLabels } : {}),
+      });
+    }
+  }
+  setAiDetectedZones(normalizedZones);
 
   const newArchElements: ArchitecturalElement[] = [];
   for (const op of plan.openings || []) {
-    const found = findWallByLabel(generatedWalls, op.wallLabel);
+    const found = findWallByLabel(allWalls, op.wallLabel);
     if (!found) continue;
-    const created = createArchitecturalElementOnWall(found.wall, op, wallHeight);
+    const created = createArchitecturalElementOnWall(found.wall, op, found.wall.height || wallHeight);
     if (created) newArchElements.push(created);
   }
 
-  const newMepPoints = buildMepPointsOnWalls(plan.mepPoints || [], generatedWalls, roomPoly);
+  const newMepPoints = buildMepPointsOnWalls(plan.mepPoints || [], allWalls, roomPoly);
 
   const prevState = useKitchenStore.getState();
   const snapshot = {
@@ -2074,7 +2304,7 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     history: [snapshot, ...(prevState.history || []).slice(0, 29)],
     future: [],
     roomConfig: finalRoomConfig,
-    walls: generatedWalls,
+    walls: allWalls,
     architecturalElements: newArchElements,
     mepPoints: newMepPoints,
     cabinets: plan.clearExistingCabinets !== false ? [] : prevState.cabinets,
@@ -2085,7 +2315,14 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
   });
 
   const finalArea = calculatePolygonArea(finalRoomConfig.vertices);
-  appliedSummary.push(`Recinto ${shapeType} (${finalArea.toFixed(1)} m², altura ${wallHeight} cm, ${generatedWalls.length} muros)`);
+  appliedSummary.push(
+    `Planta ${shapeType} (${finalArea.toFixed(1)} m², altura ${wallHeight} cm, ${generatedWalls.length} muros perimetrales${
+      interiorWalls.length > 0 ? ` + ${interiorWalls.length} tabiques interiores` : ''
+    })`
+  );
+  if (normalizedZones.length > 0) {
+    appliedSummary.push(`Zonas detectadas (${normalizedZones.length}): ${normalizedZones.map((z) => z.name).join(', ')}`);
+  }
   if (newArchElements.length > 0) {
     const doors = newArchElements.filter((e) => e.type === 'door').length;
     const windows = newArchElements.filter((e) => e.type === 'window').length;
@@ -2399,7 +2636,28 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     handleConfig: JSON.parse(JSON.stringify(prevState.handleConfig)),
   };
 
-  const placedCabinets: CabinetType[] = design.replaceExistingCabinets === false ? [...prevState.cabinets] : [];
+  const zones = getAiDetectedZones();
+  const targetZoneObj = findZoneByName(zones, design.targetZone);
+  const preserveOtherRooms = Boolean(
+    design.preserveOtherZones ||
+    design.replaceExistingCabinets === false ||
+    (design.targetZone && zones.length > 1)
+  );
+
+  let placedCabinets: CabinetType[];
+  if (design.replaceExistingCabinets === false) {
+    placedCabinets = [...prevState.cabinets];
+  } else if (preserveOtherRooms && targetZoneObj?.bounds) {
+    // Reemplazar únicamente los muebles dentro de la zona objetivo, preservando los de otras habitaciones
+    placedCabinets = prevState.cabinets.filter(
+      (c) => !isPointInsideZone(c.position[0], c.position[2], targetZoneObj, 8)
+    );
+  } else if (preserveOtherRooms) {
+    placedCabinets = [...prevState.cabinets];
+  } else {
+    placedCabinets = [];
+  }
+  const initialKeptIds = new Set(placedCabinets.map((c) => c.id));
   let sinkCabinetId: string | null = null;
   let cooktopCabinetId: string | null = null;
 
@@ -2417,7 +2675,8 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     wall: WallType,
     item: AiDesignModuleItem,
     sStart: number,
-    isUpperTier: boolean
+    isUpperTier: boolean,
+    runHint?: Pick<AiWallRunSpec, 'facingDirection' | 'faceTowardZone' | 'wallSide'>
   ): { cabinet: CabinetType | null; nextCursor: number } => {
     const resolved = resolveApprovedModuleTool(item.tool);
     const { entry, specs, wasFallback } = resolved;
@@ -2453,14 +2712,20 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     const wLen = Math.hypot(x2 - x1, z2 - z1);
     const uX = (x2 - x1) / wLen;
     const uZ = (z2 - z1) / wLen;
-    const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+    const [nX, nZ] = resolveWallPlacementNormal(
+      wall,
+      roomPoly,
+      runHint || {},
+      zones,
+      design.targetZone
+    );
     const wallThick = wall.thickness || prevState.roomConfig.wallThickness || 20;
     const candIsCorner = isCornerModuleVariant(specs.variant);
     const cornerMargin = candIsCorner ? wallThick / 2 : wallThick / 2 + 2;
     const maxS = wLen - cornerMargin;
 
     const tierForRules: 'lower' | 'upper' | 'full' =
-      specs.type === 'tall' || specs.variant === 'deco_fridge'
+      specs.type === 'tall' || specs.type === 'closet' || specs.variant === 'deco_fridge'
         ? 'full'
         : isUpperTier || specs.type === 'wall' || specs.variant === 'deco_hood'
         ? 'upper'
@@ -2473,7 +2738,8 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
       placedCabinets,
       roomPoly,
       tierForRules,
-      candIsCorner
+      candIsCorner,
+      [nX, nZ]
     );
     const allBlocked = [...openingBlocks, ...perpCornerBlocks].sort((a, b) => a.start - b.start);
 
@@ -2596,7 +2862,7 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     }
 
     warnings.push(
-      `Se omitió "${entry.name}" (${width} cm) en muro ${getWallLabel(walls.indexOf(wall))} porque no tenía despeje libre de apertura o invadía una esquina/abertura.`
+      `Se omitió "${entry.name}" (${width} cm) en muro ${getEffectiveWallLabel(walls, walls.indexOf(wall))} porque no tenía despeje libre de apertura o invadía una esquina/abertura.`
     );
     return { cabinet: null, nextCursor: sStart };
   };
@@ -2609,7 +2875,7 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     })
     .filter((x): x is { run: AiWallRunSpec; wall: WallType } => Boolean(x));
 
-  // 1a. Módulos de piso (bases, torres, equipos) en todos los muros
+  // 1a. Módulos de piso (bases, torres, clósets, equipos) en todos los muros
   // Priorizar corridas que contienen un esquinero (ciego o en L) para que reclamen el rincón exacto primero
   // y la corrida perpendicular se acople a tope (0 cm) sin huecos.
   const orderedLowerRuns = [...resolvedRuns].sort((a, b) => {
@@ -2637,7 +2903,7 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
       const startAt = item.offsetFromStartCm !== undefined
         ? Math.max(lowerCursor, item.offsetFromStartCm)
         : (itemIsCorner && lowerCursor <= wallThick / 2 + 2.5 ? wallThick / 2 : lowerCursor);
-      const res = placeItemOnWall(wall, item, startAt, false);
+      const res = placeItemOnWall(wall, item, startAt, false, run);
       lowerCursor = res.nextCursor;
     }
   }
@@ -2660,24 +2926,42 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
 
     for (const item of run.wallModules || []) {
       const startAt = item.offsetFromStartCm !== undefined ? Math.max(upperCursor, item.offsetFromStartCm) : upperCursor;
-      const res = placeItemOnWall(wall, item, startAt, true);
+      const res = placeItemOnWall(wall, item, startAt, true, run);
       upperCursor = res.nextCursor;
     }
   }
 
-  // 2. Isla central ergonómica (evaluando TODOS los muros y muebles colocados)
+  // 2. Isla central ergonómica (evaluando muros y muebles de la zona Cocina si es planta multi-zona)
   let islandPlacedCount = 0;
   if (design.island?.enabled && Array.isArray(design.island.modules) && design.island.modules.length > 0) {
     const islandTex = resolveApprovedTexture(
       design.finishes?.islandDoorsTexture || design.finishes?.doorsTexture
     ).texture;
 
+    const kitchenZoneForIsland =
+      (targetZoneObj && targetZoneObj.bounds ? targetZoneObj : undefined) ||
+      zones.find((z) => z.type === 'kitchen' && z.bounds);
+    const islandZonePoly: [number, number][] = kitchenZoneForIsland?.bounds
+      ? [
+          [kitchenZoneForIsland.bounds.minX, kitchenZoneForIsland.bounds.minY],
+          [kitchenZoneForIsland.bounds.maxX, kitchenZoneForIsland.bounds.minY],
+          [kitchenZoneForIsland.bounds.maxX, kitchenZoneForIsland.bounds.maxY],
+          [kitchenZoneForIsland.bounds.minX, kitchenZoneForIsland.bounds.maxY],
+        ]
+      : roomPoly;
+    const islandZoneCabinets = kitchenZoneForIsland?.bounds
+      ? placedCabinets.filter((c) => isPointInsideZone(c.position[0], c.position[2], kitchenZoneForIsland, 35))
+      : placedCabinets;
+    const islandZoneArch = kitchenZoneForIsland?.bounds
+      ? archElements.filter((el) => isPointInsideZone(el.position[0], el.position[2], kitchenZoneForIsland, 35))
+      : archElements;
+
     const islandRes = placeErgonomicIsland(
       design.island,
-      placedCabinets,
+      islandZoneCabinets,
       walls,
-      roomPoly,
-      archElements,
+      islandZonePoly,
+      islandZoneArch,
       prevState.roomConfig.wallThickness || 20,
       islandTex,
       wallTexture,
@@ -2686,16 +2970,24 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
       warnings,
       adaptations
     );
+    // Sincronizar módulos isla recién creados hacia placedCabinets si se usó subconjunto filtrado por zona
+    if (kitchenZoneForIsland?.bounds && islandRes.placedCount > 0) {
+      const existingIds = new Set(placedCabinets.map((c) => c.id));
+      for (const c of islandZoneCabinets) {
+        if (!existingIds.has(c.id)) {
+          placedCabinets.push(c);
+        }
+      }
+    }
     islandPlacedCount = islandRes.placedCount;
     if (islandRes.sinkCabId) sinkCabinetId = islandRes.sinkCabId;
     if (islandRes.cooktopCabId) cooktopCabinetId = islandRes.cooktopCabId;
   }
 
-  const prevCabinetIds = new Set(prevState.cabinets.map((c) => c.id));
-  const animatedIds =
-    design.replaceExistingCabinets === false
-      ? placedCabinets.filter((c) => !prevCabinetIds.has(c.id)).map((c) => c.id)
-      : placedCabinets.map((c) => c.id);
+  const newlyPlacedCabinets = placedCabinets.filter((c) => !initialKeptIds.has(c.id));
+  const animatedIds = preserveOtherRooms
+    ? newlyPlacedCabinets.map((c) => c.id)
+    : placedCabinets.map((c) => c.id);
 
   // Aplicar gabinetes y guardar historial
   useKitchenStore.setState({
@@ -2706,7 +2998,11 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     viewMode: '3d',
   });
 
-  appliedSummary.unshift(`Módulos instalados: ${placedCabinets.length} piezas del catálogo`);
+  appliedSummary.unshift(
+    design.targetZone
+      ? `Zona "${design.targetZone}": ${newlyPlacedCabinets.length} módulo(s) instalado(s) (total proyecto: ${placedCabinets.length})`
+      : `Módulos instalados: ${placedCabinets.length} piezas del catálogo`
+  );
 
   // Configurar voladizo/cascada de isla después de insertar los gabinetes si la isla se colocó
   if (islandPlacedCount > 0 && design.island && (design.island.overhangBackCm !== undefined || design.island.waterfallSides)) {
@@ -2722,17 +3018,23 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     });
   }
 
-  // Asegurar cubierta activa por defecto en diseño completo salvo que se deshabilite explícitamente
-  const finishesWithCountertop: AiFinishesSpec = {
-    countertopEnabled: true,
-    ...(design.finishes || {}),
-  };
+  // Si esta ejecución solo instaló clósets preservando otras zonas, no sobrescribir acabados globales de cubierta/cocina
+  const isClosetOnlyRun =
+    newlyPlacedCabinets.length > 0 && newlyPlacedCabinets.every((c) => c.type === 'closet');
 
-  applyFinishesToStore(finishesWithCountertop, sinkCabinetId, cooktopCabinetId, appliedSummary, warnings, adaptations);
+  if (!(isClosetOnlyRun && preserveOtherRooms)) {
+    // Asegurar cubierta activa por defecto en diseño completo salvo que se deshabilite explícitamente
+    const finishesWithCountertop: AiFinishesSpec = {
+      countertopEnabled: isClosetOnlyRun ? false : true,
+      ...(design.finishes || {}),
+    };
+
+    applyFinishesToStore(finishesWithCountertop, sinkCabinetId, cooktopCabinetId, appliedSummary, warnings, adaptations);
+  }
 
   if (animatedIds.length > 0) {
     startKitchenBuildAnimation(animatedIds, {
-      animateFinishing: design.replaceExistingCabinets !== false,
+      animateFinishing: !preserveOtherRooms && !isClosetOnlyRun,
     });
   }
 
@@ -3583,8 +3885,48 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     }
   }
 
+  // Agregar o eliminar tabiques interiores si se solicitó en patch_design
+  if (Array.isArray(patch.removeInteriorWallLabels) && patch.removeInteriorWallLabels.length > 0) {
+    const st = useKitchenStore.getState();
+    for (const lbl of patch.removeInteriorWallLabels) {
+      const found = findWallByLabel(st.walls, lbl);
+      if (found && isInteriorWallObj(found.wall)) {
+        st.removeWall(found.wall.id);
+        appliedSummary.push(`Eliminado tabique interior ${lbl.toUpperCase()}`);
+      }
+    }
+  }
+
+  if (Array.isArray(patch.addInteriorWalls) && patch.addInteriorWalls.length > 0) {
+    const st = useKitchenStore.getState();
+    const defaultWallH = st.roomConfig.wallHeight || 250;
+    let nextIdx = st.walls.filter((w) => isInteriorWallObj(w)).length + 1;
+    for (const iw of patch.addInteriorWalls) {
+      if (!iw?.start || !iw?.end) continue;
+      const sx = Math.round((Number(iw.start.x) || 0) * 10) / 10;
+      const sy = Math.round((Number(iw.start.y) || 0) * 10) / 10;
+      const ex = Math.round((Number(iw.end.x) || 0) * 10) / 10;
+      const ey = Math.round((Number(iw.end.y) || 0) * 10) / 10;
+      if (Math.hypot(ex - sx, ey - sy) < 20) continue;
+      const label =
+        iw.label && /^T\d+$/i.test(iw.label.trim())
+          ? iw.label.trim().toUpperCase()
+          : `T${nextIdx++}`;
+      st.addWall({
+        id: `wall_interior_${label}_${Date.now().toString(36).slice(-3)}`,
+        start: [sx, sy],
+        end: [ex, ey],
+        thickness: clamp(Number(iw.thicknessCm) || 12, 8, 30),
+        height: clamp(Number(iw.heightCm) || defaultWallH, 100, defaultWallH),
+        isInterior: true,
+      });
+      appliedSummary.push(`Agregado tabique interior ${label}`);
+    }
+  }
+
   // Agregar nuevos módulos respetando medidas fijas + despeje frontal
   const addedModuleIds: string[] = [];
+  const patchZones = getAiDetectedZones();
   for (const item of patch.addModules || []) {
     const st = useKitchenStore.getState();
     const resolved = resolveApprovedModuleTool(item.tool);
@@ -3600,14 +3942,50 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       st.roomConfig.wallHeight || 250,
       adaptations
     );
-    const placement = findSmartWallPlacement(
-      { ...specs, width: dims.width, height: dims.height, depth: dims.depth },
-      st.cabinets,
-      st.walls,
-      st.roomConfig?.vertices,
-      st.architecturalElements
-    );
     const roomPoly: [number, number][] = (st.roomConfig?.vertices || []).map((v) => [v.x, v.y]);
+
+    let placement: { position: [number, number, number]; rotation: number };
+    const targetedWall = item.wallLabel ? findWallByLabel(st.walls, item.wallLabel)?.wall : undefined;
+
+    if (targetedWall) {
+      const [x1, z1] = targetedWall.start;
+      const [x2, z2] = targetedWall.end;
+      const wLen = Math.hypot(x2 - x1, z2 - z1);
+      const uX = (x2 - x1) / Math.max(1, wLen);
+      const uZ = (z2 - z1) / Math.max(1, wLen);
+      const [nX, nZ] = resolveWallPlacementNormal(targetedWall, roomPoly, item, patchZones);
+      const wallThick = targetedWall.thickness || st.roomConfig.wallThickness || 20;
+      const flushDist = wallThick / 2 + dims.depth / 2;
+      const rot = Math.atan2(nX, nZ);
+      const centerY =
+        specs.type === 'wall'
+          ? 140 + dims.height / 2
+          : specs.variant === 'deco_hood'
+          ? 145 + dims.height / 2
+          : dims.height / 2;
+      const startS =
+        item.offsetFromStartCm !== undefined && Number.isFinite(Number(item.offsetFromStartCm))
+          ? clamp(Number(item.offsetFromStartCm) + dims.width / 2, wallThick / 2 + dims.width / 2, Math.max(wallThick / 2 + dims.width / 2, wLen - wallThick / 2 - dims.width / 2))
+          : wLen / 2;
+      const rawPos: [number, number, number] = [
+        x1 + startS * uX + flushDist * nX,
+        centerY,
+        z1 + startS * uZ + flushDist * nZ,
+      ];
+      placement = {
+        position: constrainInsideRoomAndWalls(rawPos, rot, dims.width, dims.depth, dims.height, st.walls, roomPoly, st.architecturalElements),
+        rotation: rot,
+      };
+    } else {
+      placement = findSmartWallPlacement(
+        { ...specs, width: dims.width, height: dims.height, depth: dims.depth },
+        st.cabinets,
+        st.walls,
+        st.roomConfig?.vertices,
+        st.architecturalElements
+      );
+    }
+
     const hasAccess = hasClearFrontAccessAndNoClash(
       {
         position: placement.position,
