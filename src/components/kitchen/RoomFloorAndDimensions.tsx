@@ -35,16 +35,39 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
     }
   }, [floorType, is2D]);
 
+  const courtyards = useMemo(() => {
+    return (roomConfig?.courtyards || []).filter((poly) => Array.isArray(poly) && poly.length >= 3);
+  }, [roomConfig?.courtyards]);
+
   // Crear la geometría del piso poligonal de la cocina con mapeo UV métrico para baldosas reales
   const floorGeometry = useMemo(() => {
     if (!vertices || vertices.length < 3) return null;
     try {
+      const outerPts = vertices.map((v) => new THREE.Vector2(v.x, -v.y));
+      const outerIsCW = THREE.ShapeUtils.isClockWise(outerPts);
       const shape = new THREE.Shape();
-      shape.moveTo(vertices[0].x, -vertices[0].y);
-      for (let i = 1; i < vertices.length; i++) {
-        shape.lineTo(vertices[i].x, -vertices[i].y);
+      shape.moveTo(outerPts[0].x, outerPts[0].y);
+      for (let i = 1; i < outerPts.length; i++) {
+        shape.lineTo(outerPts[i].x, outerPts[i].y);
       }
       shape.closePath();
+
+      // Recortar huecos de patios interiores 100% cerrados (shape.holes)
+      for (const holePoly of courtyards) {
+        if (calculatePolygonArea(holePoly) < 0.2) continue;
+        let holePts = holePoly.map((v) => new THREE.Vector2(v.x, -v.y));
+        if (THREE.ShapeUtils.isClockWise(holePts) === outerIsCW) {
+          holePts = [...holePts].reverse();
+        }
+        const holePath = new THREE.Path();
+        holePath.moveTo(holePts[0].x, holePts[0].y);
+        for (let i = 1; i < holePts.length; i++) {
+          holePath.lineTo(holePts[i].x, holePts[i].y);
+        }
+        holePath.closePath();
+        shape.holes.push(holePath);
+      }
+
       const geom = new THREE.ShapeGeometry(shape);
 
       const posAttr = geom.attributes.position;
@@ -63,7 +86,7 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
       console.warn('Error generating floor geometry', e);
       return null;
     }
-  }, [vertices]);
+  }, [vertices, courtyards]);
 
   const wallSegments = useMemo(() => {
     if (!vertices || vertices.length < 3) return [];
@@ -72,8 +95,11 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
 
   const areaM2 = useMemo(() => {
     if (!vertices || vertices.length < 3) return 0;
-    return calculatePolygonArea(vertices);
-  }, [vertices]);
+    const outerArea = calculatePolygonArea(vertices);
+    if (courtyards.length === 0) return outerArea;
+    const holesArea = courtyards.reduce((acc, poly) => acc + calculatePolygonArea(poly), 0);
+    return Math.max(0, Number((outerArea - holesArea).toFixed(2)));
+  }, [vertices, courtyards]);
 
   const perimeterCm = useMemo(() => {
     if (!wallSegments || wallSegments.length === 0) return 0;
@@ -158,6 +184,26 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
           renderOrder={500}
         />
       )}
+
+      {/* Contorno segmentado de patios interiores / vacíos en modo 2D */}
+      {is2D &&
+        courtyards.map((poly, idx) => {
+          const pts: [number, number, number][] = poly.map((v) => [v.x, 0.25, v.y]);
+          pts.push([poly[0].x, 0.25, poly[0].y]);
+          return (
+            <Line
+              key={`courtyard-outline-${idx}`}
+              points={pts}
+              color="#64748b"
+              lineWidth={1.5}
+              dashed
+              dashSize={14}
+              gapSize={10}
+              depthTest={false}
+              renderOrder={505}
+            />
+          );
+        })}
 
       {/* 2. Visualización 2D: Cotas perimetrales de alto contraste, Cajetín de Visto Bueno, Norte y Escala */}
       {is2D && (

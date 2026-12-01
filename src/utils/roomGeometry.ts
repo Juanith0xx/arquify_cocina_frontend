@@ -11,6 +11,7 @@ export interface RoomConfig {
   wallHeight: number; // cm (ej. 250)
   wallThickness: number; // cm (ej. 20)
   vertices: RoomVertex[];
+  courtyards?: RoomVertex[][]; // Huecos interiores (patios interiores / patios de luz 100% cerrados)
 }
 
 export interface WallSegmentData {

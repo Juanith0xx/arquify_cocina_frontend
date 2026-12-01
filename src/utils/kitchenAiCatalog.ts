@@ -442,7 +442,19 @@ export function getCabinetInteractiveElements(cab: CabinetType): AiInteractiveEl
 
 export interface AiFloorPlanZone {
   name: string;
-  type: 'kitchen' | 'bedroom' | 'walkin' | 'bathroom' | 'living' | 'dining' | 'hallway' | 'laundry' | 'other';
+  type:
+    | 'kitchen'
+    | 'bedroom'
+    | 'walkin'
+    | 'bathroom'
+    | 'living'
+    | 'dining'
+    | 'hallway'
+    | 'laundry'
+    | 'courtyard'
+    | 'patio'
+    | 'terrace'
+    | 'other';
   center: { x: number; y: number };
   bounds?: { minX: number; maxX: number; minY: number; maxY: number };
   wallLabels?: string[];
@@ -472,17 +484,22 @@ export function getWallLabelForAiWall(
     if (tMatch?.[1]) return tMatch[1].toUpperCase();
     return `T${interiorIndex + 1}`;
   }
-  if (perimeterSegLabel) return perimeterSegLabel;
+  const perimIdMatch = wall.id?.match(/^wall_v_(\d+)$/i);
+  const resolvedPerimIndex = perimIdMatch ? parseInt(perimIdMatch[1], 10) : perimeterIndex;
+  if (perimeterSegLabel && !perimIdMatch) return perimeterSegLabel;
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  if (perimeterIndex < 26) return letters[perimeterIndex];
-  return letters[Math.floor(perimeterIndex / 26) - 1] + letters[perimeterIndex % 26];
+  if (resolvedPerimIndex < 26) return letters[resolvedPerimIndex];
+  return letters[Math.floor(resolvedPerimIndex / 26) - 1] + letters[resolvedPerimIndex % 26];
 }
 
 export function buildCurrentKitchenStateSummary() {
   const s = useKitchenStore.getState();
   const vertices = s.roomConfig?.vertices || [];
+  const courtyards = (s.roomConfig?.courtyards || []).filter((c) => Array.isArray(c) && c.length >= 3);
   const wallSegments = analyzeRoomWalls(vertices);
-  const areaM2 = calculatePolygonArea(vertices);
+  const outerAreaM2 = calculatePolygonArea(vertices);
+  const courtyardsAreaM2 = courtyards.reduce((acc, poly) => acc + calculatePolygonArea(poly), 0);
+  const areaM2 = Math.max(0, Number((outerAreaM2 - courtyardsAreaM2).toFixed(2)));
 
   let perimeterCounter = 0;
   let interiorCounter = 0;
@@ -492,8 +509,10 @@ export function buildCurrentKitchenStateSummary() {
     const isInterior = Boolean(
       w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id))
     );
-    const seg = !isInterior ? wallSegments[perimeterCounter] : undefined;
-    const label = getWallLabelForAiWall(w, perimeterCounter, interiorCounter, seg?.label);
+    const perimIdMatch = !isInterior ? w.id?.match(/^wall_v_(\d+)$/i) : null;
+    const segIdx = perimIdMatch ? parseInt(perimIdMatch[1], 10) : perimeterCounter;
+    const seg = !isInterior ? wallSegments[segIdx] : undefined;
+    const label = getWallLabelForAiWall(w, segIdx, interiorCounter, seg?.label);
     if (isInterior) {
       interiorCounter++;
     } else {
@@ -548,6 +567,7 @@ export function buildCurrentKitchenStateSummary() {
       wallThicknessCm: s.roomConfig.wallThickness,
       vertices,
       walls,
+      ...(courtyards.length > 0 ? { courtyards } : {}),
       ...(activeZones.length > 0 ? { zones: activeZones } : {}),
     },
     architecturalElements: (s.architecturalElements || []).map((el) => {

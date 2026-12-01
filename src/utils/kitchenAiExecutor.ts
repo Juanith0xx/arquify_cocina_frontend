@@ -83,6 +83,13 @@ export interface AiInteriorWallSpec {
   heightCm?: number;
 }
 
+export interface AiCourtyardSpec {
+  name?: string;
+  vertices: Array<{ x: number; y: number }>;
+  addPerimeterWalls?: boolean;
+  thicknessCm?: number;
+}
+
 export interface AiFloorPlanAction {
   shapeType: RoomShapeType;
   wallHeightCm?: number;
@@ -90,6 +97,8 @@ export interface AiFloorPlanAction {
   widthCm?: number;
   depthCm?: number;
   vertices?: Array<{ x: number; y: number }>;
+  openWallLabels?: string[]; // Segmentos del perímetro abiertos (sin muro físico, ej. terraza/patio abierto)
+  courtyards?: AiCourtyardSpec[]; // Patios interiores 100% encerrados (huecos de piso)
   interiorWalls?: AiInteriorWallSpec[];
   zones?: AiFloorPlanZone[];
   orthogonalize?: boolean;
@@ -227,6 +236,7 @@ export interface AiPatchDesignAction {
   >;
   addInteriorWalls?: AiInteriorWallSpec[];
   removeInteriorWallLabels?: string[];
+  removeWallLabels?: string[];
   removeCabinetIds?: string[];
   removeByVariant?: string[];
   moveIsland?: {
@@ -1094,9 +1104,13 @@ function getEffectiveWallLabel(walls: WallType[], wallIndex: number): string {
   return getWallLabel(wallIndex);
 }
 
-function findWallByLabel(walls: WallType[], wallLabel?: string): { wall: WallType; index: number } | null {
+function findWallByLabel(
+  walls: WallType[],
+  wallLabel?: string,
+  strict = false
+): { wall: WallType; index: number } | null {
   if (!walls || walls.length === 0) return null;
-  if (!wallLabel) return { wall: walls[0], index: 0 };
+  if (!wallLabel) return strict ? null : { wall: walls[0], index: 0 };
 
   const clean = wallLabel
     .trim()
@@ -1127,6 +1141,8 @@ function findWallByLabel(walls: WallType[], wallLabel?: string): { wall: WallTyp
     if (isInt) intIdx++;
     else perimIdx++;
   }
+
+  if (strict) return null;
 
   // 3. Fallback por índice secuencial original o número
   for (let i = 0; i < walls.length; i++) {
@@ -2207,14 +2223,47 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     warnings.push('Las dimensiones interpretadas resultaban demasiado pequeñas; se aplicó un recinto estándar de respaldo.');
   }
 
+  // Patios interiores 100% encerrados (huecos reales del piso poligonal)
+  const courtyardPolys: RoomVertex[][] = [];
+  const courtyardNames: string[] = [];
+  if (Array.isArray(plan.courtyards) && plan.courtyards.length > 0) {
+    plan.courtyards.forEach((cy, cIdx) => {
+      if (!Array.isArray(cy?.vertices) || cy.vertices.length < 3) return;
+      const poly: RoomVertex[] = cy.vertices.map((v, vIdx) => ({
+        id: `cy${cIdx + 1}_v${vIdx + 1}`,
+        x: Math.round(((Number(v.x) || 0) - shiftX) * 10) / 10,
+        y: Math.round(((Number(v.y) || 0) - shiftY) * 10) / 10,
+      }));
+      if (calculatePolygonArea(poly) >= 0.4) {
+        courtyardPolys.push(poly);
+        courtyardNames.push((cy.name || `Patio Interior ${cIdx + 1}`).trim());
+      }
+    });
+  }
+
   const finalRoomConfig: RoomConfig = {
     type: shapeType,
     wallHeight,
     wallThickness,
     vertices: centerVertices(vertices),
+    ...(courtyardPolys.length > 0 ? { courtyards: courtyardPolys } : {}),
   };
 
-  const generatedWalls: WallType[] = generateWallsFromRoom(finalRoomConfig);
+  const openWallSet = new Set(
+    (plan.openWallLabels || []).map((lbl) =>
+      String(lbl || '')
+        .trim()
+        .toUpperCase()
+        .replace(/^MURO\s*/i, '')
+        .replace(/^PARED\s*/i, '')
+        .replace(/^WALL\s*/i, '')
+    )
+  );
+  const allPerimeterWalls: WallType[] = generateWallsFromRoom(finalRoomConfig);
+  const generatedWalls: WallType[] =
+    openWallSet.size > 0
+      ? allPerimeterWalls.filter((_, idx) => !openWallSet.has(getWallLabel(idx).toUpperCase()))
+      : allPerimeterWalls;
 
   // Tabiques / muros divisorios interiores (para plantas completas de casa o departamentos)
   const interiorWalls: WallType[] = [];
@@ -2247,6 +2296,51 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     });
   }
 
+  // Si un patio interior cerrado solicita muros de contorno y no existen aún en interiorWalls, agregarlos sin duplicar
+  const hasOverlappingWall = (sx: number, sy: number, ex: number, ey: number, list: WallType[]) => {
+    const midX = (sx + ex) / 2;
+    const midY = (sy + ey) / 2;
+    const len = Math.hypot(ex - sx, ey - sy);
+    if (len < 20) return true;
+    const ux = (ex - sx) / len;
+    const uy = (ey - sy) / len;
+    return list.some((w) => {
+      const wLen = Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]);
+      if (wLen < 10) return false;
+      const wUx = (w.end[0] - w.start[0]) / wLen;
+      const wUy = (w.end[1] - w.start[1]) / wLen;
+      if (Math.abs(ux * wUx + uy * wUy) < 0.92) return false;
+      const distLine = Math.abs((midX - w.start[0]) * -wUy + (midY - w.start[1]) * wUx);
+      if (distLine > 18) return false;
+      const projMid = (midX - w.start[0]) * wUx + (midY - w.start[1]) * wUy;
+      return projMid >= -15 && projMid <= wLen + 15;
+    });
+  };
+
+  if (Array.isArray(plan.courtyards) && courtyardPolys.length > 0) {
+    let nextInteriorNum = interiorWalls.length + 1;
+    courtyardPolys.forEach((poly, cIdx) => {
+      const spec = plan.courtyards?.[cIdx];
+      if (spec?.addPerimeterWalls === false) return;
+      const thick = clamp(Number(spec?.thicknessCm) || 15, 8, 30);
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        if (hasOverlappingWall(a.x, a.y, b.x, b.y, [...generatedWalls, ...interiorWalls])) {
+          continue;
+        }
+        interiorWalls.push({
+          id: `wall_interior_T${nextInteriorNum++}`,
+          start: [a.x, a.y],
+          end: [b.x, b.y],
+          thickness: thick,
+          height: wallHeight,
+          isInterior: true,
+        });
+      }
+    });
+  }
+
   const allWalls: WallType[] = [...generatedWalls, ...interiorWalls];
   const roomPoly: [number, number][] = finalRoomConfig.vertices.map((v) => [v.x, v.y]);
 
@@ -2274,6 +2368,27 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
       });
     }
   }
+  courtyardPolys.forEach((poly, idx) => {
+    const cyName = courtyardNames[idx] || `Patio Interior ${idx + 1}`;
+    const alreadyDeclared = normalizedZones.some(
+      (z) => z.type === 'courtyard' || z.type === 'patio' || z.name.toLowerCase() === cyName.toLowerCase()
+    );
+    if (!alreadyDeclared) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of poly) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      normalizedZones.push({
+        name: cyName,
+        type: 'courtyard',
+        center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) },
+        bounds: { minX, maxX, minY, maxY },
+      });
+    }
+  });
   setAiDetectedZones(normalizedZones);
 
   const newArchElements: ArchitecturalElement[] = [];
@@ -2314,10 +2429,14 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     showMep: newMepPoints.length > 0 ? true : prevState.showMep,
   });
 
-  const finalArea = calculatePolygonArea(finalRoomConfig.vertices);
+  const outerArea = calculatePolygonArea(finalRoomConfig.vertices);
+  const courtyardsArea = courtyardPolys.reduce((acc, poly) => acc + calculatePolygonArea(poly), 0);
+  const finalArea = Math.max(0, Number((outerArea - courtyardsArea).toFixed(2)));
   appliedSummary.push(
-    `Planta ${shapeType} (${finalArea.toFixed(1)} m², altura ${wallHeight} cm, ${generatedWalls.length} muros perimetrales${
+    `Planta ${shapeType} (${finalArea.toFixed(1)} m² útiles, altura ${wallHeight} cm, ${generatedWalls.length} muros perimetrales${
       interiorWalls.length > 0 ? ` + ${interiorWalls.length} tabiques interiores` : ''
+    }${openWallSet.size > 0 ? `, ${openWallSet.size} borde(s) abierto(s)` : ''}${
+      courtyardPolys.length > 0 ? `, ${courtyardPolys.length} patio(s) interior(es) descontado(s)` : ''
     })`
   );
   if (normalizedZones.length > 0) {
@@ -2638,6 +2757,18 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
 
   const zones = getAiDetectedZones();
   const targetZoneObj = findZoneByName(zones, design.targetZone);
+  if (targetZoneObj && (targetZoneObj.type === 'courtyard' || targetZoneObj.type === 'patio')) {
+    warnings.push(
+      `La zona "${targetZoneObj.name}" está marcada como patio/vacío exterior y no recibe mobiliario interior.`
+    );
+    return {
+      success: false,
+      appliedSummary,
+      warnings,
+      adaptations,
+      mepClashesCount: 0,
+    };
+  }
   const preserveOtherRooms = Boolean(
     design.preserveOtherZones ||
     design.replaceExistingCabinets === false ||
@@ -3885,11 +4016,28 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     }
   }
 
-  // Agregar o eliminar tabiques interiores si se solicitó en patch_design
+  // Agregar o eliminar muros (perimetrales o tabiques interiores) si se solicitó en patch_design
+  if (Array.isArray(patch.removeWallLabels) && patch.removeWallLabels.length > 0) {
+    for (const lbl of patch.removeWallLabels) {
+      const st = useKitchenStore.getState();
+      const found = findWallByLabel(st.walls, lbl, true);
+      if (found) {
+        const wallIdToRemove = found.wall.id;
+        st.removeWall(wallIdToRemove);
+        // Eliminar también aberturas asociadas a ese muro eliminado
+        const latestSt = useKitchenStore.getState();
+        latestSt.architecturalElements
+          .filter((el) => el.wallId === wallIdToRemove)
+          .forEach((el) => latestSt.removeArchitecturalElement(el.id));
+        appliedSummary.push(`Eliminado muro ${lbl.toUpperCase()}`);
+      }
+    }
+  }
+
   if (Array.isArray(patch.removeInteriorWallLabels) && patch.removeInteriorWallLabels.length > 0) {
     const st = useKitchenStore.getState();
     for (const lbl of patch.removeInteriorWallLabels) {
-      const found = findWallByLabel(st.walls, lbl);
+      const found = findWallByLabel(st.walls, lbl, true);
       if (found && isInteriorWallObj(found.wall)) {
         st.removeWall(found.wall.id);
         appliedSummary.push(`Eliminado tabique interior ${lbl.toUpperCase()}`);
