@@ -18,6 +18,7 @@ import {
   Mic,
   Square,
   Minimize2,
+  FileText,
 } from 'lucide-react';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useAdminStore } from '../../store/adminStore';
@@ -35,6 +36,7 @@ import {
   executeFullDesignAction,
   executePatchDesignAction,
 } from '../../utils/kitchenAiExecutor';
+import { recordEttoreUsageFallback } from '../../utils/ettoreUsageApiService';
 
 interface ChatAttachment {
   id: string;
@@ -50,7 +52,60 @@ interface ChatMessageItem {
   images?: ChatAttachment[];
   actionType?: AiAgentStructuredResponse['actionType'];
   report?: AiExecutionReport;
+  isStreaming?: boolean;
+  isApplyingChanges?: boolean;
   timestamp: number;
+}
+
+function getContextualThinkingSteps(params: {
+  images: ChatAttachment[];
+  hasAudio: boolean;
+  planConfirmed: boolean;
+  cabinetsCount: number;
+  text: string;
+}): string[] {
+  const { images, hasAudio, planConfirmed, cabinetsCount, text } = params;
+  const hasPlanImage = images.some((img) => img.label === 'plano') || (!planConfirmed && images.length > 0);
+  const hasInspoImage = images.some((img) => img.label === 'inspiracion');
+
+  if (hasPlanImage) {
+    return [
+      'Arquitecto IA leyendo ejes y cotas del plano...',
+      'Identificando muros reales, volúmenes y patios...',
+      'Auditando la geometría contra la lámina original...',
+    ];
+  }
+  if (hasInspoImage) {
+    return [
+      'Analizando estilo, tonos y materiales de tu referencia...',
+      'Buscando equivalencias exactas en el catálogo real...',
+      'Armando la propuesta para tu cocina...',
+    ];
+  }
+  if (hasAudio) {
+    return [
+      'Escuchando tu instrucción de voz...',
+      'Revisando medidas y catálogo...',
+      'Preparando cambios en el configurador...',
+    ];
+  }
+  if (planConfirmed && cabinetsCount === 0) {
+    return [
+      'Revisando muros, aberturas y puntos MEP...',
+      'Calculando modulación y ergonomía...',
+      'Seleccionando módulos reales del catálogo...',
+    ];
+  }
+  if (/\b(plano|pdf|excel|cotizaci|descarg|export|bim|dxf|etiqueta|modo oscuro|modo claro|2d|3d)\b/i.test(text)) {
+    return [
+      'Procesando tu instrucción...',
+      'Preparando acción en el configurador...',
+    ];
+  }
+  return [
+    'Revisando el estado actual de tu cocina...',
+    'Preparando ajustes en el configurador...',
+  ];
 }
 
 interface KitchenAiChatPanelProps {
@@ -61,7 +116,30 @@ interface KitchenAiChatPanelProps {
   onExecuteUiActions?: (actions: AiUiAction[]) => Promise<{ applied: string[]; warnings: string[] }>;
 }
 
-async function compressImageToDataUrl(file: File, maxDim = 1280): Promise<string> {
+function encodeCanvasWithSizeCap(
+  canvas: HTMLCanvasElement,
+  initialQuality = 0.85,
+  maxDataUrlChars = 2_400_000
+): string {
+  const qualities = [initialQuality, 0.86, 0.8, 0.72].filter(
+    (q, idx, arr) => q <= initialQuality && arr.indexOf(q) === idx
+  );
+  let lastResult = canvas.toDataURL('image/jpeg', qualities[0] ?? 0.85);
+  for (const q of qualities) {
+    const candidate = canvas.toDataURL('image/jpeg', q);
+    lastResult = candidate;
+    if (candidate.length <= maxDataUrlChars) {
+      return candidate;
+    }
+  }
+  return lastResult;
+}
+
+async function compressImageToDataUrl(
+  file: File,
+  maxDim = 1280,
+  quality = 0.85
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
@@ -91,7 +169,7 @@ async function compressImageToDataUrl(file: File, maxDim = 1280): Promise<string
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
+        resolve(encodeCanvasWithSizeCap(canvas, quality));
       };
       img.src = reader.result as string;
     };
@@ -99,12 +177,71 @@ async function compressImageToDataUrl(file: File, maxDim = 1280): Promise<string
   });
 }
 
+interface PdfPagePickerState {
+  fileName: string;
+  totalPages: number;
+  selectedPage: number;
+  thumbnails: Array<{ pageNum: number; dataUrl: string }>;
+  pdfDoc: any;
+  isLoading: boolean;
+  isConfirming: boolean;
+}
+
+let cachedPdfJsModule: any = null;
+
+async function getPdfJsModule(): Promise<any> {
+  if (cachedPdfJsModule) return cachedPdfJsModule;
+  const pdfjs = await import('pdfjs-dist');
+  if (pdfjs?.GlobalWorkerOptions) {
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+      'pdfjs-dist/build/pdf.worker.min.mjs',
+      import.meta.url
+    ).href;
+  }
+  cachedPdfJsModule = pdfjs;
+  return pdfjs;
+}
+
+async function renderPdfPageToDataUrl(
+  pdfDoc: any,
+  pageNum: number,
+  maxDim = 2400,
+  jpegQuality = 0.92
+): Promise<string> {
+  const page = await pdfDoc.getPage(pageNum);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const longestSide = Math.max(baseViewport.width, baseViewport.height, 1);
+  const scale = Math.min(4.0, Math.max(0.4, maxDim / longestSide));
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(viewport.width));
+  canvas.height = Math.max(1, Math.round(viewport.height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('No se pudo inicializar el lienzo para renderizar el PDF.');
+  }
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return encodeCanvasWithSizeCap(canvas, jpegQuality);
+}
+
+function isPdfFile(file: File): boolean {
+  return (
+    file.type === 'application/pdf' ||
+    file.name.toLowerCase().endsWith('.pdf')
+  );
+}
+
 const ETTORE_AVATAR_URL = '/assets/ettore-avatar.jpg';
 
 const INITIAL_WELCOME_MESSAGE: ChatMessageItem = {
   id: 'welcome_ai_designer',
   role: 'assistant',
-  text: '¡Hola! Soy Ettore, tu diseñador de cocinas IA. Sube un plano o croquis (prometo no juzgar el pulso) y lo cargo en tu área. Si tu espacio ya está listo, pulsa "OK" y cuéntame o muéstrame qué estilo tienes en mente.',
+  text: '¡Hola! Soy Ettore, tu diseñador IA de cocinas y clósets. Sube un plano en imagen o PDF (de una cocina o de la planta completa de una casa) y lo cargo en tu área. Si tu espacio ya está listo, pulsa "OK" y dime por qué zona partimos.',
   timestamp: Date.now(),
 };
 
@@ -115,10 +252,16 @@ export function KitchenAiChatPanel({
   uiContext,
   onExecuteUiActions,
 }: KitchenAiChatPanelProps) {
-  const { currentUser } = useAdminStore();
+  const { currentUser, adminEmail } = useAdminStore();
   const supabaseUser = useSupabaseAuthStore((state) => state.user);
+  const supabaseTenant = useSupabaseAuthStore((state) => state.tenant);
 
   const effectiveRole = currentUser?.role || supabaseUser?.role || 'designer';
+  const effectiveUserId = supabaseUser?.id || currentUser?.id || undefined;
+  const effectiveUserEmail = supabaseUser?.email || currentUser?.email || adminEmail || undefined;
+  const effectiveUserName = supabaseUser?.full_name || currentUser?.full_name || effectiveUserEmail || undefined;
+  const effectiveTenantId = supabaseUser?.tenant_id || currentUser?.tenant_id || undefined;
+  const effectiveTenantName = supabaseTenant?.name || currentUser?.tenant_name || undefined;
   const isFreeUser = effectiveRole === 'free_user';
 
   const setRoomPlannerOpen = useKitchenStore((s) => s.setRoomPlannerOpen);
@@ -131,11 +274,14 @@ export function KitchenAiChatPanel({
   const [inputText, setInputText] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [isSending, setIsSending] = useState(false);
+  const [thinkingStatusText, setThinkingStatusText] = useState('Ettore está revisando medidas y catálogo...');
   const [planLoadedFromChat, setPlanLoadedFromChat] = useState(false);
   const [planConfirmed, setPlanConfirmed] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [pdfPicker, setPdfPicker] = useState<PdfPagePickerState | null>(null);
+  const [isProcessingPdf, setIsProcessingPdf] = useState(false);
 
   // Estado de dictado / voz por micrófono
   const [isListening, setIsListening] = useState(false);
@@ -150,6 +296,17 @@ export function KitchenAiChatPanel({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const baseTextBeforeSpeechRef = useRef<string>('');
+  const thinkingTimerRef = useRef<number | null>(null);
+  const activePlanImageRef = useRef<ChatAttachment | null>(null);
+
+  const clearThinkingTimer = () => {
+    if (thinkingTimerRef.current !== null) {
+      window.clearInterval(thinkingTimerRef.current);
+      thinkingTimerRef.current = null;
+    }
+  };
+
+  const hasActiveStreamingBubble = messages.some((m) => m.isStreaming || m.isApplyingChanges);
 
   const stopVoiceCapture = () => {
     if (recognitionRef.current) {
@@ -182,18 +339,22 @@ export function KitchenAiChatPanel({
   useEffect(() => {
     if (!isOpen) {
       stopVoiceCapture();
+      clearThinkingTimer();
       setIsMinimized(false);
     }
     return () => {
       stopVoiceCapture();
+      clearThinkingTimer();
     };
   }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      messagesEndRef.current?.scrollIntoView({
+        behavior: hasActiveStreamingBubble ? 'auto' : 'smooth',
+      });
     }
-  }, [messages, isOpen, isSending]);
+  }, [messages, isOpen, isSending, hasActiveStreamingBubble]);
 
   if (!isOpen) return null;
 
@@ -334,31 +495,149 @@ export function KitchenAiChatPanel({
 
   const currentStage: 1 | 2 | 3 = planConfirmed ? 3 : planLoadedFromChat ? 2 : 1;
 
+  const closePdfPicker = () => {
+    setPdfPicker((prev) => {
+      if (prev?.pdfDoc && typeof prev.pdfDoc.destroy === 'function') {
+        try {
+          void prev.pdfDoc.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      return null;
+    });
+  };
+
+  const confirmSelectedPdfPage = async () => {
+    if (!pdfPicker || pdfPicker.isConfirming || !pdfPicker.pdfDoc) return;
+    setPdfPicker((prev) => (prev ? { ...prev, isConfirming: true } : null));
+    try {
+      const dataUrl = await renderPdfPageToDataUrl(pdfPicker.pdfDoc, pdfPicker.selectedPage, 2400, 0.92);
+      const baseName = pdfPicker.fileName.replace(/\.pdf$/i, '');
+      const att: ChatAttachment = {
+        id: `att_pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        dataUrl,
+        name: `${baseName} (Pág. ${pdfPicker.selectedPage}).jpg`,
+        label: 'plano',
+      };
+      setAttachments((prev) => [...prev, att].slice(0, 4));
+      closePdfPicker();
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'No se pudo convertir la página seleccionada del PDF.');
+      setPdfPicker((prev) => (prev ? { ...prev, isConfirming: false } : null));
+    }
+  };
+
+  const openPdfForPlantSelection = async (file: File) => {
+    setIsProcessingPdf(true);
+    setErrorBanner(null);
+    closePdfPicker();
+    try {
+      const pdfjs = await getPdfJsModule();
+      const buffer = await file.arrayBuffer();
+      const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
+      const pdfDoc = await loadingTask.promise;
+      const totalPages: number = pdfDoc.numPages || 1;
+
+      if (totalPages === 1) {
+        const dataUrl = await renderPdfPageToDataUrl(pdfDoc, 1, 2400, 0.92);
+        try {
+          await pdfDoc.destroy();
+        } catch {
+          // ignore
+        }
+        const baseName = file.name.replace(/\.pdf$/i, '') || 'plano';
+        setAttachments((prev) =>
+          [
+            ...prev,
+            {
+              id: `att_pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              dataUrl,
+              name: `${baseName} (Planta PDF).jpg`,
+              label: 'plano' as const,
+            },
+          ].slice(0, 4)
+        );
+        return;
+      }
+
+      // Varias páginas: mostrar selector para elegir únicamente la lámina de la planta
+      const maxThumbs = Math.min(totalPages, 16);
+      setPdfPicker({
+        fileName: file.name || 'proyecto.pdf',
+        totalPages,
+        selectedPage: 1,
+        thumbnails: [],
+        pdfDoc,
+        isLoading: true,
+        isConfirming: false,
+      });
+
+      const thumbs: Array<{ pageNum: number; dataUrl: string }> = [];
+      for (let p = 1; p <= maxThumbs; p++) {
+        try {
+          const thumbUrl = await renderPdfPageToDataUrl(pdfDoc, p, 300, 0.72);
+          thumbs.push({ pageNum: p, dataUrl: thumbUrl });
+        } catch {
+          // skip page preview error
+        }
+      }
+
+      setPdfPicker((prev) =>
+        prev && prev.pdfDoc === pdfDoc
+          ? { ...prev, thumbnails: thumbs, isLoading: false }
+          : prev
+      );
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'No se pudo leer el archivo PDF. Verifica que no esté protegido con contraseña.');
+    } finally {
+      setIsProcessingPdf(false);
+    }
+  };
+
   const handleFilesSelected = async (files: FileList | File[]) => {
     if (isFreeUser) return;
     setErrorBanner(null);
-    const list = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, 4 - attachments.length);
-    if (list.length === 0) return;
+    const allFiles = Array.from(files);
+    const pdfFile = allFiles.find(isPdfFile);
+    const imageList = allFiles
+      .filter((f) => f.type.startsWith('image/'))
+      .slice(0, Math.max(0, 4 - attachments.length));
 
-    const defaultLabel: 'plano' | 'inspiracion' = planConfirmed ? 'inspiracion' : 'plano';
-    const loaded: ChatAttachment[] = [];
+    if (imageList.length > 0) {
+      const defaultLabel: 'plano' | 'inspiracion' = planConfirmed ? 'inspiracion' : 'plano';
+      const loaded: ChatAttachment[] = [];
 
-    for (const file of list) {
-      try {
-        const dataUrl = await compressImageToDataUrl(file, 1280);
-        loaded.push({
-          id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          dataUrl,
-          name: file.name || 'imagen.jpg',
-          label: defaultLabel,
-        });
-      } catch (err: any) {
-        setErrorBanner(err?.message || 'Error al procesar una de las imágenes.');
+      for (const file of imageList) {
+        try {
+          const isPlanUpload = defaultLabel === 'plano';
+          const dataUrl = await compressImageToDataUrl(
+            file,
+            isPlanUpload ? 2400 : 1280,
+            isPlanUpload ? 0.92 : 0.85
+          );
+          loaded.push({
+            id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            dataUrl,
+            name: file.name || 'imagen.jpg',
+            label: defaultLabel,
+          });
+        } catch (err: any) {
+          setErrorBanner(err?.message || 'Error al procesar una de las imágenes.');
+        }
+      }
+
+      if (loaded.length > 0) {
+        setAttachments((prev) => [...prev, ...loaded].slice(0, 4));
       }
     }
 
-    if (loaded.length > 0) {
-      setAttachments((prev) => [...prev, ...loaded].slice(0, 4));
+    if (pdfFile) {
+      if (attachments.length + imageList.length >= 4) {
+        setErrorBanner('Ya alcanzaste el límite de 4 adjuntos. Quita uno antes de subir un PDF.');
+        return;
+      }
+      await openPdfForPlantSelection(pdfFile);
     }
   };
 
@@ -380,6 +659,7 @@ export function KitchenAiChatPanel({
   };
 
   const handleConfirmPlan = () => {
+    activePlanImageRef.current = null;
     setPlanConfirmed(true);
     setViewMode('3d');
     setMessages((prev) => [
@@ -401,6 +681,9 @@ export function KitchenAiChatPanel({
 
   const handleResetChat = () => {
     stopVoiceCapture();
+    clearThinkingTimer();
+    closePdfPicker();
+    activePlanImageRef.current = null;
     setMessages([INITIAL_WELCOME_MESSAGE]);
     setAttachments([]);
     setInputText('');
@@ -424,6 +707,42 @@ export function KitchenAiChatPanel({
 
     if (!textToSend && imagesToSend.length === 0 && !audioToSend) return;
 
+    // Retener el último plano cargado durante Etapa 1 para que las correcciones posteriores
+    // ("falta el patio interior", "sobra un muro", etc.) mantengan visibilidad de la lámina original
+    const newlyUploadedPlan = imagesToSend.find(
+      (img) => img.label === 'plano' || (!planConfirmed && img.label !== 'inspiracion')
+    );
+    if (newlyUploadedPlan) {
+      activePlanImageRef.current = newlyUploadedPlan;
+    }
+
+    const isPureUiReq =
+      /^\s*(abre|abrir|cierra|cerrar|muestra|mostrar|oculta|ocultar|cambia|cambiar|descarga|descargar|imprime|imprimir|deshaz|rehaz|volver|vuelve)\b.*(pdf|excel|cotizaci|bim|dxf|etiqueta|modo oscuro|modo claro|2d|3d|panel|sidebar|backoffice|inicio|cotas|configurador de área|cubierta|render)/i.test(
+        textToSend
+      );
+    const isFurnitureOnlyReq =
+      /\b(diseña|diseñar|disena|disenar|muebles|módulos|modulos|isla|cubierta|encimera|lavaplatos|tirador|gola|melamina|clóset|closet|vestidor|ropero|campana|colores|estilo moderno|minimalista|nórdic)\b/i.test(
+        textToSend
+      ) &&
+      !/\b(plano|planta|muro|muros|pared|tabique|patio|vacío|vacio|hueco|ala|volumen|puerta|ventana|ventanal|pilar|galería|terraza|cota|eje|medida|corregir|sobra|falta|inventó|recorta|diagonal)\b/i.test(
+        textToSend
+      );
+
+    const shouldReuseCachedPlan =
+      !planConfirmed &&
+      planLoadedFromChat &&
+      imagesToSend.length === 0 &&
+      Boolean(activePlanImageRef.current) &&
+      !isPureUiReq &&
+      !isFurnitureOnlyReq;
+
+    const requestImagesPayload =
+      imagesToSend.length > 0
+        ? imagesToSend.map((img) => ({ dataUrl: img.dataUrl, label: img.label }))
+        : shouldReuseCachedPlan && activePlanImageRef.current
+        ? [{ dataUrl: activePlanImageRef.current.dataUrl, label: 'plano' as const }]
+        : [];
+
     // Detectar confirmación explícita del usuario por texto cuando está en etapa 2
     const lowerText = textToSend.toLowerCase();
     const looksLikeSimpleOk =
@@ -445,6 +764,31 @@ export function KitchenAiChatPanel({
     setAttachments([]);
     setPendingAudioDataUrl(null);
 
+    const thinkingSteps = getContextualThinkingSteps({
+      images:
+        imagesToSend.length > 0
+          ? imagesToSend
+          : shouldReuseCachedPlan && activePlanImageRef.current
+          ? [activePlanImageRef.current]
+          : [],
+      hasAudio: Boolean(audioToSend),
+      planConfirmed,
+      cabinetsCount,
+      text: textToSend,
+    });
+    let thinkingIdx = 0;
+    setThinkingStatusText(thinkingSteps[0]);
+    clearThinkingTimer();
+    if (thinkingSteps.length > 1) {
+      thinkingTimerRef.current = window.setInterval(() => {
+        thinkingIdx = Math.min(thinkingIdx + 1, thinkingSteps.length - 1);
+        setThinkingStatusText(thinkingSteps[thinkingIdx]);
+        if (thinkingIdx >= thinkingSteps.length - 1) {
+          clearThinkingTimer();
+        }
+      }, 2200);
+    }
+
     const userMsg: ChatMessageItem = {
       id: `usr_${Date.now()}`,
       role: 'user',
@@ -462,30 +806,37 @@ export function KitchenAiChatPanel({
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
 
-    try {
-      const currentState = buildCurrentKitchenStateSummary();
-      const catalog = buildAiCatalogSnapshot();
+    const streamMsgId = `ast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    let hasInsertedStreamMsg = false;
+    let finalized = false;
 
-      const res = await fetch('/api/kitchen-ai-agent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userRole: effectiveRole,
-          message: textToSend || (audioToSend ? '' : userMsg.text),
-          images: imagesToSend.map((img) => ({ dataUrl: img.dataUrl, label: img.label })),
-          ...(audioToSend ? { audioDataUrl: audioToSend } : {}),
-          history: messages.map((m) => ({ role: m.role, text: m.text })),
-          planConfirmed,
-          currentState,
-          catalog,
-          ...(uiContext ? { uiContext } : {}),
-        }),
+    const persistUsageFallbackIfNeeded = (usageData: any, actionType?: any, fallbackModel?: string) => {
+      if (!usageData || usageData.recordedInCloud !== false) return;
+      void recordEttoreUsageFallback({
+        id: usageData.id || `local_${Date.now()}`,
+        userId: effectiveUserId || null,
+        userEmail: effectiveUserEmail || 'usuario-sin-correo@arquify.local',
+        userName: effectiveUserName || effectiveUserEmail || 'Usuario',
+        userRole: effectiveRole,
+        tenantId: effectiveTenantId || null,
+        tenantName: effectiveTenantName || null,
+        modelUsed: usageData.modelUsed || fallbackModel || 'unknown',
+        actionType: typeof actionType === 'string' ? actionType : null,
+        hasImages: imagesToSend.length > 0,
+        imagesCount: imagesToSend.length,
+        hasAudio: Boolean(audioToSend),
+        promptTokens: Number(usageData.promptTokens || 0),
+        outputTokens: Number(usageData.outputTokens || 0),
+        thoughtsTokens: Number(usageData.thoughtsTokens || 0),
+        cachedTokens: Number(usageData.cachedTokens || 0),
+        totalTokens: Number(usageData.totalTokens || 0),
+        createdAt: new Date().toISOString(),
       });
+    };
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Error al comunicarse con Ettore.');
-      }
+    const finalizeStructuredResponse = async (data: any) => {
+      clearThinkingTimer();
+      persistUsageFallbackIfNeeded(data?.usage, data?.actionType, data?.modelUsed);
 
       const structured = data as AiAgentStructuredResponse;
       let report: AiExecutionReport | undefined;
@@ -540,21 +891,175 @@ export function KitchenAiChatPanel({
         };
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `ast_${Date.now()}`,
-          role: 'assistant',
-          text: structured.reply || 'Cambios aplicados en el configurador.',
-          actionType: structured.actionType,
-          report,
-          timestamp: Date.now(),
+      const finalText = structured.reply || 'Cambios aplicados en el configurador.';
+
+      setMessages((prev) => {
+        const existingIdx = prev.findIndex((m) => m.id === streamMsgId);
+        if (existingIdx !== -1) {
+          const updated = [...prev];
+          updated[existingIdx] = {
+            ...updated[existingIdx],
+            text: finalText,
+            actionType: structured.actionType,
+            report,
+            isStreaming: false,
+            isApplyingChanges: false,
+          };
+          return updated;
+        }
+        return [
+          ...prev,
+          {
+            id: streamMsgId,
+            role: 'assistant',
+            text: finalText,
+            actionType: structured.actionType,
+            report,
+            timestamp: Date.now(),
+          },
+        ];
+      });
+
+      finalized = true;
+      setIsSending(false);
+    };
+
+    try {
+      const currentState = buildCurrentKitchenStateSummary();
+      const catalog = buildAiCatalogSnapshot();
+
+      const res = await fetch('/api/kitchen-ai-agent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
         },
-      ]);
+        body: JSON.stringify({
+          userRole: effectiveRole,
+          ...(effectiveUserId ? { userId: effectiveUserId } : {}),
+          ...(effectiveUserEmail ? { userEmail: effectiveUserEmail } : {}),
+          ...(effectiveUserName ? { userName: effectiveUserName } : {}),
+          ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+          ...(effectiveTenantName ? { tenantName: effectiveTenantName } : {}),
+          message: textToSend || (audioToSend ? '' : userMsg.text),
+          images: requestImagesPayload,
+          ...(shouldReuseCachedPlan ? { hasCachedPlanImage: true } : {}),
+          ...(audioToSend ? { audioDataUrl: audioToSend } : {}),
+          history: messages.map((m) => ({ role: m.role, text: m.text })),
+          planConfirmed,
+          currentState,
+          catalog,
+          ...(uiContext ? { uiContext } : {}),
+          stream: true,
+        }),
+      });
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+
+      if (res.ok && contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let sseBuffer = '';
+
+        const processSseBlock = async (block: string) => {
+          const lines = block.split(/\r?\n/);
+          let eventName = 'message';
+          const dataLines: string[] = [];
+
+          for (const line of lines) {
+            if (line.startsWith('event:')) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+
+          if (dataLines.length === 0) return;
+          const rawData = dataLines.join('\n');
+          let payload: any = null;
+          try {
+            payload = JSON.parse(rawData);
+          } catch {
+            return;
+          }
+
+          if (eventName === 'delta' && typeof payload?.text === 'string' && payload.text.length > 0) {
+            clearThinkingTimer();
+            const chunkText = payload.text;
+            if (!hasInsertedStreamMsg) {
+              hasInsertedStreamMsg = true;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: streamMsgId,
+                  role: 'assistant',
+                  text: chunkText,
+                  isStreaming: true,
+                  timestamp: Date.now(),
+                },
+              ]);
+            } else {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === streamMsgId ? { ...m, text: m.text + chunkText } : m))
+              );
+            }
+          } else if (eventName === 'reply_done') {
+            if (hasInsertedStreamMsg) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === streamMsgId
+                    ? { ...m, isStreaming: false, isApplyingChanges: true }
+                    : m
+                )
+              );
+            }
+          } else if (eventName === 'done') {
+            await finalizeStructuredResponse(payload);
+          } else if (eventName === 'usage_fallback') {
+            persistUsageFallbackIfNeeded(payload, payload?.actionType, payload?.modelUsed);
+          } else if (eventName === 'error') {
+            throw new Error(payload?.error || 'Error al comunicarse con Ettore.');
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          sseBuffer += decoder.decode(value, { stream: true });
+
+          const blocks = sseBuffer.split(/\r?\n\r?\n/);
+          sseBuffer = blocks.pop() || '';
+          for (const block of blocks) {
+            if (block.trim()) {
+              await processSseBlock(block);
+            }
+          }
+        }
+
+        if (sseBuffer.trim()) {
+          await processSseBlock(sseBuffer);
+        }
+
+        if (!finalized) {
+          throw new Error('La conexión con Ettore se cerró antes de completar la respuesta.');
+        }
+      } else {
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Error al comunicarse con Ettore.');
+        }
+        await finalizeStructuredResponse(data);
+      }
     } catch (err: any) {
+      if (hasInsertedStreamMsg && !finalized) {
+        setMessages((prev) => prev.filter((m) => m.id !== streamMsgId));
+      }
       setErrorBanner(err?.message || 'No se pudo procesar tu solicitud.');
     } finally {
-      setIsSending(false);
+      clearThinkingTimer();
+      if (!finalized) {
+        setIsSending(false);
+      }
     }
   };
 
@@ -725,7 +1230,7 @@ export function KitchenAiChatPanel({
             <div>
               <h4 className="font-extrabold text-base">Módulo Exclusivo para Usuarios de Pago</h4>
               <p className={`text-xs mt-1.5 leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                Ettore, tu Diseñador de Cocinas IA, está habilitado únicamente para clientes con suscripción activa, al igual que los Renders Fotográficos NanoBanana AI.
+                Ettore, tu Diseñador de Cocinas IA, está habilitado únicamente para clientes con suscripción activa, al igual que los Renders AI.
               </p>
             </div>
           </div>
@@ -745,7 +1250,7 @@ export function KitchenAiChatPanel({
               <li>Diseño completo de cocinas a partir de fotos de inspiración</li>
               <li>Modulación 100% ajustada a tu catálogo real, medidas y reglas técnicas</li>
               <li>Edición conversacional en vivo combinada con ajuste manual 3D/2D</li>
-              <li>Acceso conjunto a Renders Fotográficos NanoBanana AI</li>
+              <li>Acceso conjunto a Renders AI</li>
             </ul>
           </div>
 
@@ -895,7 +1400,26 @@ export function KitchenAiChatPanel({
                       </div>
                     )}
 
-                    <div className="whitespace-pre-wrap">{msg.text}</div>
+                    <div className="whitespace-pre-wrap">
+                      {msg.text}
+                      {msg.isStreaming && (
+                        <span
+                          aria-hidden="true"
+                          className="inline-block w-1.5 h-3.5 ml-0.5 align-middle bg-orange-500 animate-pulse rounded-xs"
+                        />
+                      )}
+                    </div>
+
+                    {msg.isApplyingChanges && (
+                      <div
+                        className={`mt-2 flex items-center gap-1.5 text-[11px] font-medium ${
+                          isLight ? 'text-slate-500' : 'text-slate-400'
+                        }`}
+                      >
+                        <Loader2 size={12} className="animate-spin text-orange-500 shrink-0" />
+                        <span>Aplicando cambios en el configurador...</span>
+                      </div>
+                    )}
 
                     {/* Resumen de ejecución real en el configurador */}
                     {msg.report && (
@@ -992,7 +1516,7 @@ export function KitchenAiChatPanel({
               );
             })}
 
-            {isSending && (
+            {isSending && !hasActiveStreamingBubble && (
               <div className="flex items-end gap-2">
                 <img
                   src={ETTORE_AVATAR_URL}
@@ -1006,8 +1530,8 @@ export function KitchenAiChatPanel({
                       : 'bg-white/[0.06] border-white/10 text-slate-300'
                   }`}
                 >
-                  <Loader2 size={14} className="animate-spin text-orange-500" />
-                  <span>Ettore está revisando medidas y catálogo...</span>
+                  <Loader2 size={14} className="animate-spin text-orange-500 shrink-0" />
+                  <span>{thinkingStatusText}</span>
                 </div>
               </div>
             )}
@@ -1047,6 +1571,151 @@ export function KitchenAiChatPanel({
               <button type="button" onClick={() => setErrorBanner(null)} className="cursor-pointer">
                 <X size={13} />
               </button>
+            </div>
+          )}
+
+          {/* Selector de página única de planta para PDFs multipágina */}
+          {isProcessingPdf && !pdfPicker && (
+            <div
+              className={`mx-3 mb-2 px-3 py-2 rounded-xl border text-[11px] flex items-center gap-2 shrink-0 ${
+                isLight
+                  ? 'bg-orange-50 border-orange-200 text-orange-900'
+                  : 'bg-orange-500/10 border-orange-500/30 text-orange-300'
+              }`}
+            >
+              <Loader2 size={13} className="animate-spin text-orange-500 shrink-0" />
+              <span>Leyendo archivo PDF para elegir la lámina de planta...</span>
+            </div>
+          )}
+
+          {pdfPicker && (
+            <div
+              className={`mx-3 mb-2 p-2.5 rounded-2xl border shrink-0 space-y-2 ${
+                isLight
+                  ? 'bg-slate-50 border-orange-300 text-slate-900'
+                  : 'bg-neutral-900/95 border-orange-500/40 text-slate-100'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                    <FileText size={13} className="text-orange-500 shrink-0" />
+                    <span className="truncate">{pdfPicker.fileName}</span>
+                    <span className="text-[10px] font-semibold opacity-70 shrink-0">
+                      ({pdfPicker.totalPages} págs.)
+                    </span>
+                  </div>
+                  <p className={`text-[10px] mt-0.5 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                    Selecciona únicamente la página que contiene la planta arquitectónica:
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closePdfPicker}
+                  disabled={pdfPicker.isConfirming}
+                  className={`p-1 rounded-lg cursor-pointer ${
+                    isLight ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-white/10 text-slate-400'
+                  }`}
+                  title="Cancelar selección de PDF"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              {pdfPicker.isLoading ? (
+                <div className="flex items-center justify-center gap-2 py-4 text-[11px] opacity-75">
+                  <Loader2 size={14} className="animate-spin text-orange-500" />
+                  <span>Generando vista previa de páginas...</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
+                  {pdfPicker.thumbnails.map((thumb) => {
+                    const active = pdfPicker.selectedPage === thumb.pageNum;
+                    return (
+                      <button
+                        key={thumb.pageNum}
+                        type="button"
+                        onClick={() =>
+                          setPdfPicker((prev) =>
+                            prev ? { ...prev, selectedPage: thumb.pageNum } : null
+                          )
+                        }
+                        className={`relative rounded-xl overflow-hidden border-2 transition-all cursor-pointer bg-white ${
+                          active
+                            ? 'border-orange-500 ring-2 ring-orange-500/30'
+                            : isLight
+                            ? 'border-slate-200 hover:border-orange-300'
+                            : 'border-white/15 hover:border-orange-400/60'
+                        }`}
+                      >
+                        <img
+                          src={thumb.dataUrl}
+                          alt={`Página ${thumb.pageNum}`}
+                          className="w-full h-14 object-contain bg-white"
+                        />
+                        <span
+                          className={`absolute bottom-0 inset-x-0 text-[9px] font-bold py-0.5 text-center ${
+                            active
+                              ? 'bg-orange-500 text-black'
+                              : 'bg-black/75 text-white'
+                          }`}
+                        >
+                          Pág. {thumb.pageNum}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {pdfPicker.totalPages > 16 ? (
+                  <label className="flex items-center gap-1.5 text-[10px]">
+                    <span className={isLight ? 'text-slate-600' : 'text-slate-400'}>Ir a pág.:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={pdfPicker.totalPages}
+                      value={pdfPicker.selectedPage}
+                      onChange={(e) => {
+                        const val = Math.max(
+                          1,
+                          Math.min(pdfPicker.totalPages, parseInt(e.target.value, 10) || 1)
+                        );
+                        setPdfPicker((prev) => (prev ? { ...prev, selectedPage: val } : null));
+                      }}
+                      className={`w-14 px-1.5 py-0.5 rounded-lg border text-[11px] font-semibold ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-900'
+                          : 'bg-black/50 border-white/15 text-white'
+                      }`}
+                    />
+                  </label>
+                ) : (
+                  <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    Solo se subirá la página {pdfPicker.selectedPage}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={confirmSelectedPdfPage}
+                  disabled={pdfPicker.isConfirming || pdfPicker.isLoading}
+                  className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-black text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {pdfPicker.isConfirming ? (
+                    <>
+                      <Loader2 size={12} className="animate-spin" />
+                      <span>Preparando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check size={12} />
+                      <span>Subir planta (Pág. {pdfPicker.selectedPage})</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           )}
 
@@ -1149,7 +1818,7 @@ export function KitchenAiChatPanel({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,.pdf,application/pdf"
               multiple
               className="hidden"
               onChange={(e) => {
@@ -1164,11 +1833,11 @@ export function KitchenAiChatPanel({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isSending || attachments.length >= 4}
+                disabled={isSending || isProcessingPdf || attachments.length >= 4}
                 title={
                   planConfirmed
-                    ? 'Subir foto de cocina de inspiración'
-                    : 'Subir foto o dibujo del plano de tu cocina'
+                    ? 'Subir foto de inspiración o plano (imagen/PDF)'
+                    : 'Subir plano de cocina o casa (imagen o PDF)'
                 }
                 className={`p-2.5 rounded-xl border transition-colors cursor-pointer shrink-0 ${
                   isLight
@@ -1218,8 +1887,8 @@ export function KitchenAiChatPanel({
                   isListening
                     ? 'Habla ahora para dictar tu instrucción...'
                     : !planConfirmed
-                    ? 'Sube tu plano, escribe o dicta medidas y conexiones...'
-                    : 'Escribe, dicta con el micrófono o sube inspiración...'
+                    ? 'Sube un plano (imagen o PDF) o escribe medidas...'
+                    : 'Pide diseñar la cocina, un clóset o sube inspiración...'
                 }
                 className={`flex-1 resize-none rounded-xl border px-3 py-2 text-xs focus:outline-none focus:border-orange-500 transition-colors ${
                   isLight

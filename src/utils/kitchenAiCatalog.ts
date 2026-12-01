@@ -21,7 +21,7 @@ import { analyzeRoomWalls, calculatePolygonArea } from './roomGeometry';
 
 export interface AiModuleCatalogEntry {
   tool: string;
-  category: 'base' | 'wall' | 'tall' | 'island' | 'decoration';
+  category: 'base' | 'wall' | 'tall' | 'island' | 'decoration' | 'closet';
   name: string;
   variant: string;
   defaultWidth: number;
@@ -125,7 +125,18 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_island_2_drawers_1_pot', category: 'island', name: 'Isla 2 Cajones + 1 Ollero', variant: '2_drawers_1_pot', defaultWidth: 80, minWidth: 60, maxWidth: 120, defaultHeight: 80, minHeight: 75, maxHeight: 95, defaultDepth: 80, minDepth: 60, maxDepth: 110 },
   { tool: 'place_island_1_door', category: 'island', name: 'Isla 1 Puerta', variant: '1_door', defaultWidth: 60, minWidth: 40, maxWidth: 60, defaultHeight: 80, minHeight: 75, maxHeight: 95, defaultDepth: 80, minDepth: 60, maxDepth: 110, notes: 'Máximo 60cm' },
   { tool: 'place_island_2_doors', category: 'island', name: 'Isla 2 Puertas', variant: '2_doors', defaultWidth: 80, minWidth: 60, maxWidth: 120, defaultHeight: 80, minHeight: 75, maxHeight: 95, defaultDepth: 80, minDepth: 60, maxDepth: 110 },
+  { tool: 'place_island_sink_2_doors', category: 'island', name: 'Isla Lavaplatos (2 Puertas)', variant: 'sink_2_doors', defaultWidth: 80, minWidth: 80, maxWidth: 120, defaultHeight: 80, minHeight: 75, maxHeight: 95, defaultDepth: 80, minDepth: 55, maxDepth: 110, notes: 'Obligatorio para lavaplatos en isla: >=80cm (1 tina) o >=90cm (2 tinas)' },
+  { tool: 'place_island_cooktop_3_drawers', category: 'island', name: 'Isla Encimera (3 Cajones, 1° Fijo)', variant: 'cooktop_3_drawers', defaultWidth: 80, minWidth: 80, maxWidth: 120, defaultHeight: 80, minHeight: 75, maxHeight: 95, defaultDepth: 80, minDepth: 55, maxDepth: 110, notes: 'Mínimo normativo 80cm (90cm para encimera FDV 90 de 5 platos)' },
   { tool: 'place_island_wine_rack', category: 'island', name: 'Botellero Isla', variant: 'wine_rack', defaultWidth: 25, minWidth: 20, maxWidth: 40, defaultHeight: 80, minHeight: 75, maxHeight: 95, defaultDepth: 80, minDepth: 60, maxDepth: 110 },
+
+  // Clósets & Roperos (dormitorios, walk-in closets y nichos)
+  { tool: 'place_closet_hanger', category: 'closet', name: 'Clóset Barra + Maletero', variant: 'closet_hanger', defaultWidth: 80, minWidth: 45, maxWidth: 120, defaultHeight: 220, minHeight: 180, maxHeight: 260, defaultDepth: 60, minDepth: 45, maxDepth: 70, notes: 'Abierto con barra de colgar y maletero superior' },
+  { tool: 'place_closet_mixed', category: 'closet', name: 'Clóset Mixto (Barra + Cajones + Repisas)', variant: 'closet_mixed', defaultWidth: 80, minWidth: 50, maxWidth: 120, defaultHeight: 220, minHeight: 180, maxHeight: 260, defaultDepth: 60, minDepth: 50, maxDepth: 70, notes: 'Módulo mixto con barra, 3 cajones y repisas' },
+  { tool: 'place_closet_shelves', category: 'closet', name: 'Clóset Lencero (Repisas)', variant: 'closet_shelves', defaultWidth: 60, minWidth: 40, maxWidth: 100, defaultHeight: 220, minHeight: 180, maxHeight: 260, defaultDepth: 60, minDepth: 40, maxDepth: 70, notes: 'Columna de repisas para ropa doblada / lencería' },
+  { tool: 'place_closet_drawers', category: 'closet', name: 'Clóset Cajonera 4 Cajones', variant: 'closet_drawers', defaultWidth: 80, minWidth: 50, maxWidth: 110, defaultHeight: 220, minHeight: 180, maxHeight: 260, defaultDepth: 60, minDepth: 50, maxDepth: 70, notes: '4 cajones inferiores + colgador superior' },
+  { tool: 'place_closet_2_doors', category: 'closet', name: 'Clóset 2 Puertas Batientes', variant: 'closet_2_doors', defaultWidth: 80, minWidth: 60, maxWidth: 120, defaultHeight: 220, minHeight: 180, maxHeight: 260, defaultDepth: 60, minDepth: 50, maxDepth: 70, notes: 'Clóset cerrado con 2 puertas batientes, barra y cajones' },
+  { tool: 'place_closet_walkin', category: 'closet', name: 'Módulo Walk-in Abierto', variant: 'closet_walkin', defaultWidth: 90, minWidth: 50, maxWidth: 120, defaultHeight: 220, minHeight: 180, maxHeight: 260, defaultDepth: 55, minDepth: 40, maxDepth: 65, notes: 'Módulo abierto ideal para walk-in closet / vestidor' },
+  { tool: 'place_closet_inner_drawers', category: 'closet', name: 'Clóset 2 Ptas + Cajones Ocultos', variant: 'closet_inner_drawers', defaultWidth: 80, minWidth: 60, maxWidth: 120, defaultHeight: 220, minHeight: 180, maxHeight: 260, defaultDepth: 60, minDepth: 50, maxDepth: 70, notes: '2 puertas batientes con 3 cajones interiores ocultos' },
 
   // Equipamiento y Decoración (MEDIDAS 100% FIJAS DEL MODELO/ELECTRODOMÉSTICO)
   { tool: 'place_deco_fridge', category: 'decoration', name: 'Refrigerador SBS 513L', variant: 'deco_fridge', defaultWidth: 91, minWidth: 91, maxWidth: 91, defaultHeight: 177, minHeight: 177, maxHeight: 177, defaultDepth: 67, minDepth: 67, maxDepth: 67, fixedWidth: true, fixedDimensions: true, notes: 'MEDIDAS FIJAS 91x177x67cm (requiere despeje frontal >=80cm)' },
@@ -429,30 +440,124 @@ export function getCabinetInteractiveElements(cab: CabinetType): AiInteractiveEl
   return elements;
 }
 
+export interface AiFloorPlanZone {
+  name: string;
+  type:
+    | 'kitchen'
+    | 'bedroom'
+    | 'walkin'
+    | 'bathroom'
+    | 'living'
+    | 'dining'
+    | 'hallway'
+    | 'laundry'
+    | 'courtyard'
+    | 'patio'
+    | 'terrace'
+    | 'other';
+  center: { x: number; y: number };
+  bounds?: { minX: number; maxX: number; minY: number; maxY: number };
+  wallLabels?: string[];
+}
+
+let sessionDetectedZones: AiFloorPlanZone[] = [];
+
+export function setAiDetectedZones(zones: AiFloorPlanZone[]): void {
+  sessionDetectedZones = Array.isArray(zones) ? zones : [];
+}
+
+export function getAiDetectedZones(): AiFloorPlanZone[] {
+  return sessionDetectedZones;
+}
+
+export function getWallLabelForAiWall(
+  wall: { id?: string; isInterior?: boolean },
+  perimeterIndex: number,
+  interiorIndex: number,
+  perimeterSegLabel?: string
+): string {
+  const isInterior = Boolean(
+    wall.isInterior || (wall.id && !wall.id.startsWith('wall_v_') && !/^wall_\d+_/.test(wall.id))
+  );
+  if (isInterior) {
+    const tMatch = wall.id?.match(/wall_interior_(T\d+)/i);
+    if (tMatch?.[1]) return tMatch[1].toUpperCase();
+    return `T${interiorIndex + 1}`;
+  }
+  const perimIdMatch = wall.id?.match(/^wall_v_(\d+)$/i);
+  const resolvedPerimIndex = perimIdMatch ? parseInt(perimIdMatch[1], 10) : perimeterIndex;
+  if (perimeterSegLabel && !perimIdMatch) return perimeterSegLabel;
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  if (resolvedPerimIndex < 26) return letters[resolvedPerimIndex];
+  return letters[Math.floor(resolvedPerimIndex / 26) - 1] + letters[resolvedPerimIndex % 26];
+}
+
 export function buildCurrentKitchenStateSummary() {
   const s = useKitchenStore.getState();
   const vertices = s.roomConfig?.vertices || [];
+  const courtyards = (s.roomConfig?.courtyards || []).filter((c) => Array.isArray(c) && c.length >= 3);
   const wallSegments = analyzeRoomWalls(vertices);
-  const areaM2 = calculatePolygonArea(vertices);
+  const outerAreaM2 = calculatePolygonArea(vertices);
+  const courtyardsAreaM2 = courtyards.reduce((acc, poly) => acc + calculatePolygonArea(poly), 0);
+  const areaM2 = Math.max(0, Number((outerAreaM2 - courtyardsAreaM2).toFixed(2)));
+
+  let perimeterCounter = 0;
+  let interiorCounter = 0;
 
   const walls = (s.walls || []).map((w, idx) => {
     const len = Math.round(Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]));
-    const seg = wallSegments[idx];
+    const isInterior = Boolean(
+      w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id))
+    );
+    const perimIdMatch = !isInterior ? w.id?.match(/^wall_v_(\d+)$/i) : null;
+    const segIdx = perimIdMatch ? parseInt(perimIdMatch[1], 10) : perimeterCounter;
+    const seg = !isInterior ? wallSegments[segIdx] : undefined;
+    const label = getWallLabelForAiWall(w, segIdx, interiorCounter, seg?.label);
+    if (isInterior) {
+      interiorCounter++;
+    } else {
+      perimeterCounter++;
+    }
     return {
       index: idx,
       id: w.id,
-      label: seg?.label || String.fromCharCode(65 + idx),
+      label,
       lengthCm: len,
       heightCm: w.height || s.roomConfig.wallHeight || 250,
       thicknessCm: w.thickness || s.roomConfig.wallThickness || 20,
       start: w.start,
       end: w.end,
-      isInterior: Boolean(w.isInterior),
+      isInterior,
     };
   });
 
   const wallLabelById = new Map<string, string>();
   walls.forEach((w) => wallLabelById.set(w.id, w.label));
+
+  // Mantener zonas solo si todavía hay muros interiores o coinciden con el recinto actual
+  const activeZones = sessionDetectedZones.length > 0 ? sessionDetectedZones : [];
+
+  const islandCabs = (s.cabinets || []).filter((c) => c.type === 'island');
+  const islandDepths = islandCabs.map((c) => Number(c.depth) || 60);
+  const islandMinDepthCm = islandDepths.length > 0 ? Math.min(...islandDepths) : 60;
+  const islandMaxCabDepthCm = islandDepths.length > 0 ? Math.max(...islandDepths) : 60;
+  const runOverrides = s.countertopConfig.runOverrides;
+  const islandRunOverhangBackOverride = runOverrides
+    ? Object.keys(runOverrides)
+        .filter((runId) => runId.startsWith('ISL-'))
+        .map((runId) => runOverrides[runId]?.overhangBackCm)
+        .find((val): val is number => val !== undefined)
+    : undefined;
+  const islandOverhangCm =
+    islandRunOverhangBackOverride ??
+    s.countertopConfig.islandOverhangBackCm ??
+    s.countertopConfig.islandOverhangCm ??
+    30;
+  const islandMaxSideDepthCm = islandMaxCabDepthCm + islandOverhangCm;
+  const approvedBoardTextures = getApprovedBoardTextures();
+  const islandBackTexMatch = approvedBoardTextures.find(
+    (t) => t.url.toLowerCase() === (s.islandBackConfig.decorativeColor || '').toLowerCase()
+  );
 
   return {
     room: {
@@ -462,6 +567,8 @@ export function buildCurrentKitchenStateSummary() {
       wallThicknessCm: s.roomConfig.wallThickness,
       vertices,
       walls,
+      ...(courtyards.length > 0 ? { courtyards } : {}),
+      ...(activeZones.length > 0 ? { zones: activeZones } : {}),
     },
     architecturalElements: (s.architecturalElements || []).map((el) => {
       const wall = walls.find((w) => w.id === el.wallId);
@@ -558,6 +665,27 @@ export function buildCurrentKitchenStateSummary() {
         regruesoCm: s.countertopConfig.regruesoCm,
         waterfallLeft: s.countertopConfig.waterfallLeft,
         waterfallRight: s.countertopConfig.waterfallRight,
+        baseWaterfallLeft: s.countertopConfig.baseWaterfallLeft ?? s.countertopConfig.waterfallLeft,
+        baseWaterfallRight: s.countertopConfig.baseWaterfallRight ?? s.countertopConfig.waterfallRight,
+        islandWaterfallLeft: s.countertopConfig.islandWaterfallLeft ?? s.countertopConfig.waterfallLeft,
+        islandWaterfallRight: s.countertopConfig.islandWaterfallRight ?? s.countertopConfig.waterfallRight,
+        islandOverhangBackCm: islandOverhangCm,
+      },
+      islandBack: {
+        enabled: Boolean(s.islandBackConfig.enabled),
+        materialType: s.islandBackConfig.materialType,
+        decorativeColor: s.islandBackConfig.decorativeColor,
+        decorativeTextureId: islandBackTexMatch?.id || null,
+        decorativeTextureName: islandBackTexMatch?.name || s.islandBackConfig.decorativeColor,
+        decorativeMaterial: s.islandBackConfig.decorativeMaterial,
+        heightMode: s.islandBackConfig.heightMode,
+        grainDirection: s.islandBackConfig.grainDirection || 'vertical',
+        sidesEnabled: Boolean(s.islandBackConfig.sidesEnabled),
+        sideLeftEnabled: s.islandBackConfig.sideLeftEnabled !== false,
+        sideRightEnabled: s.islandBackConfig.sideRightEnabled !== false,
+        sideDepthCm: s.islandBackConfig.sideDepthCm ?? islandMaxCabDepthCm,
+        sideDepthRangeCm: [islandMinDepthCm, islandMaxSideDepthCm],
+        sideHeightMode: s.islandBackConfig.sideHeightMode || s.islandBackConfig.heightMode,
       },
     },
   };
@@ -635,6 +763,10 @@ export function resolveApprovedModuleTool(toolOrVariant?: string): {
   }
   if (normalized.includes('tall') || normalized.includes('torre') || normalized.includes('despensa')) {
     const fb = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_tall_1_door')!;
+    return { entry: fb, specs: getCabinetSpecsFromTool(fb.tool), wasFallback: true };
+  }
+  if (normalized.includes('closet') || normalized.includes('ropero') || normalized.includes('walkin') || normalized.includes('vestidor')) {
+    const fb = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_closet_2_doors')!;
     return { entry: fb, specs: getCabinetSpecsFromTool(fb.tool), wasFallback: true };
   }
   if (normalized.includes('island') || normalized.includes('isla')) {

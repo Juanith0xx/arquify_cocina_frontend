@@ -84,6 +84,15 @@ export default defineConfig(({mode}) => {
             req.on('end', async () => {
               try {
                 const body = JSON.parse(bodyStr);
+                const acceptHeader = String(req.headers?.accept || '').toLowerCase();
+                const wantsStream = Boolean(body?.stream) || acceptHeader.includes('text/event-stream');
+
+                if (wantsStream) {
+                  const { handleKitchenAgentStreamRequest } = await import('./api/kitchen-ai-agent.ts');
+                  await handleKitchenAgentStreamRequest(body, res);
+                  return;
+                }
+
                 const { handleKitchenAgentRequest } = await import('./api/kitchen-ai-agent.ts');
                 const result = await handleKitchenAgentRequest(body);
                 res.statusCode = 200;
@@ -91,9 +100,13 @@ export default defineConfig(({mode}) => {
                 res.end(JSON.stringify(result));
               } catch (err: any) {
                 console.error('Error in /api/kitchen-ai-agent middleware:', err);
-                res.statusCode = err?.statusCode || 500;
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ error: err?.message || 'Error in kitchen AI design agent' }));
+                if (!res.headersSent) {
+                  res.statusCode = err?.statusCode || 500;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: err?.message || 'Error in kitchen AI design agent' }));
+                } else {
+                  res.end();
+                }
               }
             });
           });

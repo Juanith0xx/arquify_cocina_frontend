@@ -765,6 +765,48 @@ function FdvDesign90Model({ position }: { position: [number, number, number] }) 
 }
 
 // =========================================================================
+// POSICIONAMIENTO ERGONÓMICO FRONTAL DE ARTEFACTOS (LAVAPLATOS / ENCIMERA)
+// =========================================================================
+// Referencia fija desde el canto frontal de la cubierta (faja delantera):
+// - Lavaplatos bajo cubierta: 10 cm (100 mm) al borde frontal del calado
+// - Encimera a gas: 8 cm (80 mm) al borde frontal del calado (6.5 cm al marco visible)
+const SINK_FRONT_SETBACK_CM = 10.0;
+const COOKTOP_FRONT_SETBACK_CM = 8.0;
+
+function computeErgonomicApplianceZ({
+  carcassDepthCm,
+  frontOverhangCm,
+  cutoutDepthCm,
+  frontSetbackCm,
+  minRearMarginCm,
+}: {
+  carcassDepthCm: number;
+  frontOverhangCm: number;
+  cutoutDepthCm: number;
+  frontSetbackCm: number;
+  minRearMarginCm: number;
+}): number {
+  const halfCarcass = carcassDepthCm / 2;
+  const slabFrontZ = halfCarcass + frontOverhangCm;
+
+  // Centro objetivo anclado al frente de la cubierta para mantener alcance ergonómico
+  const targetCenterZ = slabFrontZ - frontSetbackCm - cutoutDepthCm / 2;
+
+  // Topes de seguridad geométrica dentro del casco del mueble
+  const minZ = -halfCarcass + minRearMarginCm + cutoutDepthCm / 2;
+  const maxZ = Math.min(
+    slabFrontZ - 6.0 - cutoutDepthCm / 2,
+    halfCarcass - 4.5 - cutoutDepthCm / 2
+  );
+
+  if (minZ >= maxZ) {
+    return (minZ + maxZ) / 2;
+  }
+
+  return Math.max(minZ, Math.min(maxZ, targetCenterZ));
+}
+
+// =========================================================================
 // MALLA MONOLÍTICA DE CUBIERTA SIMULADA SEMITRANSPARENTE (SIN HUINCHAS NI COSTURAS)
 // =========================================================================
 function SimulatedPreviewCountertopMesh({
@@ -773,6 +815,7 @@ function SimulatedPreviewCountertopMesh({
   ctThick,
   cutoutW,
   cutoutD,
+  cutoutLocalZ = 0,
   simMatProps,
 }: {
   cabW: number;
@@ -780,6 +823,7 @@ function SimulatedPreviewCountertopMesh({
   ctThick: number;
   cutoutW: number;
   cutoutD: number;
+  cutoutLocalZ?: number;
   simMatProps: any;
 }) {
   const geom = useMemo(() => {
@@ -795,17 +839,20 @@ function SimulatedPreviewCountertopMesh({
     shape.closePath();
 
     if (cutoutW > 0 && cutoutD > 0) {
-      const hole = new THREE.Path();
-      const hLeft = -cutoutW / 2;
-      const hRight = cutoutW / 2;
-      const hBack = -cutoutD / 2;
-      const hFront = cutoutD / 2;
-      hole.moveTo(hLeft, hBack);
-      hole.lineTo(hRight, hBack);
-      hole.lineTo(hRight, hFront);
-      hole.lineTo(hLeft, hFront);
-      hole.closePath();
-      shape.holes.push(hole);
+      const margin = 0.4;
+      const hLeft = Math.max(-halfW + margin, -cutoutW / 2);
+      const hRight = Math.min(halfW - margin, cutoutW / 2);
+      const hBack = Math.max(-halfD + margin, cutoutLocalZ - cutoutD / 2);
+      const hFront = Math.min(halfD - margin, cutoutLocalZ + cutoutD / 2);
+      if (hRight - hLeft > 1 && hFront - hBack > 1) {
+        const hole = new THREE.Path();
+        hole.moveTo(hLeft, hBack);
+        hole.lineTo(hRight, hBack);
+        hole.lineTo(hRight, hFront);
+        hole.lineTo(hLeft, hFront);
+        hole.closePath();
+        shape.holes.push(hole);
+      }
     }
 
     const g = new THREE.ExtrudeGeometry(shape, {
@@ -816,7 +863,7 @@ function SimulatedPreviewCountertopMesh({
     g.translate(0, ctThick, 0);
     g.computeVertexNormals();
     return g;
-  }, [cabW, cabD, ctThick, cutoutW, cutoutD]);
+  }, [cabW, cabD, ctThick, cutoutW, cutoutD, cutoutLocalZ]);
 
   return (
     <mesh position={[0, 0, 1.0]} geometry={geom} castShadow={false} receiveShadow={false}>
@@ -849,8 +896,8 @@ function ContinuousSlabSegmentMesh({
   isLastSeg: boolean;
   isTransparent: boolean;
   matProps: any;
-  sinkCutout?: { localX: number; width: number; depth: number } | null;
-  cooktopCutout?: { localX: number; width: number; depth: number } | null;
+  sinkCutout?: { localX: number; localZ?: number; width: number; depth: number } | null;
+  cooktopCutout?: { localX: number; localZ?: number; width: number; depth: number } | null;
 }) {
   const geom = useMemo(() => {
     if (!sinkCutout && !cooktopCutout) return null;
@@ -867,12 +914,13 @@ function ContinuousSlabSegmentMesh({
 
     let hasValidHole = false;
 
-    const addSafeHole = (cutout: { localX: number; width: number; depth: number }) => {
+    const addSafeHole = (cutout: { localX: number; localZ?: number; width: number; depth: number }) => {
       const margin = 0.4;
+      const zCenter = cutout.localZ ?? 0;
       const hLeft = Math.max(-halfW + margin, cutout.localX - cutout.width / 2);
       const hRight = Math.min(halfW - margin, cutout.localX + cutout.width / 2);
-      const hBack = Math.max(-halfD + margin, -cutout.depth / 2);
-      const hFront = Math.min(halfD - margin, cutout.depth / 2);
+      const hBack = Math.max(-halfD + margin, zCenter - cutout.depth / 2);
+      const hFront = Math.min(halfD - margin, zCenter + cutout.depth / 2);
       if (hRight - hLeft <= 1 || hFront - hBack <= 1) return;
 
       // Orientación horaria (opuesta al contorno antihorario) para triangulación robusta en Three.js
@@ -891,9 +939,61 @@ function ContinuousSlabSegmentMesh({
 
     if (!hasValidHole) return null;
 
+    const slabW = Math.max(0.001, halfW * 2);
+    const slabD = Math.max(0.001, depthCm);
+    const slabT = Math.max(0.001, stoneThicknessCm);
+
+    const normalizedUVGenerator: THREE.UVGenerator = {
+      generateTopUV(_geometry, vertices, indexA, indexB, indexC) {
+        const ax = vertices[indexA * 3];
+        const ay = vertices[indexA * 3 + 1];
+        const bx = vertices[indexB * 3];
+        const by = vertices[indexB * 3 + 1];
+        const cx = vertices[indexC * 3];
+        const cy = vertices[indexC * 3 + 1];
+
+        return [
+          new THREE.Vector2((ax + halfW) / slabW, 1 - (ay + halfD) / slabD),
+          new THREE.Vector2((bx + halfW) / slabW, 1 - (by + halfD) / slabD),
+          new THREE.Vector2((cx + halfW) / slabW, 1 - (cy + halfD) / slabD),
+        ];
+      },
+      generateSideWallUV(_geometry, vertices, indexA, indexB, indexC, indexD) {
+        const ax = vertices[indexA * 3];
+        const ay = vertices[indexA * 3 + 1];
+        const az = vertices[indexA * 3 + 2];
+        const bx = vertices[indexB * 3];
+        const by = vertices[indexB * 3 + 1];
+        const bz = vertices[indexB * 3 + 2];
+        const cx = vertices[indexC * 3];
+        const cy = vertices[indexC * 3 + 1];
+        const cz = vertices[indexC * 3 + 2];
+        const dx = vertices[indexD * 3];
+        const dy = vertices[indexD * 3 + 1];
+        const dz = vertices[indexD * 3 + 2];
+
+        if (Math.abs(ay - by) < Math.abs(ax - bx)) {
+          return [
+            new THREE.Vector2((ax + halfW) / slabW, 1 - az / slabT),
+            new THREE.Vector2((bx + halfW) / slabW, 1 - bz / slabT),
+            new THREE.Vector2((cx + halfW) / slabW, 1 - cz / slabT),
+            new THREE.Vector2((dx + halfW) / slabW, 1 - dz / slabT),
+          ];
+        }
+
+        return [
+          new THREE.Vector2((ay + halfD) / slabD, 1 - az / slabT),
+          new THREE.Vector2((by + halfD) / slabD, 1 - bz / slabT),
+          new THREE.Vector2((cy + halfD) / slabD, 1 - cz / slabT),
+          new THREE.Vector2((dy + halfD) / slabD, 1 - dz / slabT),
+        ];
+      },
+    };
+
     const g = new THREE.ExtrudeGeometry(shape, {
       depth: stoneThicknessCm,
       bevelEnabled: false,
+      UVGenerator: normalizedUVGenerator,
     });
     g.rotateX(Math.PI / 2);
     g.translate(0, stoneThicknessCm, 0);
@@ -933,7 +1033,7 @@ function ContinuousSlabSegmentMesh({
 // =========================================================================
 export function KitchenCountertop3D() {
   const isTransparent = useStore((state) => state.isTransparent);
-  const { countertopConfig, qstoneCatalog, cabinets, walls, architecturalElements, roomConfig } = useKitchenStore();
+  const { countertopConfig, islandBackConfig, qstoneCatalog, cabinets, walls, architecturalElements, roomConfig } = useKitchenStore();
 
   const selectedProduct = useMemo(() => {
     return (
@@ -972,8 +1072,8 @@ export function KitchenCountertop3D() {
 
   // Agrupamiento geométrico en corridas continuas
   const continuousRuns = useMemo(() => {
-    return detectContinuousCabinetRuns(cabinets, countertopConfig, walls, architecturalElements, roomConfig);
-  }, [cabinets, countertopConfig, walls, architecturalElements, roomConfig]);
+    return detectContinuousCabinetRuns(cabinets, countertopConfig, walls, architecturalElements, roomConfig, islandBackConfig);
+  }, [cabinets, countertopConfig, walls, architecturalElements, roomConfig, islandBackConfig]);
 
   // Si la cubierta NO está habilitada en el proyecto, renderizar ÚNICAMENTE la cubierta simulada semitransparente
   // de apoyo sobre los muebles con accesorios (lavaplatos o encimera) para que no floten en el aire y sea evidente
@@ -1031,6 +1131,26 @@ export function KitchenCountertop3D() {
             cutoutD = cooktopSpec.cutoutDepthMm / 10;
           }
 
+          const simFrontOverhang = 2.0;
+          const applianceZ = isSink && cutoutD > 0
+            ? computeErgonomicApplianceZ({
+                carcassDepthCm: cabD,
+                frontOverhangCm: simFrontOverhang,
+                cutoutDepthCm: cutoutD,
+                frontSetbackCm: SINK_FRONT_SETBACK_CM,
+                minRearMarginCm: 5.5,
+              })
+            : isCooktop && cutoutD > 0
+              ? computeErgonomicApplianceZ({
+                  carcassDepthCm: cabD,
+                  frontOverhangCm: simFrontOverhang,
+                  cutoutDepthCm: cutoutD,
+                  frontSetbackCm: COOKTOP_FRONT_SETBACK_CM,
+                  minRearMarginCm: 3.0,
+                })
+              : localZShift;
+          const cutoutLocalZ = applianceZ - localZShift;
+
           const simMatProps = {
             color: '#cbd5e1',
             roughness: 0.2,
@@ -1052,6 +1172,7 @@ export function KitchenCountertop3D() {
                 ctThick={ctThick}
                 cutoutW={cutoutW}
                 cutoutD={cutoutD}
+                cutoutLocalZ={cutoutLocalZ}
                 simMatProps={simMatProps}
               />
 
@@ -1060,12 +1181,12 @@ export function KitchenCountertop3D() {
                 <>
                   {countertopConfig.sinkModel === 'alfa_twoc_f5858a' ? (
                     <AlfaTwocF5858aRealistic
-                      position={[0, ctThick, localZShift]}
+                      position={[0, ctThick, applianceZ]}
                       stoneThicknessCm={ctThick}
                     />
                   ) : (
                     <AlfaOnec3018Realistic
-                      position={[0, ctThick, localZShift]}
+                      position={[0, ctThick, applianceZ]}
                       stoneThicknessCm={ctThick}
                     />
                   )}
@@ -1073,7 +1194,7 @@ export function KitchenCountertop3D() {
               )}
 
               {isCooktop && (
-                <group position={[0, ctThick, localZShift]}>
+                <group position={[0, ctThick, applianceZ]}>
                   {countertopConfig.cooktopModel === 'fdv_design_90' ? (
                     <FdvDesign90Model position={[0, 0, 0]} />
                   ) : (
@@ -1239,14 +1360,38 @@ export function KitchenCountertop3D() {
                 cooktopRelX >= segLeft - 0.01 &&
                 (isLastSeg ? cooktopRelX <= segRight + 0.01 : cooktopRelX < segRight);
 
+              // Posicionamiento ergonómico anclado al borde frontal de la cubierta (faja delantera fija):
+              // al crecer la profundidad del mueble (isla o base profunda), el espacio adicional se gana hacia atrás.
+              const carcassDepthCm = Math.max(30, depthCm - frontOverhang - rearOverhang);
+              const sinkZRun = sinkSpec
+                ? computeErgonomicApplianceZ({
+                    carcassDepthCm,
+                    frontOverhangCm: frontOverhang,
+                    cutoutDepthCm: sinkSpec.cutoutDepthMm / 10,
+                    frontSetbackCm: SINK_FRONT_SETBACK_CM,
+                    minRearMarginCm: 5.5,
+                  })
+                : (isIsland ? 0 : localZShift);
+              const cooktopZRun = cooktopSpec
+                ? computeErgonomicApplianceZ({
+                    carcassDepthCm,
+                    frontOverhangCm: frontOverhang,
+                    cutoutDepthCm: cooktopSpec.cutoutDepthMm / 10,
+                    frontSetbackCm: COOKTOP_FRONT_SETBACK_CM,
+                    minRearMarginCm: 3.0,
+                  })
+                : (isIsland ? 0 : localZShift);
+
               const sinkCutout = (hasSinkCutoutInSeg && sinkSpec) ? {
                 localX: sinkRelX! - segCenterRelX,
+                localZ: sinkZRun - localZShift,
                 width: sinkSpec.cutoutWidthMm / 10,
                 depth: sinkSpec.cutoutDepthMm / 10,
               } : null;
 
               const cooktopCutout = (hasCooktopCutoutInSeg && cooktopSpec) ? {
                 localX: cooktopRelX! - segCenterRelX,
+                localZ: cooktopZRun - localZShift,
                 width: cooktopSpec.cutoutWidthMm / 10,
                 depth: cooktopSpec.cutoutDepthMm / 10,
               } : null;
@@ -1272,12 +1417,12 @@ export function KitchenCountertop3D() {
                     <>
                       {countertopConfig.sinkModel === 'alfa_twoc_f5858a' ? (
                         <AlfaTwocF5858aRealistic
-                          position={[sinkCutout.localX, cabTopY + stoneThicknessCm, localZShift]}
+                          position={[sinkCutout.localX, cabTopY + stoneThicknessCm, sinkZRun]}
                           stoneThicknessCm={stoneThicknessCm}
                         />
                       ) : (
                         <AlfaOnec3018Realistic
-                          position={[sinkCutout.localX, cabTopY + stoneThicknessCm, localZShift]}
+                          position={[sinkCutout.localX, cabTopY + stoneThicknessCm, sinkZRun]}
                           stoneThicknessCm={stoneThicknessCm}
                         />
                       )}
@@ -1286,7 +1431,7 @@ export function KitchenCountertop3D() {
 
                   {/* ENCIMERA A GAS FDV ENCASTRADA EN EL CALADO */}
                   {renderCooktopModelInSeg && cooktopCutout && (
-                    <group position={[cooktopCutout.localX, cabTopY + stoneThicknessCm, localZShift]}>
+                    <group position={[cooktopCutout.localX, cabTopY + stoneThicknessCm, cooktopZRun]}>
                       {countertopConfig.cooktopModel === 'fdv_design_90' ? (
                         <FdvDesign90Model position={[0, 0, 0]} />
                       ) : (

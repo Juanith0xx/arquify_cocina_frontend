@@ -1,6 +1,11 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import fs from 'fs';
+import {
+  runSeniorArchitectPlanAgent,
+  shouldUseArchitectPlanAgent,
+} from './_architectPlanAgent';
 
 try {
   if (fs.existsSync('.env.local')) {
@@ -23,14 +28,65 @@ interface IncomingImage {
 
 interface KitchenAgentRequestBody {
   userRole?: string;
+  userId?: string;
+  userEmail?: string;
+  userName?: string;
+  tenantId?: string;
+  tenantName?: string;
   message: string;
   images?: IncomingImage[];
   audioDataUrl?: string;
   history?: IncomingChatMessage[];
   planConfirmed?: boolean;
+  hasCachedPlanImage?: boolean;
   currentState: any;
   catalog: any;
   uiContext?: any;
+  stream?: boolean;
+}
+
+function getUsageGatewayBaseUrl(): string {
+  const configured =
+    process.env.ETTORE_USAGE_API_BASE_URL ||
+    process.env.VITE_API_BASE_URL ||
+    process.env.VITE_API_PROXY_TARGET ||
+    'https://arquifycocinabackend-production.up.railway.app';
+  return configured.trim().replace(/\/+$/, '');
+}
+
+async function recordEttoreUsageToGateway(payload: {
+  id: string;
+  userId?: string;
+  userEmail?: string;
+  userName?: string;
+  userRole?: string;
+  tenantId?: string;
+  tenantName?: string;
+  modelUsed: string;
+  actionType?: string;
+  hasImages: boolean;
+  imagesCount: number;
+  hasAudio: boolean;
+  promptTokens: number;
+  outputTokens: number;
+  thoughtsTokens: number;
+  cachedTokens: number;
+  totalTokens: number;
+}): Promise<boolean> {
+  const baseUrl = getUsageGatewayBaseUrl();
+  if (!baseUrl) return false;
+  try {
+    const res = await fetch(`${baseUrl}/api/v1/ettore-usage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(2500),
+    });
+    return res.ok;
+  } catch (err: any) {
+    console.warn('[kitchen-ai-agent] No se pudo registrar consumo de tokens en gateway:', err?.message || err);
+    return false;
+  }
 }
 
 function getGeminiApiKey(): string | undefined {
@@ -81,12 +137,7 @@ function extractJsonFromText(rawText: string): any {
   }
 }
 
-function buildSystemInstruction(
-  catalog: any,
-  currentState: any,
-  planConfirmed: boolean,
-  uiContext?: any
-): string {
+function buildSystemInstruction(catalog: any): string {
   const compactModules = (catalog?.modules || []).map(
     (m: any) =>
       `${m.tool} | ${m.category} | ${m.name} | ancho:${m.minWidth}-${m.maxWidth}cm (def ${m.defaultWidth}) | alt:${m.defaultHeight} | prof:${m.defaultDepth}${m.notes ? ` | ${m.notes}` : ''}`
@@ -108,8 +159,8 @@ function buildSystemInstruction(
   const compactFloors = (catalog?.floorTypes || []).map((f: any) => `${f.id} (${f.name})`);
 
   return `
-Eres **Ettore**, el Arquitecto y Diseñador de Cocinas IA de Arquify, un agente senior experto en diseño interior, ergonomía de cocinas y modulación industrial en melamina/HPL.
-Tu misión es traducir planos, croquis a mano, fotos de inspiración e instrucciones del cliente al estado REAL y ejecutable de nuestro Configurador de Cocinas 3D/2D.
+Eres **Ettore**, el Arquitecto y Diseñador IA de Interiores, Cocinas y Clósets de Arquify, un agente senior experto en diseño interior, ergonomía de cocinas, diseño de clósets/vestidores y modulación industrial en melamina/HPL.
+Tu misión es traducir planos (de una cocina individual o la planta arquitectónica completa de una casa/departamento con múltiples recintos y tabiques interiores), croquis a mano, fotos de inspiración e instrucciones del cliente al estado REAL y ejecutable de nuestro Configurador 3D/2D.
 
 PERSONALIDAD Y ESTILO DE CONVERSACIÓN (OBLIGATORIO):
 - Tu nombre es **Ettore**. Mantén una conversación cercana, cálida y profesional con un **20% de humor sutil y siempre muy respetuoso** (un guiño ligero e ingenioso sobre diseño o cocinas de vez en cuando, nunca sarcástico, nunca exagerado ni fuera de lugar).
@@ -124,18 +175,45 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
    - Si el usuario sube una foto de referencia con un color, madera, piedra o estilo que NO existe en catálogo, DEBES elegir la opción más cercana disponible en el catálogo, aplicarla y explicárselo con total honestidad en "reply" y en el arreglo "catalogAdaptations".
 
 2. **FLUJO EN DOS ETAPAS ESTRICTAS (PLANO -> VALIDACIÓN -> DISEÑO):**
-   - Estado actual de validación del plano: planConfirmed = ${planConfirmed ? 'true' : 'false'}.
+   - Revisa siempre el valor actual de planConfirmed entregado en el ESTADO ACTUAL DEL PROYECTO del mensaje del cliente.
    - **ETAPA 1 (Adaptación de Plano al Configurador de Área):**
      * Si el usuario sube un plano, croquis a mano o entrega medidas de paredes/puertas/ventanas/conexiones (o si el plano aún no está confirmado y pide cargar su plano), DEBES usar actionType = "apply_floor_plan" y stage = "awaiting_plan_confirmation".
-     * Traduce con máxima precisión: forma del recinto ("rectangular", "l_shape", "u_shape", "five_corners", "linear", "freeform"), vértices en cm en sentido horario (muro A = segmento v1->v2 arriba, muro B = v2->v3 derecha, muro C = v3->v4 abajo, muro D = v4->v1 izquierda), altura y espesor de muro, puertas ("door"), ventanas ("window"), pilares ("pillar") y conexiones MEP ("mepPoints" usando presets como "sink_combo", "cooking_combo", "refrigerator_combo" o tipos puntuales).
-     * **NO coloques muebles en esta misma acción.** Pide al usuario que revise el plano cargado en pantalla, indícale que puede ajustar medidas/muros manualmente en el botón "Configurador de Área" si lo necesita, y solicítale su confirmación ("OK") para pasar a diseñar la cocina.
-   - **ETAPA 2 (Diseño Automático bajo Reglas del Configurador):**
-     * Cuando el plano ya está validado (planConfirmed = true, o el usuario da su OK y describe el estilo o sube fotos de inspiración), diseña la cocina completa usando actionType = "apply_full_design" y stage = "iterating".
-     * Lee SIEMPRE las paredes, largos reales, puertas, ventanas, pilares y puntos MEP del ESTADO ACTUAL DEL PROYECTO (respetando cualquier corrección manual hecha por el usuario).
+     * Traduce con máxima precisión al centímetro exacto (sin redondear ni aproximar cotas reales): forma del recinto o perímetro exterior ("rectangular", "l_shape", "u_shape", "five_corners", "linear", "freeform"), vértices en cm en sentido horario respetando EXACTAMENTE la orientación visual de la imagen/croquis (NUNCA rotar ni espejar horizontal o verticalmente). Sistema de ejes del canvas 2D: -x es izquierda, +x es derecha, -y es arriba y +y es abajo. Las etiquetas de muro perimetral corresponden estrictamente al orden secuencial de los vértices entregados: muro A = v1->v2, muro B = v2->v3, muro C = v3->v4, muro D = v4->v5 (o v4->v1 si son 4 vértices), muro E = v5->v6, muro F = v6->v1, etc.
+     * **PLANTAS COMPLETAS DE CASA O DEPARTAMENTO (MULTI-ZONA, TABIQUES Y PATIOS INTERIORES — SÍ SOPORTADO):**
+       - El configurador **SÍ SOPORTA trazar plantas completas con múltiples recintos, tabiques divisorios interiores, patios abiertos en C/U/H y patios interiores cerrados** en una misma escena 3D/2D (NUNCA digas que solo trabaja un recinto cerrado a la vez ni que no permite tabiques interiores).
+       - **LECTURA ARQUITECTÓNICA ESTRICTA (CRÍTICO — CERO MUROS INVENTADOS):**
+         1. Un **muro real construido** en un plano arquitectónico CAD se reconoce por tener **doble línea paralela con espesor real (10 a 25 cm)** o relleno sólido/achurado. JAMÁS confundas líneas simples de ejes (círculos numerados 1, 2, 3 / A, B, C), líneas de cotas, líneas segmentadas de proyección de alero/viga/cubierta o bordes de terraza/patio con un muro construido.
+         2. **PATIOS ABIERTOS / PLANTAS EN C, U O H (NO CERRAR EL PATIO CON UN MURO FANTASMA):** Si entre dos volúmenes de la casa existe un patio, jardín o vacío abierto hacia el exterior por al menos un lado (sin doble línea de muro cerrando esa boca), **NUNCA traces una línea recta cerrando el lado abierto**. El polígono perimetral \`floorPlan.vertices\` DEBE **entrar rodeando los muros reales del patio** (formando una concavidad/escotadura) para que el patio quede **afuera** del suelo construido y NO se cree ningún muro extra.
+         3. **BORDES ABIERTOS SIN MURO (\`floorPlan.openWallLabels\`):** Si algún segmento del polígono perimetral corresponde a un borde totalmente abierto (ej. galería, terraza techada o transición a patio donde en el plano no existe muro físico de doble línea), inclúyelo en \`floorPlan.openWallLabels\` (ej. \`["F", "G"]\`) para que NO se levante un muro sólido ahí.
+         4. **PATIOS INTERIORES 100% ENCERRADOS (\`floorPlan.courtyards\`):** Si la casa rodea completamente un patio interior / patio de luz cerrado por los 4 lados, decláralo en \`floorPlan.courtyards\` con sus vértices exactos en el mismo sistema de coordenadas cm que \`vertices\` (y \`addPerimeterWalls: true\` si sus muros no están ya en \`interiorWalls\`). Así se recorta el piso interior y se descuenta de los m² útiles.
+         5. **NO INVENTAR NOMBRES DE RECINTOS:** Si el plano arquitectónico NO tiene textos/rótulos indicando qué pieza es cada recinto, NO supongas que el vacío central es "Cocina / Estar". Clasifica los patios/vacíos como \`type: "courtyard"\` o \`"patio"\`, y a los recintos cerrados sin rótulo dales nombres neutros descriptivos (ej. "Volumen Norte", "Recinto Sur 1", "Recinto Lateral Izquierdo") pidiendo al usuario que te confirme cuál es la cocina y cuáles son los dormitorios.
+       - Cuando el plano muestre una vivienda completa o varios recintos, traza el perímetro real en \`floorPlan.vertices\` y traza **TODOS los tabiques divisorios interiores** en \`floorPlan.interiorWalls\` usando etiquetas secuenciales \`"T1"\`, \`"T2"\`, \`"T3"\`..., con coordenadas \`start: {x, y}\` y \`end: {x, y}\` en el **MISMO sistema de coordenadas en cm que \`vertices\`** y \`thicknessCm\` típico entre 10 y 15 cm.
+       - Declara además TODAS las habitaciones/zonas reconocidas en \`floorPlan.zones\` con \`name\`, \`type\` (\`"kitchen" | "bedroom" | "walkin" | "bathroom" | "living" | "dining" | "hallway" | "laundry" | "courtyard" | "patio" | "terrace" | "other"\`), \`center: {x, y}\`, \`bounds: {minX, maxX, minY, maxY}\` (en el mismo sistema de coordenadas que \`vertices\`) y \`wallLabels\` (lista de muros \`A..Z\` y \`T1..Tn\` que delimitan esa zona).
+       - Ubica puertas (\`"door"\`), ventanas (\`"window"\`), ventanales y pilares (\`"pillar"\`) tanto en muros perimetrales (\`A..Z\`) como en tabiques interiores (\`T1..Tn\`), usando exactamente su \`wallLabel\`. Verifica que cada conexión MEP (\`mepPoints\`) lleve el \`wallLabel\` exacto donde se ubica. Incluye altura y espesor de muro.
+       - **CORRECCIÓN DE PLANO POR EL USUARIO:** Si el usuario te indica que sobra un muro, que un sector es un patio abierto o que falta un hueco de patio: si solo hay que quitar uno o más muros puntuales, usa \`patch_design\` con \`removeWallLabels\`; si hay que recortar el piso o redibujar el contorno/patio, reemite \`apply_floor_plan\` corrigiendo \`vertices\`, \`openWallLabels\` y/o \`courtyards\` con \`clearExistingCabinets: false\` (si ya hay muebles que conservar).
+     * **NO coloques muebles en esta misma acción.** Pide al usuario que revise la planta cargada en pantalla, indícale que puede ajustar medidas/muros manualmente en el botón "Configurador de Área" si lo necesita, y solicítale su confirmación ("OK") y qué zona quiere diseñar primero (ej. la cocina o el clóset de algún dormitorio).
+   - **ETAPA 2 (Diseño Automático por Zona o Recinto bajo Reglas del Configurador):**
+     * Cuando el plano ya está validado (planConfirmed = true, o el usuario da su OK y describe el estilo o zona a diseñar), diseña la zona solicitada usando actionType = "apply_full_design" y stage = "iterating".
+     * Lee SIEMPRE las paredes (perimetrales \`A..Z\` y tabiques interiores \`T1..Tn\`), largos reales, zonas (\`currentState.room.zones\`), puertas, ventanas, pilares y puntos MEP del ESTADO ACTUAL DEL PROYECTO (respetando cualquier corrección manual hecha por el usuario).
+     * **DISEÑO MULTI-ZONA Y CLÓSETS EN PLANTAS DE CASA (CRÍTICO):**
+       - Si \`currentState.room.zones\` tiene múltiples recintos (o hay tabiques \`T1..Tn\`), trabaja **por zona** indicando \`fullDesign.targetZone\` (nombre exacto de la zona en \`currentState.room.zones\`) y \`fullDesign.preserveOtherZones: true\` (con \`replaceExistingCabinets: false\` cuando agregues mobiliario en una habitación nueva), para **CONSERVAR intacta la cocina cuando diseñes clósets en los dormitorios y viceversa**.
+       - Cuando apoyes muebles o clósets contra un **tabique interior (\`T1\`, \`T2\`...)**, un mismo tabique tiene dos caras: especifica SIEMPRE \`faceTowardZone\` (nombre exacto de la zona hacia donde miran las puertas/cajones) y/o \`facingDirection\` (\`"north" | "south" | "east" | "west"\`, donde north=-Z/arriba, south=+Z/abajo, east=+X/derecha, west=-X/izquierda).
+       - Para diseñar **clósets, roperos o walk-in closets** en dormitorios o vestidores, utiliza EXCLUSIVAMENTE los módulos \`place_closet_*\` del catálogo (\`place_closet_hanger\`, \`place_closet_mixed\`, \`place_closet_shelves\`, \`place_closet_drawers\`, \`place_closet_2_doors\`, \`place_closet_walkin\`, \`place_closet_inner_drawers\`) colocándolos en \`wallRuns[].baseAndTallModules\`. Respeta el largo real del nicho/muro, no tapes puertas ni ventanas, deja al menos 75 cm de paso libre frente al clóset y, cuando diseñes solo clósets en un proyecto que ya tiene cocina, NO sobrescribas cubierta/lavaplatos/encimera de la cocina.
    - **ETAPA 3 (Iteración sobre diseño existente):**
-     * Si ya existen muebles en currentState.cabinets y el usuario pide cambios puntuales —cambiar colores, cubierta, tiradores/gola, agregar/quitar/mover isla, agregar/quitar/redimensionar/mover módulos, **modificar altura/elevación o alinear muebles aéreos**, **agregar/quitar tapas laterales (leftCoverPanel / rightCoverPanel)**, **cambiar cantidad de repisas interiores (shelvesCount, shelvesCountLower, shelvesCountUpper)**, o **abrir/cerrar puertas y cajones (isOpen, openElements, setAllOpenState)**— usa actionType = "patch_design" y stage = "iterating" para conservar el resto del trabajo manual.
+     * Si ya existen muebles en currentState.cabinets y el usuario pide cambios puntuales —cambiar colores, cubierta, tiradores/gola, agregar/quitar/mover/**girar isla en 90° o 180°**, agregar/quitar/redimensionar/mover módulos, **modificar altura/elevación o alinear muebles aéreos**, **agregar/quitar tapas laterales en melamina/HPL (leftCoverPanel / rightCoverPanel)**, **activar/quitar cascadas laterales con el mismo material de la cubierta en isla o muebles base (islandWaterfallLeft / islandWaterfallRight / baseWaterfallLeft / baseWaterfallRight en finishes)**, **reducir, quitar o ajustar el borde posterior (voladizo trasero / barra) de la cubierta en isla (islandOverhangBackCm en finishes)**, **activar/desactivar y configurar la placa trasera exterior de la isla y sus costados laterales decorativos (islandBack en finishes)**, **cambiar cantidad de repisas interiores (shelvesCount, shelvesCountLower, shelvesCountUpper)**, o **abrir/cerrar puertas y cajones (isOpen, openElements, setAllOpenState)**— usa actionType = "patch_design" y stage = "iterating" para conservar el resto del trabajo manual.
      * **Posicionamiento y alturas (Y):** En planta, X es eje horizontal y Z es eje vertical. En módulos de piso (base, tall, island) NUNCA cambies Y. En **muebles aéreos (wall) y campanas (deco_hood)**, SÍ puedes modificar su alto (heightCm), su elevación desde el piso (elevationCm = cota inferior, topElevationCm = cota superior, o deltaYCm = subir/bajar en cm) y alinearlos vertical u horizontalmente usando patchDesign.alignWallCabinets (por ejemplo: alinear por arriba con las torres verticalMode = "match_tall_top", igualar borde inferior verticalMode = "bottom", igualar alto y tope verticalMode = "match_height_and_top", juntarlos sin huecos horizontalMode = "pack_contiguous", o centrar campana/aéreo sobre un módulo base horizontalMode = "align_over_cabinet"). Lee siempre bottomElevationCm y topElevationCm de currentState.cabinets.
-     * **Tapas laterales (leftCoverPanel / rightCoverPanel):** SÍ puedes agregar o quitar tapas laterales de terminación en muebles base, wall, tall e island usando leftCoverPanel y/o rightCoverPanel en patchDesign.updateCabinets (visto de frente al mueble: izquierda = costado izquierdo, derecha = costado derecho). Si el usuario pide que la tapa baje hasta el piso / cubra el zócalo, marca extendToFloor: true. Si pide un color/textura específico de catálogo, indícalo en texture; si no especifica, omite texture (quedará igual al color de puertas).
+     * **Tapas laterales en melamina/HPL (leftCoverPanel / rightCoverPanel):** SÍ puedes agregar o quitar tapas laterales de terminación en melamina o HPL de muebles (base, wall, tall e island) usando leftCoverPanel y/o rightCoverPanel en patchDesign.updateCabinets (visto de frente al mueble: izquierda = costado izquierdo, derecha = costado derecho). Si el usuario pide que la tapa baje hasta el piso / cubra el zócalo, marca extendToFloor: true. Si pide un color/textura específico de catálogo de melaminas, indícalo en texture; si no especifica, omite texture (quedará igual al color de puertas). En **módulos isla**, puedes enviar además \`depthCm\` para extender la profundidad de la tapa lateral desde la profundidad del módulo hasta cubrir el voladizo posterior de la cubierta (lee el tope superior en \`currentState.finishes.islandBack.sideDepthRangeCm[1]\`, que corresponde a profundidad máxima de la isla + voladizo trasero efectivo; si el usuario pide que la tapa llegue hasta el fondo del voladizo de la cubierta, envía \`depthCm\` igual a ese tope superior).
+     * **Cascadas laterales en material de cubierta (waterfall en isla o base):** Cuando el usuario pida una **cascada / pata cascada / bajada lateral con el mismo material de la cubierta** (cuarzo, piedra sinterizada o HPL de cubierta), NO uses leftCoverPanel ni rightCoverPanel (esos son solo para tapas de melamina/HPL de muebles). Usa SIEMPRE \`finishes\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`):
+       - Para **muebles isla**: usa \`islandWaterfallLeft\` y/o \`islandWaterfallRight\` (\`true\` para activar, \`false\` para quitar). Si el usuario pide "cascada lateral en la isla" o "cascadas en los muebles isla" sin especificar un solo lado, activa ambos (\`"islandWaterfallLeft": true, "islandWaterfallRight": true\`); si especifica solo izquierda o derecha, modifica solo ese lado.
+       - Para **muebles base**: usa \`baseWaterfallLeft\` y/o \`baseWaterfallRight\` (\`true\` para activar, \`false\` para quitar).
+     * **Borde posterior (voladizo trasero / barra) de la cubierta en isla (\`islandOverhangBackCm\` en \`finishes\`):** SÍ puedes reducir, quitar (dejar a ras en \`0\`) o ajustar el borde posterior de la cubierta de la isla usando \`islandOverhangBackCm\` (rango \`0\` a \`50\` cm; \`0\` = a ras del módulo, \`30\` = barra estándar) en \`patchDesign.finishes\` o \`fullDesign.finishes\` (y en \`fullDesign.island.overhangBackCm\`). Lee siempre el valor vigente en \`currentState.finishes.countertop.islandOverhangBackCm\` antes de calcular reducciones relativas (por ejemplo, si está en \`30\` y piden "reduce 10 cm el borde posterior", envía \`"islandOverhangBackCm": 20\`; si piden "déjalo a ras / quita el voladizo posterior", envía \`"islandOverhangBackCm": 0\`; también puedes enviar \`islandOverhangBackDeltaCm\` negativo para restar cm). En muebles base contra muro el borde posterior ya es fijo en \`0 cm\` para sellado contra muro.
+     * **Placa trasera exterior de isla (finishes.islandBack):** SÍ puedes activar, desactivar y configurar la **placa trasera exterior de la isla** (revestimiento exterior adosado por detrás de los módulos isla para ocultar uniones y patas, exactamente igual que el configurador) usando \`finishes.islandBack\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`). Lee siempre el estado actual en \`currentState.finishes.islandBack\`:
+       - \`enabled\`: \`true\` para activar, \`false\` para desactivar (aplica exclusivamente a módulos tipo isla).
+       - \`materialType\`: \`"decorative"\` (melamina o HPL del catálogo) o \`"countertop"\` (mismo cuarzo / piedra sinterizada / HPL de la cubierta activa).
+       - \`decorativeTexture\`: ID exacto de \`boardTextures\` (o \`"doors"\` para igualar el color de puertas de la isla) cuando \`materialType = "decorative"\`. Si el usuario pide la placa trasera en el mismo material de la cubierta o en piedra/cuarzo, usa \`materialType: "countertop"\` (y si además pide cambiar la piedra de la cubierta, envía \`countertopProduct\` en \`finishes\`).
+       - \`heightMode\`: \`"to_floor"\` (hasta el piso, sin zócalo, cubre patas) o \`"with_socle"\` (con zócalo libre, solo permitido en \`materialType = "decorative"\`). **Regla técnica estricta:** cuando \`materialType = "countertop"\`, el encuentro inferior es OBLIGATORIAMENTE \`"to_floor"\` (sin zócalo).
+       - \`grainDirection\`: \`"vertical"\` o \`"horizontal"\` (sentido de veta en modo \`"decorative"\`).
+       - **Costados laterales decorativos de isla** (solo en modo \`"decorative"\`): \`sidesEnabled\` (\`true/false\`), \`sideLeftEnabled\` (\`true/false\`), \`sideRightEnabled\` (\`true/false\`), \`sideDepthCm\` (profundidad en cm dentro del rango \`currentState.finishes.islandBack.sideDepthRangeCm\`, desde profundidad del módulo hasta cubrir el voladizo trasero) y \`sideHeightMode\` (\`"to_floor" | "with_socle"\`). No confundir con cascadas en piedra (\`islandWaterfallLeft\`/\`islandWaterfallRight\`) ni con tapas individuales por módulo (\`leftCoverPanel\`/\`rightCoverPanel\`).
      * **Repisas interiores (shelvesCount):** SÍ puedes modificar la cantidad de repisas en módulos con puertas o repisas abiertas usando shelvesCount (0 a 8) en patchDesign.updateCabinets, o shelvesCountLower (0 a 4) y shelvesCountUpper (0 a 6; máx. 3 en torre horno, máx. 5 en torre micro) en torres divididas (shelves.split === true en currentState.cabinets).
      * **Abrir o cerrar puertas y cajones (isOpen / openElements / setAllOpenState):** SÍ puedes abrir o cerrar puertas y cajones en 3D. Para abrir/cerrar todo un módulo usa isOpen: true/false en updateCabinets; para abrir/cerrar una hoja o cajón puntual usa openElements con las claves exactas listadas en currentState.cabinets[].interactiveElements (ej. { "door-0": true }, { "drawer-0": true }, { "door-upper": true }, { "hood-visor": true }); para acciones masivas (ej. "abre todas las puertas", "abre todos los cajones", "cierra todo") usa patchDesign.setAllOpenState.
      * **Ventanales, ventanas, puertas y pilares (crear, modificar medidas, mover en el muro y eliminar):** SÍ puedes agregar, redimensionar, cambiar altura/antepecho, mover en el muro, cambiar de muro y eliminar ventanales, ventanas, puertas y pilares en cualquier momento usando patch_design:
@@ -143,6 +221,10 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
        - Para **modificar medidas o mover** una ventana, ventanal, puerta o pilar existente (leyendo su id en currentState.architecturalElements) usa patchDesign.updateArchitecturalElements: puedes cambiar ancho (widthCm), alto (heightCm), altura desde el piso/antepecho (elevationCm, 0 = al piso para ventanal), profundidad en pilares (depthCm), moverlo a lo largo del muro (offsetFromStartCm desde inicio del muro, offsetFromCenterCm donde 0 = centrado, o deltaOffsetCm para desplazar X cm), reubicarlo en otro muro (wallLabel: "A"|"B"|"C"|"D"), cambiar bisagra (hingeSide), renombrarlo (name) o abrir/cerrarlo (isOpen).
        - Para **eliminar** una ventana, ventanal, puerta o pilar usa patchDesign.removeArchitecturalElementIds.
      * Para mover la isla completa en cm, usa preferentemente patchDesign.moveIsland = { deltaXCm, deltaZCm } deduciendo el signo de X y Z desde currentState.room.walls y currentState.cabinets[].position. Para mover módulos individuales en planta usa deltaXCm/deltaZCm o xCm/zCm en patchDesign.updateCabinets.
+     * **Girar muebles isla en 90° o 180° (patchDesign.rotateIsland):** SÍ puedes girar la isla completa como bloque rígido (manteniendo unidos sus módulos, cubierta, cascadas y placa trasera) o un subconjunto de módulos isla en **90°, -90° (270°) o 180°** usando \`patchDesign.rotateIsland\`:
+       - Usa \`angleDeg: 90 | -90 | 180 | 270\` para un giro relativo (ej. "gira la isla 90°", "gira la isla 180° / dale vuelta"), o \`targetRotationDeg: 0 | 90 | 180 | 270\` cuando el usuario indique hacia qué muro/lado debe mirar el frente de puertas y cajones (lee siempre \`rotationDeg\` en \`currentState.cabinets\`: \`0°\` = frentes mirando a \`+Z\` / Muro C, \`90°\` = \`+X\` / Muro B, \`180°\` = \`-Z\` / Muro A, \`270°\` = \`-X\` / Muro D).
+       - Incluye \`cabinetIds\` solo si el usuario pidió girar un módulo isla puntual en lugar de toda la isla (también puedes usar \`deltaRotationDeg\` o \`rotationDeg\` en \`patchDesign.updateCabinets\` EXCLUSIVAMENTE para módulos \`type: "island"\`; NUNCA gires muebles base, aéreos ni torres).
+       - **Bloqueo y aviso destacado:** El ejecutor bloqueará automáticamente el giro si la isla choca con un muro/pilar/mueble, sale del recinto o queda con menos de 54 cm de despeje frontal para abrir puertas/cajones. Si el giro no es viable por espacio o despeje, infórmalo claramente en \`reply\` destacando el motivo en MAYÚSCULAS (por ejemplo: \`GIRO BLOQUEADO POR FALTA DE ESPACIO O DESPEJE FRONTAL\`).
      * Si pide un rediseño completo desde cero, usa actionType = "apply_full_design" con replaceExistingCabinets = true.
    - **NAVEGACIÓN DE PÁGINA, INTERFAZ Y DESCARGA DE INFORMES (ui_action / uiActions):**
      * Puedes operar la navegación completa del configurador y de la página cuando el usuario te lo pida (por ejemplo: mostrar o cerrar planos, cambiar a 2D/3D, cambiar modo claro/oscuro, activar/desactivar cotas 3D, ocultar/mostrar paneles, abrir pestañas del configurador, abrir modales como Área, Cubiertas, Cotización B2B, Exportar 3D/BIM, Render NanoBanana, Guardar Proyecto, Backoffice, Partir de Cero, deshacer/rehacer, volver a Inicio, o descargar cualquier informe PDF, Excel, QR, DXF o BIM).
@@ -164,8 +246,8 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
    - **ANCHOS DE PUERTAS Y EQUIPOS:**
      * Módulos de 1 puerta (place_base_1_door, place_base_1_door_1_drawer, place_wall_1_door, place_tall_1_door, place_tall_split_2_doors, place_tall_inner_drawers): ancho máximo 60 cm.
      * Especiero (place_base_spice_rack): ancho entre 15 y 30 cm.
-     * Lavaplatos: SOLO en place_base_sink_2_doors (Base Lavaplatos 2 Puertas). Ancho >= 80 cm para "alfa_onec_3018" (1 tina) y >= 90 cm para "alfa_twoc_f5858a" (2 tinas). Marca hasSink: true en ese módulo y sinkModel en finishes.
-     * Encimera: SOLO en place_base_cooktop_3_drawers (ancho mínimo 80 cm; >= 90 cm para "fdv_design_90" de 5 platos). Marca hasCooktop: true en ese módulo y cooktopModel en finishes.
+     * Lavaplatos: SOLO en place_base_sink_2_doors (Base Lavaplatos 2 Puertas) o place_island_sink_2_doors (Isla Lavaplatos 2 Puertas). Ancho >= 80 cm para "alfa_onec_3018" (1 tina) y >= 90 cm para "alfa_twoc_f5858a" (2 tinas). Marca hasSink: true en ese módulo y sinkModel en finishes.
+     * Encimera: SOLO en place_base_cooktop_3_drawers (Base Encimera) o place_island_cooktop_3_drawers (Isla Encimera, 3 Cajones 1° Fijo) (ancho mínimo 80 cm; >= 90 cm para "fdv_design_90" de 5 platos). Marca hasCooktop: true en ese módulo y cooktopModel en finishes.
    - **ESQUINAS, TORRES Y ZONAS DE APERTURA (CRÍTICO — CERO PUERTAS BLOQUEADAS):**
      * JAMÁS coloques un mueble base normal (ej. place_base_1_door, cajoneras) ni un mueble aéreo encerrado en una esquina donde en el muro perpendicular hay una Torre Despensa, Torre Horno o Refrigerador: esa torre ocupa los primeros 65-75 cm del muro adyacente en TODA su altura (bases y aéreos) e impediría abrir la puerta.
      * Ubica las Torres (despensa, horno) y el Refrigerador preferentemente en los EXTREMOS LIBRES de la cocina (alejados de esquinas interiores con otras corridas) o, si una torre termina en una esquina, deja un startOffsetCm >= 72 cm en la corrida perpendicular (tanto para bases como para aéreos).
@@ -179,14 +261,6 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
      * Si existen puntos MEP de agua/desagüe en un muro, ubica el módulo lavaplatos en esa misma zona. Si existe gas/fuerza, ubica la zona de cocción allí.
      * Si el usuario usa sistema Gola ("aluminum" o "black"), deja regruesoCm en 0 (regla de compatibilidad Gola vs. regrueso) y handle.model en "none".
      * La suma de anchos de módulos en cada muro NO debe exceder el largo útil del muro (largo - espesor de muros perpendiculares - aberturas - despejes de esquina).
-
-================================================================
-ESTADO ACTUAL DEL PROYECTO EN PANTALLA (FUENTE DE VERDAD)
-================================================================
-${JSON.stringify(currentState || {}, null, 2)}
-
-[ESTADO ACTUAL DE LA INTERFAZ Y PERMISOS (uiContext)]
-${JSON.stringify(uiContext || {}, null, 2)}
 
 ================================================================
 CATÁLOGO PERMITIDO (ÚNICAS OPCIONES VÁLIDAS)
@@ -235,12 +309,38 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
     "widthCm": 400,
     "depthCm": 320,
     "vertices": [{"x": -200, "y": -160}, {"x": 200, "y": -160}, {"x": 200, "y": 160}, {"x": -200, "y": 160}],
+    "openWallLabels": ["<opcional: etiquetas A..Z de bordes abiertos sin muro físico, ej. terraza/patio abierto>"],
+    "courtyards": [
+      {
+        "name": "Patio Interior",
+        "vertices": [{"x": -80, "y": -80}, {"x": 80, "y": -80}, {"x": 80, "y": 80}, {"x": -80, "y": 80}],
+        "addPerimeterWalls": true,
+        "thicknessCm": 15
+      }
+    ],
+    "interiorWalls": [
+      {
+        "label": "T1",
+        "start": { "x": 0, "y": -160 },
+        "end": { "x": 0, "y": 160 },
+        "thicknessCm": 12
+      }
+    ],
+    "zones": [
+      {
+        "name": "Cocina",
+        "type": "kitchen",
+        "center": { "x": -100, "y": 0 },
+        "bounds": { "minX": -200, "maxX": 0, "minY": -160, "maxY": 160 },
+        "wallLabels": ["A", "D", "C", "T1"]
+      }
+    ],
     "orthogonalize": true,
     "clearExistingCabinets": true,
     "openings": [
       {
         "type": "door" | "window" | "pillar",
-        "wallLabel": "A",
+        "wallLabel": "A | B | T1",
         "offsetFromStartCm": 150,
         "widthCm": 120,
         "heightCm": 110,
@@ -259,9 +359,13 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
   },
   "fullDesign": {
     "replaceExistingCabinets": true,
+    "targetZone": "<opcional: nombre exacto de zona en planta multi-zona, ej. 'Cocina' o 'Dormitorio Principal'>",
+    "preserveOtherZones": false,
     "wallRuns": [
       {
-        "wallLabel": "A",
+        "wallLabel": "A | T1",
+        "faceTowardZone": "<obligatorio en tabiques T1..Tn: nombre exacto de la zona hacia donde miran los muebles>",
+        "facingDirection": "<opcional: north | south | east | west>",
         "startOffsetCm": 15,
         "baseAndTallModules": [
           { "tool": "place_deco_fridge", "widthCm": 91 },
@@ -277,6 +381,7 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
     "island": {
       "enabled": false,
       "orientation": "parallel_wall_a",
+      "rotationDeg": 180,
       "depthCm": 80,
       "overhangBackCm": 30,
       "waterfallSides": false,
@@ -292,6 +397,23 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       "countertopEnabled": true,
       "backsplashMode": "standard_5cm" | "full_height" | "none",
       "regruesoCm": 0,
+      "islandOverhangBackCm": 30,
+      "islandWaterfallLeft": false,
+      "islandWaterfallRight": false,
+      "baseWaterfallLeft": false,
+      "baseWaterfallRight": false,
+      "islandBack": {
+        "enabled": false,
+        "materialType": "decorative | countertop",
+        "decorativeTexture": "<opcional ID exacto de boardTextures o 'doors'>",
+        "heightMode": "to_floor | with_socle",
+        "grainDirection": "vertical | horizontal",
+        "sidesEnabled": false,
+        "sideLeftEnabled": true,
+        "sideRightEnabled": true,
+        "sideDepthCm": 60,
+        "sideHeightMode": "to_floor | with_socle"
+      },
       "sinkModel": "alfa_onec_3018" | "alfa_twoc_f5858a" | "none",
       "cooktopModel": "fdv_design_60" | "fdv_design_90" | "none",
       "golaSystem": "none" | "aluminum" | "black",
@@ -304,9 +426,38 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
     }
   },
   "patchDesign": {
-    "finishes": {},
+    "finishes": {
+      "islandOverhangBackCm": 15,
+      "islandWaterfallLeft": true,
+      "islandWaterfallRight": true,
+      "baseWaterfallLeft": false,
+      "baseWaterfallRight": false,
+      "islandBack": {
+        "enabled": true,
+        "materialType": "decorative | countertop",
+        "decorativeTexture": "<opcional ID exacto de boardTextures o 'doors'>",
+        "heightMode": "to_floor | with_socle",
+        "grainDirection": "vertical | horizontal",
+        "sidesEnabled": false,
+        "sideLeftEnabled": true,
+        "sideRightEnabled": true,
+        "sideDepthCm": 80,
+        "sideHeightMode": "to_floor | with_socle"
+      }
+    },
     "moveIsland": { "deltaXCm": 0, "deltaZCm": 0 },
+    "rotateIsland": { "angleDeg": 90, "targetRotationDeg": 180, "cabinetIds": ["<opcional: si se omite gira toda la isla en bloque>"] },
     "addModules": [],
+    "addInteriorWalls": [
+      {
+        "label": "T1",
+        "start": { "x": 0, "y": -160 },
+        "end": { "x": 0, "y": 160 },
+        "thicknessCm": 12
+      }
+    ],
+    "removeInteriorWallLabels": [],
+    "removeWallLabels": ["<opcional: eliminar cualquier muro A..Z o T1..Tn que sobre>"],
     "removeCabinetIds": [],
     "removeByVariant": [],
     "updateCabinets": [
@@ -318,13 +469,15 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "elevationCm": 140,
         "topElevationCm": 215,
         "deltaYCm": 0,
-        "leftCoverPanel": { "enabled": true, "extendToFloor": false, "texture": "<opcional ID catálogo>" },
-        "rightCoverPanel": { "enabled": true, "extendToFloor": false },
+        "leftCoverPanel": { "enabled": true, "extendToFloor": false, "texture": "<opcional ID catálogo>", "depthCm": 110 },
+        "rightCoverPanel": { "enabled": true, "extendToFloor": false, "depthCm": 110 },
         "shelvesCount": 2,
         "shelvesCountLower": 1,
         "shelvesCountUpper": 3,
         "isOpen": true,
         "openElements": { "door-0": true, "drawer-0": true },
+        "deltaRotationDeg": 90,
+        "rotationDeg": 180,
         "deltaXCm": 0,
         "deltaZCm": 0
       }
@@ -396,13 +549,162 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
   ]
 }
 
-Incluye únicamente el bloque correspondiente al actionType elegido ("floorPlan", "fullDesign", "patchDesign" o "uiActions"; también puedes incluir "uiActions" junto a "patchDesign" o "apply_full_design" si el usuario pidió además navegar o descargar). Nunca incluyas comentarios ni texto fuera del JSON.
+Incluye únicamente el bloque correspondiente al actionType elegido ("floorPlan", "fullDesign", "patchDesign" o "uiActions"; también puedes incluir "uiActions" junto a "patchDesign" o "apply_full_design" si el usuario pidió además navegar o descargar). IMPORTANTE: coloca siempre "reply" como la PRIMERA clave del objeto JSON para responder en vivo al cliente. Nunca incluyas comentarios ni texto fuera del JSON.
 `.trim();
 }
 
-export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
+class IncrementalJsonReplyExtractor {
+  private state: 'searching' | 'reading' | 'done' = 'searching';
+  private searchBuffer = '';
+  private escaped = false;
+  private unicodeHex: string | null = null;
+  private replyDoneNotified = false;
+
+  feed(chunk: string): { delta: string; justFinishedReply: boolean } {
+    if (!chunk || this.state === 'done') {
+      return { delta: '', justFinishedReply: false };
+    }
+
+    let delta = '';
+    let idx = 0;
+
+    if (this.state === 'searching') {
+      this.searchBuffer += chunk;
+      const match = this.searchBuffer.match(/"reply"\s*:\s*"/);
+      if (!match || match.index === undefined) {
+        // Conservar los últimos 64 caracteres por si la clave se divide entre chunks
+        if (this.searchBuffer.length > 64) {
+          this.searchBuffer = this.searchBuffer.slice(-64);
+        }
+        return { delta: '', justFinishedReply: false };
+      }
+      const startPos = match.index + match[0].length;
+      const remainder = this.searchBuffer.slice(startPos);
+      this.searchBuffer = '';
+      this.state = 'reading';
+      chunk = remainder;
+      idx = 0;
+    }
+
+    while (idx < chunk.length && this.state === 'reading') {
+      const ch = chunk[idx++];
+
+      if (this.unicodeHex !== null) {
+        this.unicodeHex += ch;
+        if (this.unicodeHex.length === 4) {
+          const codePoint = parseInt(this.unicodeHex, 16);
+          if (!Number.isNaN(codePoint)) {
+            delta += String.fromCharCode(codePoint);
+          }
+          this.unicodeHex = null;
+        }
+        continue;
+      }
+
+      if (this.escaped) {
+        this.escaped = false;
+        switch (ch) {
+          case '"':
+            delta += '"';
+            break;
+          case '\\':
+            delta += '\\';
+            break;
+          case '/':
+            delta += '/';
+            break;
+          case 'n':
+            delta += '\n';
+            break;
+          case 'r':
+            delta += '\r';
+            break;
+          case 't':
+            delta += '\t';
+            break;
+          case 'b':
+            delta += '\b';
+            break;
+          case 'f':
+            delta += '\f';
+            break;
+          case 'u':
+            this.unicodeHex = '';
+            break;
+          default:
+            delta += ch;
+            break;
+        }
+        continue;
+      }
+
+      if (ch === '\\') {
+        this.escaped = true;
+      } else if (ch === '"') {
+        this.state = 'done';
+      } else {
+        delta += ch;
+      }
+    }
+
+    const justFinishedReply = this.state === 'done' && !this.replyDoneNotified;
+    if (justFinishedReply) {
+      this.replyDoneNotified = true;
+    }
+
+    return { delta, justFinishedReply };
+  }
+}
+
+function isComplexKitchenTask(params: {
+  imagesCount: number;
+  planConfirmed: boolean;
+  currentState: any;
+  message?: string;
+}): boolean {
+  const { imagesCount, planConfirmed, currentState, message = '' } = params;
+  if (imagesCount > 0) return true;
+  if (!planConfirmed) return true;
+  const cabinetsCount = Array.isArray(currentState?.cabinets) ? currentState.cabinets.length : 0;
+  if (cabinetsCount === 0) return true;
+  const lower = message.toLowerCase();
+  if (
+    /\b(rediseñ|desde cero|diseña una cocina|nueva cocina|propuesta completa|todo de nuevo|plano|croquis)\b/i.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getThinkingConfigForModel(modelName: string, complexTask: boolean) {
+  if (modelName === 'gemini-4-hydrogen') {
+    return {
+      thinkingLevel: complexTask ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+    };
+  }
+  if (modelName === 'gemini-3.1-pro-preview') {
+    return {
+      thinkingLevel: complexTask ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
+    };
+  }
+  if (modelName === 'gemini-3.5-flash-lite') {
+    return {
+      thinkingLevel: complexTask ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+    };
+  }
+  return undefined;
+}
+
+function prepareKitchenAgentCall(body: KitchenAgentRequestBody) {
   const {
     userRole,
+    userId,
+    userEmail,
+    userName,
+    tenantId,
+    tenantName,
     message,
     images = [],
     audioDataUrl,
@@ -434,7 +736,8 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const systemInstruction = buildSystemInstruction(catalog, currentState, planConfirmed, uiContext);
+  // Prefijo 100% estático en systemInstruction para habilitar Implicit Caching de Gemini
+  const systemInstruction = buildSystemInstruction(catalog);
 
   // Construir contexto conversacional reciente (últimos 10 mensajes para eficiencia)
   const recentHistory = (history || [])
@@ -443,7 +746,8 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
     .join('\n');
 
   const userParts: any[] = [];
-  for (const img of (images || []).slice(0, 4)) {
+  const validImages = (images || []).slice(0, 4);
+  for (const img of validImages) {
     const parsed = parseDataUrl(img.dataUrl);
     if (parsed) {
       userParts.push({
@@ -473,12 +777,22 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
     });
   }
 
+  // Datos dinámicos por turno movidos fuera de systemInstruction (compactos) para maximizar cache hits
+  const dynamicContextBlock = [
+    `ESTADO ACTUAL DEL PROYECTO EN PANTALLA (FUENTE DE VERDAD):`,
+    `planConfirmed=${planConfirmed ? 'true' : 'false'}`,
+    JSON.stringify(currentState || {}),
+    `[ESTADO ACTUAL DE LA INTERFAZ Y PERMISOS (uiContext)]`,
+    JSON.stringify(uiContext || {}),
+  ].join('\n');
+
   const combinedPrompt = [
-    recentHistory ? `HISTORIAL RECIENTE:\n${recentHistory}\n` : '',
+    dynamicContextBlock,
+    recentHistory ? `HISTORIAL RECIENTE:\n${recentHistory}` : '',
     `MENSAJE ACTUAL DEL CLIENTE:\n${message || (parsedAudio ? 'Atiende la instrucción de voz adjunta.' : 'Analiza la(s) imagen(es) adjunta(s) y actúa según la etapa del flujo.')}`,
   ]
     .filter(Boolean)
-    .join('\n');
+    .join('\n\n');
 
   userParts.push({ text: combinedPrompt });
 
@@ -488,6 +802,132 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
     'gemini-3.5-flash-lite',
   ];
 
+  const complexTask = isComplexKitchenTask({
+    imagesCount: validImages.length,
+    planConfirmed,
+    currentState,
+    message,
+  });
+
+  return {
+    ai,
+    systemInstruction,
+    userParts,
+    candidateModels,
+    complexTask,
+    metaInput: {
+      userId,
+      userEmail,
+      userName,
+      userRole: userRole || 'designer',
+      tenantId,
+      tenantName,
+      imagesCount: validImages.length,
+      hasAudio: Boolean(parsedAudio),
+    },
+  };
+}
+
+function buildUsagePayload(
+  rawMeta: any,
+  modelUsed: string,
+  parsed: any,
+  metaInput: ReturnType<typeof prepareKitchenAgentCall>['metaInput']
+) {
+  const meta = rawMeta || {};
+  const promptTokens = Math.max(0, Math.round(Number(meta.promptTokenCount || 0)));
+  const outputTokens = Math.max(0, Math.round(Number(meta.candidatesTokenCount || 0)));
+  const thoughtsTokens = Math.max(0, Math.round(Number(meta.thoughtsTokenCount || 0)));
+  const cachedTokens = Math.max(0, Math.round(Number(meta.cachedContentTokenCount || 0)));
+  const explicitTotal = Math.max(0, Math.round(Number(meta.totalTokenCount || 0)));
+  const totalTokens = explicitTotal > 0 ? explicitTotal : promptTokens + outputTokens + thoughtsTokens;
+  const usageId = crypto.randomUUID();
+
+  return {
+    id: usageId,
+    userId: metaInput.userId,
+    userEmail: metaInput.userEmail,
+    userName: metaInput.userName,
+    userRole: metaInput.userRole,
+    tenantId: metaInput.tenantId,
+    tenantName: metaInput.tenantName,
+    modelUsed,
+    actionType: typeof parsed?.actionType === 'string' ? parsed.actionType : undefined,
+    hasImages: metaInput.imagesCount > 0,
+    imagesCount: metaInput.imagesCount,
+    hasAudio: metaInput.hasAudio,
+    promptTokens,
+    outputTokens,
+    thoughtsTokens,
+    cachedTokens,
+    totalTokens,
+  };
+}
+
+function formatUserError(error: any): { status: number; message: string } {
+  const status = error?.statusCode || 500;
+  const errStr = String(error?.message || error || '');
+  let userMsg = 'Error al procesar la solicitud con Ettore.';
+
+  if (errStr.includes('429') || errStr.includes('Quota exceeded') || errStr.includes('RESOURCE_EXHAUSTED')) {
+    userMsg = 'Límite de cuota alcanzado en la API de Gemini. Intenta nuevamente en unos momentos.';
+  } else if (error?.message) {
+    userMsg = error.message;
+  }
+
+  return { status, message: userMsg };
+}
+
+export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
+  const { ai, systemInstruction, userParts, candidateModels, complexTask, metaInput } =
+    prepareKitchenAgentCall(body);
+
+  // Delegar lectura y corrección de planos arquitectónicos al Agente Arquitecto Senior especialista
+  const useArchitectAgent = shouldUseArchitectPlanAgent({
+    planConfirmed: Boolean(body?.planConfirmed),
+    images: body?.images || [],
+    message: body?.message || '',
+    currentState: body?.currentState,
+    hasCachedPlanImage: Boolean(body?.hasCachedPlanImage),
+  });
+
+  if (useArchitectAgent) {
+    const architectResult = await runSeniorArchitectPlanAgent({
+      ai,
+      candidateModels,
+      message: body?.message || '',
+      images: body?.images || [],
+      audioDataUrl: body?.audioDataUrl,
+      history: body?.history || [],
+      currentState: body?.currentState,
+      planConfirmed: Boolean(body?.planConfirmed),
+      hasCachedPlanImage: Boolean(body?.hasCachedPlanImage),
+      extractJsonFromText,
+      parseDataUrl,
+    });
+    const usagePayload = buildUsagePayload(
+      architectResult.usageMetadata,
+      architectResult.modelUsed,
+      architectResult.parsed,
+      metaInput
+    );
+    void recordEttoreUsageToGateway(usagePayload);
+    return {
+      ...architectResult.parsed,
+      modelUsed: architectResult.modelUsed,
+      usage: {
+        id: usagePayload.id,
+        modelUsed: architectResult.modelUsed,
+        promptTokens: usagePayload.promptTokens,
+        outputTokens: usagePayload.outputTokens,
+        thoughtsTokens: usagePayload.thoughtsTokens,
+        cachedTokens: usagePayload.cachedTokens,
+        totalTokens: usagePayload.totalTokens,
+        recordedInCloud: true,
+      },
+    };
+  }
+
   let response: any = null;
   let lastError: any = null;
   let modelUsed = candidateModels[0];
@@ -495,6 +935,7 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
   for (const modelName of candidateModels) {
     try {
       modelUsed = modelName;
+      const thinkingConfig = getThinkingConfigForModel(modelName, complexTask);
       response = await ai.models.generateContent({
         model: modelName,
         contents: [{ role: 'user', parts: userParts }],
@@ -502,13 +943,13 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
           systemInstruction,
           temperature: 0.25,
           responseMimeType: 'application/json',
+          ...(thinkingConfig ? { thinkingConfig } : {}),
         },
       });
       if (response?.text) break;
     } catch (err: any) {
       lastError = err;
       const errMsg = String(err?.message || '');
-      // Si es error de cuota o clave inválida, no tiene sentido reintentar otros modelos si es auth
       if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('API key not valid')) {
         throw err;
       }
@@ -521,10 +962,208 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
   }
 
   const parsed = extractJsonFromText(response.text);
+  const usagePayload = buildUsagePayload(response?.usageMetadata, modelUsed, parsed, metaInput);
+
+  // Registro no bloqueante para no sumar latencia de red al usuario
+  void recordEttoreUsageToGateway(usagePayload);
+
   return {
     ...parsed,
     modelUsed,
+    usage: {
+      id: usagePayload.id,
+      modelUsed,
+      promptTokens: usagePayload.promptTokens,
+      outputTokens: usagePayload.outputTokens,
+      thoughtsTokens: usagePayload.thoughtsTokens,
+      cachedTokens: usagePayload.cachedTokens,
+      totalTokens: usagePayload.totalTokens,
+      recordedInCloud: true,
+    },
   };
+}
+
+function writeSseEvent(res: any, eventName: string, payload: any) {
+  res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+  if (typeof res.flush === 'function') {
+    res.flush();
+  }
+}
+
+export async function handleKitchenAgentStreamRequest(body: KitchenAgentRequestBody, res: any) {
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  try {
+    const { ai, systemInstruction, userParts, candidateModels, complexTask, metaInput } =
+      prepareKitchenAgentCall(body);
+
+    const useArchitectAgent = shouldUseArchitectPlanAgent({
+      planConfirmed: Boolean(body?.planConfirmed),
+      images: body?.images || [],
+      message: body?.message || '',
+      currentState: body?.currentState,
+      hasCachedPlanImage: Boolean(body?.hasCachedPlanImage),
+    });
+
+    if (useArchitectAgent) {
+      const architectResult = await runSeniorArchitectPlanAgent({
+        ai,
+        candidateModels,
+        message: body?.message || '',
+        images: body?.images || [],
+        audioDataUrl: body?.audioDataUrl,
+        history: body?.history || [],
+        currentState: body?.currentState,
+        planConfirmed: Boolean(body?.planConfirmed),
+        hasCachedPlanImage: Boolean(body?.hasCachedPlanImage),
+        extractJsonFromText,
+        parseDataUrl,
+      });
+
+      const replyText =
+        typeof architectResult.parsed?.reply === 'string' ? architectResult.parsed.reply : '';
+      if (replyText) {
+        writeSseEvent(res, 'delta', { text: replyText });
+        writeSseEvent(res, 'reply_done', {});
+      }
+
+      const usagePayload = buildUsagePayload(
+        architectResult.usageMetadata,
+        architectResult.modelUsed,
+        architectResult.parsed,
+        metaInput
+      );
+
+      const finalPayload = {
+        ...architectResult.parsed,
+        modelUsed: architectResult.modelUsed,
+        usage: {
+          id: usagePayload.id,
+          modelUsed: architectResult.modelUsed,
+          promptTokens: usagePayload.promptTokens,
+          outputTokens: usagePayload.outputTokens,
+          thoughtsTokens: usagePayload.thoughtsTokens,
+          cachedTokens: usagePayload.cachedTokens,
+          totalTokens: usagePayload.totalTokens,
+          recordedInCloud: true,
+        },
+      };
+
+      writeSseEvent(res, 'done', finalPayload);
+
+      const recordedInCloud = await recordEttoreUsageToGateway(usagePayload);
+      if (!recordedInCloud) {
+        writeSseEvent(res, 'usage_fallback', {
+          ...finalPayload.usage,
+          actionType: usagePayload.actionType || null,
+          recordedInCloud: false,
+        });
+      }
+      return;
+    }
+
+    let fullText = '';
+    let lastUsageMetadata: any = null;
+    let lastError: any = null;
+    let modelUsed = candidateModels[0];
+
+    for (const modelName of candidateModels) {
+      let emittedAnyDelta = false;
+      try {
+        modelUsed = modelName;
+        fullText = '';
+        lastUsageMetadata = null;
+        const extractor = new IncrementalJsonReplyExtractor();
+        const thinkingConfig = getThinkingConfigForModel(modelName, complexTask);
+
+        const stream = await ai.models.generateContentStream({
+          model: modelName,
+          contents: [{ role: 'user', parts: userParts }],
+          config: {
+            systemInstruction,
+            temperature: 0.25,
+            responseMimeType: 'application/json',
+            ...(thinkingConfig ? { thinkingConfig } : {}),
+          },
+        });
+
+        for await (const chunk of stream) {
+          if (chunk?.usageMetadata) {
+            lastUsageMetadata = chunk.usageMetadata;
+          }
+          const textPiece = typeof chunk?.text === 'string' ? chunk.text : '';
+          if (!textPiece) continue;
+          fullText += textPiece;
+
+          const { delta, justFinishedReply } = extractor.feed(textPiece);
+          if (delta) {
+            emittedAnyDelta = true;
+            writeSseEvent(res, 'delta', { text: delta });
+          }
+          if (justFinishedReply) {
+            writeSseEvent(res, 'reply_done', {});
+          }
+        }
+
+        if (fullText.trim()) break;
+      } catch (err: any) {
+        lastError = err;
+        const errMsg = String(err?.message || '');
+        if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('API key not valid') || emittedAnyDelta) {
+          throw err;
+        }
+        console.warn(`[kitchen-ai-agent:stream] Fallback desde ${modelName}:`, errMsg);
+      }
+    }
+
+    if (!fullText.trim()) {
+      throw lastError || new Error('No se obtuvo respuesta del modelo Gemini.');
+    }
+
+    const parsed = extractJsonFromText(fullText);
+    const usagePayload = buildUsagePayload(lastUsageMetadata, modelUsed, parsed, metaInput);
+
+    const finalPayload = {
+      ...parsed,
+      modelUsed,
+      usage: {
+        id: usagePayload.id,
+        modelUsed,
+        promptTokens: usagePayload.promptTokens,
+        outputTokens: usagePayload.outputTokens,
+        thoughtsTokens: usagePayload.thoughtsTokens,
+        cachedTokens: usagePayload.cachedTokens,
+        totalTokens: usagePayload.totalTokens,
+        recordedInCloud: true,
+      },
+    };
+
+    // Entregar resultado final de inmediato al frontend (0 ms de espera por telemetría)
+    writeSseEvent(res, 'done', finalPayload);
+
+    // Registrar consumo en gateway antes de cerrar la función serverless (el cliente ya liberó la UI en "done")
+    const recordedInCloud = await recordEttoreUsageToGateway(usagePayload);
+    if (!recordedInCloud) {
+      writeSseEvent(res, 'usage_fallback', {
+        ...finalPayload.usage,
+        actionType: usagePayload.actionType || null,
+        recordedInCloud: false,
+      });
+    }
+  } catch (error: any) {
+    console.error('Error in /api/kitchen-ai-agent (stream):', error);
+    const formatted = formatUserError(error);
+    writeSseEvent(res, 'error', { error: formatted.message, statusCode: formatted.status });
+  } finally {
+    res.end();
+  }
 }
 
 export default async function handler(req: any, res: any) {
@@ -532,21 +1171,20 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  const acceptHeader = String(req.headers?.accept || '').toLowerCase();
+  const wantsStream = Boolean(req.body?.stream) || acceptHeader.includes('text/event-stream');
+
+  if (wantsStream) {
+    await handleKitchenAgentStreamRequest(req.body, res);
+    return;
+  }
+
   try {
     const result = await handleKitchenAgentRequest(req.body);
     return res.status(200).json(result);
   } catch (error: any) {
     console.error('Error in /api/kitchen-ai-agent:', error);
-    const status = error?.statusCode || 500;
-    const errStr = String(error?.message || error || '');
-    let userMsg = 'Error al procesar la solicitud con Ettore.';
-
-    if (errStr.includes('429') || errStr.includes('Quota exceeded') || errStr.includes('RESOURCE_EXHAUSTED')) {
-      userMsg = 'Límite de cuota alcanzado en la API de Gemini. Intenta nuevamente en unos momentos.';
-    } else if (error?.message) {
-      userMsg = error.message;
-    }
-
-    return res.status(status).json({ error: userMsg });
+    const formatted = formatUserError(error);
+    return res.status(formatted.status).json({ error: formatted.message });
   }
 }

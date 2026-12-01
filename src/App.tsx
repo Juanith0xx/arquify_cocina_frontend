@@ -3,6 +3,7 @@ import { Home } from './pages/Home';
 import { ClosetConfigurator } from './pages/ClosetConfigurator';
 import { KitchenConfigurator } from './pages/KitchenConfigurator';
 import { KitchenAssemblyViewer } from './pages/KitchenAssemblyViewer';
+import { KitchenArViewer } from './pages/KitchenArViewer';
 import { SpecialFurnitureConfigurator } from './pages/SpecialFurnitureConfigurator';
 import { HplBathroomConfigurator } from './pages/HplBathroomConfigurator';
 import OfficeConfigurator from './pages/OfficeConfigurator';
@@ -72,12 +73,29 @@ export default function App() {
     };
   }, []);
 
+  const arModelId = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('ar')?.trim();
+    return id || null;
+  }, []);
+
   useEffect(() => {
-    if (!assemblyParams) {
+    if (!assemblyParams && !arModelId) {
       checkSession();
+      void useAdminStore.getState().syncCloudTextures();
+    } else if (assemblyParams) {
+      void useAdminStore.getState().syncCloudTextures();
     }
-    void useAdminStore.getState().syncCloudTextures();
-  }, [checkSession, assemblyParams]);
+  }, [checkSession, assemblyParams, arModelId]);
+
+  if (arModelId) {
+    return (
+      <ErrorBoundary>
+        <KitchenArViewer modelId={arModelId} />
+      </ErrorBoundary>
+    );
+  }
 
   if (assemblyParams) {
     return (

@@ -188,31 +188,42 @@ export function calculateSocleSystem(
     if (rightTerminal) visited.add(rightTerminal.id);
     if (leftTerminal) visited.add(leftTerminal.id);
 
-    const maxDepth = Math.max(...component.map((c) => c.depth));
-    const frontOffsetZ = maxDepth / 2 - 2;
+    // Proyección ortonormal sobre (uX, uZ) para alinear siempre el zócalo frontal a la cara delantera real,
+    // incluso cuando la corrida combina módulos de distinta profundidad (ej. isla con 60 cm y 80 cm).
+    const toWorld = (projX: number, projZ: number): [number, number] => [
+      projX * uX[0] + projZ * uZ[0],
+      projX * uX[1] + projZ * uZ[1],
+    ];
+    const commonFrontSocleZ = Math.max(
+      ...component.map(
+        (c) => c.position[0] * uZ[0] + c.position[2] * uZ[1] + (c.depth / 2 - 2)
+      )
+    );
+    const leftEdgeProjX =
+      leftmostCab.position[0] * uX[0] + leftmostCab.position[2] * uX[1] - leftmostCab.width / 2;
+    const rightEdgeProjX =
+      rightmostCab.position[0] * uX[0] + rightmostCab.position[2] * uX[1] + rightmostCab.width / 2;
 
-    // Physical start (left) and end (right) of this continuous front run
-    const runStartX = leftTerminal ? (leftX - leftTerminal.depth * uX[0]) : leftX;
-    const runStartZ = leftTerminal ? (leftZ - leftTerminal.depth * uX[1]) : leftZ;
-    const runEndX = rightTerminal ? (rightX + rightTerminal.depth * uX[0]) : rightX;
-    const runEndZ = rightTerminal ? (rightZ + rightTerminal.depth * uX[1]) : rightZ;
+    // Physical start (left) and end (right) of this continuous front run along uX
+    const runStartProjX = leftTerminal ? leftEdgeProjX - leftTerminal.depth : leftEdgeProjX;
+    const runEndProjX = rightTerminal ? rightEdgeProjX + rightTerminal.depth : rightEdgeProjX;
 
-    const totalRunWidth = dist([runStartX, runStartZ], [runEndX, runEndZ]);
+    const totalRunWidth = Math.max(0, runEndProjX - runStartProjX);
 
     // Build Continuous Commercial Strips (Commercial length = 300 cm / 3000 mm)
     // Seamless continuous strip across all cabinets (and terminal shelves) in the run
-    let currentStartX = runStartX;
-    let currentStartZ = runStartZ;
+    let currentStartProjX = runStartProjX;
     let remainingWidth = totalRunWidth;
     let stripIndex = 0;
 
     while (remainingWidth > 0.01) {
       const segLen = Math.min(300, remainingWidth);
-      const nextEndX = currentStartX + segLen * uX[0];
-      const nextEndZ = currentStartZ + segLen * uX[1];
+      const nextEndProjX = currentStartProjX + segLen;
 
-      const stripCenterX = (currentStartX + nextEndX) / 2 + frontOffsetZ * uZ[0];
-      const stripCenterZ = (currentStartZ + nextEndZ) / 2 + frontOffsetZ * uZ[1];
+      const [stripCenterX, stripCenterZ] = toWorld(
+        (currentStartProjX + nextEndProjX) / 2,
+        commonFrontSocleZ
+      );
 
       pieces.push({
         id: `socle-piece-${component.map((c) => c.id).join('-')}-${stripIndex}`,
@@ -225,8 +236,7 @@ export function calculateSocleSystem(
 
       // If the run exceeds 3000mm, insert a 180° Straight H-Joint profile between strips
       if (remainingWidth > 0.01) {
-        const jointX = nextEndX + frontOffsetZ * uZ[0];
-        const jointZ = nextEndZ + frontOffsetZ * uZ[1];
+        const [jointX, jointZ] = toWorld(nextEndProjX, commonFrontSocleZ);
         straightJoints.push({
           id: `socle-joint-${component[0].id}-${stripIndex}`,
           position: [jointX, socleY, jointZ],
@@ -234,15 +244,13 @@ export function calculateSocleSystem(
         });
       }
 
-      currentStartX = nextEndX;
-      currentStartZ = nextEndZ;
+      currentStartProjX = nextEndProjX;
       stripIndex++;
     }
 
     // Evaluate Left Flank & Terminal Shelves returns
     if (leftTerminal) {
-      const cornLeftX = runStartX + 0.6 * uX[0] + frontOffsetZ * uZ[0];
-      const cornLeftZ = runStartZ + 0.6 * uX[1] + frontOffsetZ * uZ[1];
+      const [cornLeftX, cornLeftZ] = toWorld(runStartProjX + 0.6, commonFrontSocleZ);
       corners.push({
         id: `socle-corn-left-${leftTerminal.id}`,
         position: [cornLeftX, socleY, cornLeftZ],
@@ -251,9 +259,8 @@ export function calculateSocleSystem(
       });
 
       const latDepth = leftTerminal.width - 4;
-      const latCenterZOffset = frontOffsetZ - latDepth / 2;
-      const latLeftX = runStartX + 0.6 * uX[0] + latCenterZOffset * uZ[0];
-      const latLeftZ = runStartZ + 0.6 * uX[1] + latCenterZOffset * uZ[1];
+      const latCenterZ = commonFrontSocleZ - latDepth / 2;
+      const [latLeftX, latLeftZ] = toWorld(runStartProjX + 0.6, latCenterZ);
       laterals.push({
         id: `socle-lat-left-${leftTerminal.id}`,
         position: [latLeftX, socleY, latLeftZ],
@@ -262,24 +269,21 @@ export function calculateSocleSystem(
         isRight: false,
       });
 
-      const rearZOffset = frontOffsetZ - latDepth;
-      const rearCornerX = runStartX + rearZOffset * uZ[0];
-      const rearCornerZ = runStartZ + rearZOffset * uZ[1];
+      const rearZ = commonFrontSocleZ - latDepth;
+      const [rearCornerX, rearCornerZ] = toWorld(runStartProjX, rearZ);
       if (!isPointNearWall(rearCornerX, rearCornerZ, 12)) {
+        const [rearCornX, rearCornZ] = toWorld(runStartProjX + 0.6, rearZ);
         corners.push({
           id: `socle-corn-rear-left-${leftTerminal.id}`,
-          position: [runStartX + 0.6 * uX[0] + rearZOffset * uZ[0], socleY, runStartZ + 0.6 * uX[1] + rearZOffset * uZ[1]],
+          position: [rearCornX, socleY, rearCornZ],
           rotation: baseRot,
           isRight: false,
         });
+        const [rearMidX, rearMidZ] = toWorld((runStartProjX + leftEdgeProjX) / 2, rearZ);
         pieces.push({
           id: `socle-rear-left-${leftTerminal.id}`,
           length: leftTerminal.depth,
-          center: [
-            (runStartX + leftX) / 2 + rearZOffset * uZ[0],
-            socleY,
-            (runStartZ + leftZ) / 2 + rearZOffset * uZ[1],
-          ],
+          center: [rearMidX, socleY, rearMidZ],
           rotation: baseRot,
         });
       }
@@ -304,8 +308,7 @@ export function calculateSocleSystem(
           isRight: false,
         });
 
-        const cornLeftX = leftX + 0.6 * uX[0] + frontOffsetZ * uZ[0];
-        const cornLeftZ = leftZ + 0.6 * uX[1] + frontOffsetZ * uZ[1];
+        const [cornLeftX, cornLeftZ] = toWorld(leftEdgeProjX + 0.6, commonFrontSocleZ);
         corners.push({
           id: `socle-corn-left-${leftmostCab.id}`,
           position: [cornLeftX, socleY, cornLeftZ],
@@ -317,8 +320,7 @@ export function calculateSocleSystem(
 
     // Evaluate Right Flank & Terminal Shelves returns
     if (rightTerminal) {
-      const cornRightX = runEndX - 0.6 * uX[0] + frontOffsetZ * uZ[0];
-      const cornRightZ = runEndZ - 0.6 * uX[1] + frontOffsetZ * uZ[1];
+      const [cornRightX, cornRightZ] = toWorld(runEndProjX - 0.6, commonFrontSocleZ);
       corners.push({
         id: `socle-corn-right-${rightTerminal.id}`,
         position: [cornRightX, socleY, cornRightZ],
@@ -327,9 +329,8 @@ export function calculateSocleSystem(
       });
 
       const latDepth = rightTerminal.width - 4;
-      const latCenterZOffset = frontOffsetZ - latDepth / 2;
-      const latRightX = runEndX - 0.6 * uX[0] + latCenterZOffset * uZ[0];
-      const latRightZ = runEndZ - 0.6 * uX[1] + latCenterZOffset * uZ[1];
+      const latCenterZ = commonFrontSocleZ - latDepth / 2;
+      const [latRightX, latRightZ] = toWorld(runEndProjX - 0.6, latCenterZ);
       laterals.push({
         id: `socle-lat-right-${rightTerminal.id}`,
         position: [latRightX, socleY, latRightZ],
@@ -338,24 +339,21 @@ export function calculateSocleSystem(
         isRight: true,
       });
 
-      const rearZOffset = frontOffsetZ - latDepth;
-      const rearCornerX = runEndX + rearZOffset * uZ[0];
-      const rearCornerZ = runEndZ + rearZOffset * uZ[1];
+      const rearZ = commonFrontSocleZ - latDepth;
+      const [rearCornerX, rearCornerZ] = toWorld(runEndProjX, rearZ);
       if (!isPointNearWall(rearCornerX, rearCornerZ, 12)) {
+        const [rearCornX, rearCornZ] = toWorld(runEndProjX - 0.6, rearZ);
         corners.push({
           id: `socle-corn-rear-right-${rightTerminal.id}`,
-          position: [runEndX - 0.6 * uX[0] + rearZOffset * uZ[0], socleY, runEndZ - 0.6 * uX[1] + rearZOffset * uZ[1]],
+          position: [rearCornX, socleY, rearCornZ],
           rotation: baseRot,
           isRight: true,
         });
+        const [rearMidX, rearMidZ] = toWorld((runEndProjX + rightEdgeProjX) / 2, rearZ);
         pieces.push({
           id: `socle-rear-right-${rightTerminal.id}`,
           length: rightTerminal.depth,
-          center: [
-            (runEndX + rightX) / 2 + rearZOffset * uZ[0],
-            socleY,
-            (runEndZ + rightZ) / 2 + rearZOffset * uZ[1],
-          ],
+          center: [rearMidX, socleY, rearMidZ],
           rotation: baseRot,
         });
       }
@@ -380,8 +378,7 @@ export function calculateSocleSystem(
           isRight: true,
         });
 
-        const cornRightX = rightX - 0.6 * uX[0] + frontOffsetZ * uZ[0];
-        const cornRightZ = rightZ - 0.6 * uX[1] + frontOffsetZ * uZ[1];
+        const [cornRightX, cornRightZ] = toWorld(rightEdgeProjX - 0.6, commonFrontSocleZ);
         corners.push({
           id: `socle-corn-right-${rightmostCab.id}`,
           position: [cornRightX, socleY, cornRightZ],

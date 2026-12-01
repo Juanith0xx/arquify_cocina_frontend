@@ -440,6 +440,11 @@ export interface IslandBackConfig {
   sideRightEnabled?: boolean; // Lateral derecho habilitado
   sideDepthCm?: number; // Profundidad ajustable con scroll/slider (mínimo profundidad mueble ~60cm, máx ~90cm cubierta)
   sideHeightMode?: 'to_floor' | 'with_socle'; // Encuentro inferior de los laterales
+  // Configuración cuando la isla combina módulos de distinta profundidad alineados al frente
+  steppedLayoutMode?: 'stepped' | 'flat_deepest'; // 'stepped' (escalonado con placa perpendicular) | 'flat_deepest' (plano corrido al más profundo)
+  stepReturnMaterialMode?: 'same_as_back' | 'countertop' | 'decorative'; // Material de la placa perpendicular de quiebre
+  stepReturnDecorativeColor?: string; // Color/textura independiente para la placa perpendicular
+  stepReturnDecorativeMaterial?: 'melamina' | 'hpl'; // Tablero independiente para la placa perpendicular
 }
 
 export const DEFAULT_ISLAND_BACK_CONFIG: IslandBackConfig = {
@@ -455,5 +460,9 @@ export const DEFAULT_ISLAND_BACK_CONFIG: IslandBackConfig = {
   sideRightEnabled: true,
   sideDepthCm: 60,
   sideHeightMode: 'to_floor',
+  steppedLayoutMode: 'stepped',
+  stepReturnMaterialMode: 'same_as_back',
+  stepReturnDecorativeColor: '#FFFFFF',
+  stepReturnDecorativeMaterial: 'melamina',
 };
 

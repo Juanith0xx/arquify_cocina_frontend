@@ -676,6 +676,87 @@ function computeSafeSegmentLengthsMm(
 }
 
 /**
+ * Determina el descuento (mm) por extremo para la placa trasera de isla cuando existe una tapa lateral
+ * de melamina/HPL cuya profundidad sobrepasa la cara trasera del módulo extremo (voladizo o isla escalonada),
+ * evitando colisión/superposición y dejando la trasera estrictamente de tope contra la cara interior del lateral.
+ */
+export function computeIslandBackPanelEndTrimsMm(
+  run: ContinuousRunInfo,
+  config?: CountertopConfig,
+  islandBackConfig?: IslandBackConfig
+): { leftTrimMm: number; rightTrimMm: number } {
+  if (run.type !== 'island' || !run.cabinets || run.cabinets.length === 0) {
+    return { leftTrimMm: 0, rightTrimMm: 0 };
+  }
+
+  const leftCoverThickMm = run.leftCoverThickMm || 0;
+  const rightCoverThickMm = run.rightCoverThickMm || 0;
+  if (leftCoverThickMm <= 0 && rightCoverThickMm <= 0) {
+    return { leftTrimMm: 0, rightTrimMm: 0 };
+  }
+
+  const firstCab = run.cabinets[0];
+  const lastCab = run.cabinets[run.cabinets.length - 1];
+  const maxCabDepthCm = Math.max(...run.cabinets.map((c) => Number(c.depth) || 60));
+  const hasMixedDepth = run.cabinets.some(
+    (c) => Math.abs((Number(c.depth) || 60) - maxCabDepthCm) > 0.5
+  );
+  const useSteppedMode =
+    hasMixedDepth && (islandBackConfig?.steppedLayoutMode || 'stepped') === 'stepped';
+
+  const isCountertopMaterial = islandBackConfig?.materialType === 'countertop';
+  const runOv = config?.runOverrides?.[run.id];
+  const isWaterLeft =
+    runOv?.waterfallLeft !== undefined
+      ? runOv.waterfallLeft
+      : (config?.islandWaterfallLeft ?? config?.waterfallLeft ?? false);
+  const isWaterRight =
+    runOv?.waterfallRight !== undefined
+      ? runOv.waterfallRight
+      : (config?.islandWaterfallRight ?? config?.waterfallRight ?? false);
+
+  const hasConfigSideLeft =
+    !isCountertopMaterial &&
+    Boolean(islandBackConfig?.sidesEnabled) &&
+    islandBackConfig?.sideLeftEnabled !== false &&
+    !isWaterLeft &&
+    !firstCab?.leftCoverPanel?.enabled;
+  const hasConfigSideRight =
+    !isCountertopMaterial &&
+    Boolean(islandBackConfig?.sidesEnabled) &&
+    islandBackConfig?.sideRightEnabled !== false &&
+    !isWaterRight &&
+    !lastCab?.rightCoverPanel?.enabled;
+
+  const configSideDepthCm = islandBackConfig?.sideDepthCm ?? maxCabDepthCm;
+
+  const leftSideDepthCm = firstCab?.leftCoverPanel?.enabled
+    ? (firstCab.leftCoverPanel.depth || (Number(firstCab.depth) || 60))
+    : hasConfigSideLeft
+      ? configSideDepthCm
+      : 0;
+  const rightSideDepthCm = lastCab?.rightCoverPanel?.enabled
+    ? (lastCab.rightCoverPanel.depth || (Number(lastCab.depth) || 60))
+    : hasConfigSideRight
+      ? configSideDepthCm
+      : 0;
+
+  const leftBackRefDepthCm = useSteppedMode ? (Number(firstCab.depth) || 60) : maxCabDepthCm;
+  const rightBackRefDepthCm = useSteppedMode ? (Number(lastCab.depth) || 60) : maxCabDepthCm;
+
+  return {
+    leftTrimMm:
+      leftCoverThickMm > 0 && leftSideDepthCm > leftBackRefDepthCm + 0.05
+        ? leftCoverThickMm
+        : 0,
+    rightTrimMm:
+      rightCoverThickMm > 0 && rightSideDepthCm > rightBackRefDepthCm + 0.05
+        ? rightCoverThickMm
+        : 0,
+  };
+}
+
+/**
  * Agrupa gabinetes adyacentes y alineados en corridas continuas (runs).
  */
 export function detectContinuousCabinetRuns(
@@ -683,12 +764,45 @@ export function detectContinuousCabinetRuns(
   config?: CountertopConfig,
   walls?: { id: string; start: [number, number]; end: [number, number]; thickness?: number }[],
   architecturalElements?: ArchitecturalElement[],
-  roomConfig?: any
+  roomConfig?: any,
+  islandBackConfig?: IslandBackConfig
 ): ContinuousRunInfo[] {
   const eligible = cabinets.filter(
     (c) => (c.type === 'base' || c.type === 'island') && !c.variant?.startsWith('deco_')
   );
   if (eligible.length === 0) return [];
+
+  const resolveEndCoverThickCm = (
+    cab: CabinetType,
+    side: 'left' | 'right',
+    isIsland: boolean,
+    runId: string
+  ) => {
+    const panel = side === 'left' ? cab.leftCoverPanel : cab.rightCoverPanel;
+    if (panel?.enabled) {
+      return panel.thickness || 1.5;
+    }
+    if (
+      isIsland &&
+      islandBackConfig?.enabled &&
+      islandBackConfig.materialType !== 'countertop' &&
+      islandBackConfig.sidesEnabled
+    ) {
+      const sideEnabled =
+        side === 'left'
+          ? islandBackConfig.sideLeftEnabled !== false
+          : islandBackConfig.sideRightEnabled !== false;
+      const override = config?.runOverrides?.[runId];
+      const isWater =
+        side === 'left'
+          ? (override?.waterfallLeft ?? config?.islandWaterfallLeft ?? config?.waterfallLeft ?? false)
+          : (override?.waterfallRight ?? config?.islandWaterfallRight ?? config?.waterfallRight ?? false);
+      if (sideEnabled && !isWater) {
+        return islandBackConfig.thicknessCm || 1.8;
+      }
+    }
+    return 0;
+  };
 
   const bType = config?.buildingType || 'casa';
   const maxSegmentLengthMm = bType === 'edificio' ? 2000 : 2500;
@@ -697,7 +811,7 @@ export function detectContinuousCabinetRuns(
     const rot = cab.rotation || 0;
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
-    // Three.js: uX = [cos, -sin]
+    // Three.js: uX = [cos, -sin], nFront = [sin, cos]
     const left: [number, number] = [
       cab.position[0] - (cab.width / 2) * cos,
       cab.position[2] + (cab.width / 2) * sin,
@@ -706,7 +820,16 @@ export function detectContinuousCabinetRuns(
       cab.position[0] + (cab.width / 2) * cos,
       cab.position[2] - (cab.width / 2) * sin,
     ];
-    return { left, right, rot, cos, sin };
+    const halfD = (cab.depth || 60) / 2;
+    const frontLeft: [number, number] = [
+      left[0] + halfD * sin,
+      left[1] + halfD * cos,
+    ];
+    const frontRight: [number, number] = [
+      right[0] + halfD * sin,
+      right[1] + halfD * cos,
+    ];
+    return { left, right, frontLeft, frontRight, rot, cos, sin };
   };
 
   const dist = (p1: [number, number], p2: [number, number]) =>
@@ -721,23 +844,31 @@ export function detectContinuousCabinetRuns(
     return isRotAligned && isHeightAligned;
   };
 
-  // Encontrar vecino derecho
+  // Encontrar vecino derecho (en islas admite también contacto en la línea frontal cuando difieren en profundidad)
   const findRightNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { right } = getFlanks(cab);
+    if (!cab.position) return undefined;
+    const { right, frontRight } = getFlanks(cab);
     return list.find((other) => {
-      if (other.id === cab.id || !areCollinear(cab, other)) return false;
+      if (other.id === cab.id || !other.position || !areCollinear(cab, other)) return false;
       const otherFlanks = getFlanks(other);
-      return dist(right, otherFlanks.left) < 4.5;
+      return (
+        dist(right, otherFlanks.left) < 4.5 ||
+        (cab.type === 'island' && dist(frontRight, otherFlanks.frontLeft) < 4.5)
+      );
     });
   };
 
   // Encontrar vecino izquierdo
   const findLeftNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { left } = getFlanks(cab);
+    if (!cab.position) return undefined;
+    const { left, frontLeft } = getFlanks(cab);
     return list.find((other) => {
-      if (other.id === cab.id || !areCollinear(cab, other)) return false;
+      if (other.id === cab.id || !other.position || !areCollinear(cab, other)) return false;
       const otherFlanks = getFlanks(other);
-      return dist(left, otherFlanks.right) < 4.5;
+      return (
+        dist(left, otherFlanks.right) < 4.5 ||
+        (cab.type === 'island' && dist(frontLeft, otherFlanks.frontRight) < 4.5)
+      );
     });
   };
 
@@ -772,7 +903,10 @@ export function detectContinuousCabinetRuns(
       const overhangRear = isIsland
         ? (config?.islandOverhangBackCm ?? config?.islandOverhangCm ?? config?.overhangBackCm ?? 30)
         : 0; // Muebles base contra muro SIEMPRE tienen 0 mm de voladizo posterior
-      const depthMm = Math.round(((chain[0].depth || 60) + overhangFront + overhangRear) * 10);
+      const baseRunDepthCm = isIsland
+        ? Math.max(...chain.map((c) => c.depth || 60))
+        : (chain[0].depth || 60);
+      const depthMm = Math.round((baseRunDepthCm + overhangFront + overhangRear) * 10);
       // Altura exacta de la cara superior de los gabinetes de la corrida (apoyo real sin flotar)
       const cabTopCm = Math.max(
         ...chain.map((c) =>
@@ -780,10 +914,11 @@ export function detectContinuousCabinetRuns(
         )
       );
       const heightMm = Math.round(cabTopCm * 10);
+      const runId = `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`;
       const firstCab = chain[0];
       const lastCab = chain[chain.length - 1];
-      const leftCoverThickCm = firstCab.leftCoverPanel?.enabled ? (firstCab.leftCoverPanel.thickness || 1.5) : 0;
-      const rightCoverThickCm = lastCab.rightCoverPanel?.enabled ? (lastCab.rightCoverPanel.thickness || 1.5) : 0;
+      const leftCoverThickCm = resolveEndCoverThickCm(firstCab, 'left', isIsland, runId);
+      const rightCoverThickCm = resolveEndCoverThickCm(lastCab, 'right', isIsland, runId);
       const leftCoverThickMm = Math.round(leftCoverThickCm * 10);
       const rightCoverThickMm = Math.round(rightCoverThickCm * 10);
 
@@ -796,14 +931,31 @@ export function detectContinuousCabinetRuns(
       const runCos = Math.cos(runRot);
       const runSin = Math.sin(runRot);
 
+      // En corridas isla con profundidades mixtas alineadas al frente, proyectar flancos desde la línea frontal común
+      // hacia el eje central de baseRunDepthCm para evitar desplazar o sesgar la cubierta continua
+      const hasMixedIslandDepth =
+        isIsland && chain.some((c) => Math.abs((c.depth || 60) - (chain[0].depth || 60)) > 0.5);
+      const baseStartFlank: [number, number] = hasMixedIslandDepth
+        ? [
+            firstFlanks.frontLeft[0] - (baseRunDepthCm / 2) * runSin,
+            firstFlanks.frontLeft[1] - (baseRunDepthCm / 2) * runCos,
+          ]
+        : firstFlanks.left;
+      const baseEndFlank: [number, number] = hasMixedIslandDepth
+        ? [
+            lastFlanks.frontRight[0] - (baseRunDepthCm / 2) * runSin,
+            lastFlanks.frontRight[1] - (baseRunDepthCm / 2) * runCos,
+          ]
+        : lastFlanks.right;
+
       // Flancos exteriores extendidos por el espesor de las tapas laterales
       const effectiveStartFlank: [number, number] = [
-        firstFlanks.left[0] - leftCoverThickCm * runCos,
-        firstFlanks.left[1] + leftCoverThickCm * runSin,
+        baseStartFlank[0] - leftCoverThickCm * runCos,
+        baseStartFlank[1] + leftCoverThickCm * runSin,
       ];
       const effectiveEndFlank: [number, number] = [
-        lastFlanks.right[0] + rightCoverThickCm * runCos,
-        lastFlanks.right[1] - rightCoverThickCm * runSin,
+        baseEndFlank[0] + rightCoverThickCm * runCos,
+        baseEndFlank[1] - rightCoverThickCm * runSin,
       ];
 
       const runCabIds = new Set(chain.map((c) => c.id));
@@ -829,7 +981,6 @@ export function detectContinuousCabinetRuns(
         config
       );
 
-      const runId = `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`;
       const centerWorld: [number, number, number] = [
         (effectiveStartFlank[0] + effectiveEndFlank[0]) / 2,
         chain[0].position[1] + chain[0].height / 2,
@@ -887,8 +1038,9 @@ export function detectContinuousCabinetRuns(
     const cabTopCm = cab.position ? cab.position[1] + cab.height / 2 : cab.height || 85;
     const heightMm = Math.round(cabTopCm * 10);
 
-    const leftCoverThickCm = cab.leftCoverPanel?.enabled ? (cab.leftCoverPanel.thickness || 1.5) : 0;
-    const rightCoverThickCm = cab.rightCoverPanel?.enabled ? (cab.rightCoverPanel.thickness || 1.5) : 0;
+    const runId = `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`;
+    const leftCoverThickCm = resolveEndCoverThickCm(cab, 'left', isIsland, runId);
+    const rightCoverThickCm = resolveEndCoverThickCm(cab, 'right', isIsland, runId);
     const leftCoverThickMm = Math.round(leftCoverThickCm * 10);
     const rightCoverThickMm = Math.round(rightCoverThickCm * 10);
 
@@ -923,7 +1075,7 @@ export function detectContinuousCabinetRuns(
     ];
 
     runs.push({
-      id: `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`,
+      id: runId,
       name: `Mueble Aislado (${totalLengthMm} mm)`,
       type: isIsland ? 'island' : 'base',
       cabinets: [cab],
@@ -1045,7 +1197,9 @@ export function detectContinuousCabinetRuns(
       run.overhangRearMm = Math.round(override.overhangBackCm * 10);
     }
     // Re-calcular depthMm si cambiaron los voladizos
-    const cabDepth = run.cabinets[0]?.depth || 60;
+    const cabDepth = isIsland
+      ? Math.max(...run.cabinets.map((c) => c.depth || 60))
+      : (run.cabinets[0]?.depth || 60);
     run.depthMm = Math.round(cabDepth * 10) + (run.overhangFrontMm || 0) + (run.overhangRearMm || 0);
   }
 
@@ -1260,7 +1414,7 @@ export function generateCountertopPieces(
   const maxSegmentLengthMm = config.buildingType === 'edificio' ? 2000 : 2500;
   const pieces: CountertopPiece[] = [];
 
-  const continuousRuns = detectContinuousCabinetRuns(cabinets, config, walls, architecturalElements, roomConfig);
+  const continuousRuns = detectContinuousCabinetRuns(cabinets, config, walls, architecturalElements, roomConfig, islandBackConfig);
   if (continuousRuns.length === 0) return null;
 
   let pieceCounter = 1;
@@ -1547,7 +1701,8 @@ export function generateCountertopPieces(
 
     // 5. Panel Trasero Trasdosado Continuo de Isla (en material de cubierta, siempre a piso)
     if (isIsland && islandBackConfig?.enabled && islandBackConfig.materialType === 'countertop') {
-      const panelLengthMm = run.totalLengthMm;
+      const { leftTrimMm, rightTrimMm } = computeIslandBackPanelEndTrimsMm(run, config, islandBackConfig);
+      const panelLengthMm = Math.max(100, run.totalLengthMm - leftTrimMm - rightTrimMm);
       const panelHeightMm = run.heightMm; // estrictamente a piso
       pieces.push({
         id: `${prefix}-TRASERA-ISLA`,

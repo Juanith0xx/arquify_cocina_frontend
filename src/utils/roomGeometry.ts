@@ -11,6 +11,7 @@ export interface RoomConfig {
   wallHeight: number; // cm (ej. 250)
   wallThickness: number; // cm (ej. 20)
   vertices: RoomVertex[];
+  courtyards?: RoomVertex[][]; // Huecos interiores (patios interiores / patios de luz 100% cerrados)
 }
 
 export interface WallSegmentData {
@@ -344,71 +345,77 @@ export function adjustWallLengthOrthogonal(
   return updated;
 }
 
-// Endereza cualquier polígono a ángulos estrictos de 90°
+// Endereza cualquier polígono a ángulos estrictos de 90° preservando orientación, orden de vértices y medidas reales
 export function orthogonalizePolygon(vertices: RoomVertex[], snapModuleCm = 5): RoomVertex[] {
   const n = vertices.length;
   if (n < 3) return vertices;
 
-  // Si es un rectángulo estándar de 4 vértices
-  if (n === 4) {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    vertices.forEach((v) => {
-      if (v.x < minX) minX = v.x;
-      if (v.x > maxX) maxX = v.x;
-      if (v.y < minY) minY = v.y;
-      if (v.y > maxY) maxY = v.y;
+  const snapCoord = (val: number): number =>
+    snapModuleCm <= 1
+      ? Math.round(val * 10) / 10
+      : Math.round(val / snapModuleCm) * snapModuleCm;
+
+  // Para polígonos rectilíneos de vértices pares (rectángulo 4, forma en L 6, forma en U 8, etc.),
+  // proyectar cada arista a su eje dominante alternado (H/V/H/V...) e intersectar aristas contiguas.
+  // Esto garantiza 90° exactos en todas las esquinas (incluido el cierre vN->v1) sin espejar,
+  // sin rotar, sin reordenar etiquetas de muro (A, B, C...) y sin inventar proporciones fijas.
+  if (n >= 4 && n % 2 === 0) {
+    let costEvenHorizontal = 0;
+    let costEvenVertical = 0;
+
+    for (let i = 0; i < n; i++) {
+      const cur = vertices[i];
+      const next = vertices[(i + 1) % n];
+      const absDx = Math.abs(next.x - cur.x);
+      const absDy = Math.abs(next.y - cur.y);
+
+      if (i % 2 === 0) {
+        costEvenHorizontal += absDy;
+        costEvenVertical += absDx;
+      } else {
+        costEvenHorizontal += absDx;
+        costEvenVertical += absDy;
+      }
+    }
+
+    const evenIsHorizontal = costEvenHorizontal <= costEvenVertical;
+    const edgeCoords: number[] = new Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const cur = vertices[i];
+      const next = vertices[(i + 1) % n];
+      const isHorizontal = i % 2 === 0 ? evenIsHorizontal : !evenIsHorizontal;
+      edgeCoords[i] = snapCoord(isHorizontal ? (cur.y + next.y) / 2 : (cur.x + next.x) / 2);
+    }
+
+    const candidate: RoomVertex[] = vertices.map((v, i) => {
+      const prevEdgeIdx = (i - 1 + n) % n;
+      const prevIsHorizontal = prevEdgeIdx % 2 === 0 ? evenIsHorizontal : !evenIsHorizontal;
+      const x = prevIsHorizontal ? edgeCoords[i] : edgeCoords[prevEdgeIdx];
+      const y = prevIsHorizontal ? edgeCoords[prevEdgeIdx] : edgeCoords[i];
+      return {
+        id: v.id || `v${i + 1}`,
+        x,
+        y,
+      };
     });
 
-    const w = Math.max(snapModuleCm * 2, Math.round((maxX - minX) / snapModuleCm) * snapModuleCm);
-    const h = Math.max(snapModuleCm * 2, Math.round((maxY - minY) / snapModuleCm) * snapModuleCm);
-
-    return [
-      { id: vertices[0].id || 'v1', x: -w / 2, y: -h / 2 },
-      { id: vertices[1].id || 'v2', x: w / 2, y: -h / 2 },
-      { id: vertices[2].id || 'v3', x: w / 2, y: h / 2 },
-      { id: vertices[3].id || 'v4', x: -w / 2, y: h / 2 },
-    ];
-  }
-
-  // Si es una forma en L (6 vértices)
-  if (n === 6) {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    vertices.forEach((v) => {
-      if (v.x < minX) minX = v.x;
-      if (v.x > maxX) maxX = v.x;
-      if (v.y < minY) minY = v.y;
-      if (v.y > maxY) maxY = v.y;
+    const minSegLen = Math.max(1, snapModuleCm);
+    const hasCollapsedEdge = candidate.some((cur, i) => {
+      const next = candidate[(i + 1) % n];
+      return distanceBetween(cur, next) < minSegLen;
     });
 
-    const totalW = Math.max(snapModuleCm * 3, Math.round((maxX - minX) / snapModuleCm) * snapModuleCm);
-    const totalH = Math.max(snapModuleCm * 3, Math.round((maxY - minY) / snapModuleCm) * snapModuleCm);
-    const wingW = Math.max(snapModuleCm, Math.round(totalW * 0.45 / snapModuleCm) * snapModuleCm);
-    const wingH = Math.max(snapModuleCm, Math.round(totalH * 0.50 / snapModuleCm) * snapModuleCm);
-
-    const halfW = totalW / 2;
-    const halfH = totalH / 2;
-
-    return [
-      { id: 'v1', x: -halfW, y: -halfH },
-      { id: 'v2', x: halfW - wingW, y: -halfH },
-      { id: 'v3', x: halfW - wingW, y: -halfH + wingH },
-      { id: 'v4', x: halfW, y: -halfH + wingH },
-      { id: 'v5', x: halfW, y: halfH },
-      { id: 'v6', x: -halfW, y: halfH },
-    ];
+    if (!hasCollapsedEdge && calculatePolygonArea(candidate) > 0) {
+      return centerVertices(candidate);
+    }
   }
 
-  // Para polígonos generales, iterar proyectando cada arista a su eje dominante a 90°
+  // Para polígonos generales (vértices impares o con aristas colineales), proyectar cada arista a su eje dominante
   const snapped = vertices.map((v) => ({
     ...v,
-    x: Math.round(v.x / snapModuleCm) * snapModuleCm,
-    y: Math.round(v.y / snapModuleCm) * snapModuleCm,
+    x: snapCoord(v.x),
+    y: snapCoord(v.y),
   }));
 
   for (let i = 0; i < n; i++) {

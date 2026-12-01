@@ -76,6 +76,8 @@ export type ToolMode =
   | 'place_island_2_drawers_1_pot'
   | 'place_island_1_door'
   | 'place_island_2_doors'
+  | 'place_island_sink_2_doors'
+  | 'place_island_cooktop_3_drawers'
   | 'place_island_wine_rack'
   | 'place_closet_hanger'
   | 'place_closet_mixed'
@@ -196,8 +198,12 @@ export function getCabinetLabel(cab: Partial<CabinetType>, index: number): strin
   if (cab.variant === 'deco_plant') return 'Planta Interior';
   if (cab.variant === 'deco_dishwasher') return 'Lavavajillas FDV Active 12C';
   if (cab.variant === 'sink_u_drawer') return 'Fregadero Cajón en U';
-  if (cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') return 'Base Lavaplatos (2 Puertas)';
-  if (cab.variant === 'base_cooktop_3_drawers' || cab.variant === 'cooktop_3_drawers') return 'Base Encimera (3 Cajones, 1° Fijo)';
+  if (cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') {
+    return cab.type === 'island' ? 'Isla Lavaplatos (2 Puertas)' : 'Base Lavaplatos (2 Puertas)';
+  }
+  if (cab.variant === 'base_cooktop_3_drawers' || cab.variant === 'cooktop_3_drawers') {
+    return cab.type === 'island' ? 'Isla Encimera (3 Cajones, 1° Fijo)' : 'Base Encimera (3 Cajones, 1° Fijo)';
+  }
   if (cab.variant === 'corner_l' || cab.variant === 'base_corner_l') return 'Esquinero en L (90x90)';
   if (cab.variant?.startsWith('wall_corner_blind')) return 'Aéreo Esquinero Ciego';
   if (cab.variant?.startsWith('corner_blind')) return 'Esquinero Ciego';
@@ -379,6 +385,7 @@ interface KitchenState {
   setCountertopSink: (model: SinkModelId, cabinetId?: string | null) => { success: boolean; error?: string };
   setCountertopCooktop: (model: CooktopModelId, cabinetId?: string | null) => { success: boolean; error?: string };
   updateQstoneCatalogItemPrice: (id: string, priceM2Clp: number) => void;
+  setQstoneCatalog: (items: QstoneProductItem[]) => void;
   addQstoneCatalogItem: (item: QstoneProductItem) => void;
   updateQstoneCatalogItem: (id: string, updates: Partial<QstoneProductItem>) => void;
   removeQstoneCatalogItem: (id: string) => void;
@@ -450,22 +457,35 @@ function resolveCabinetsWithResize(
     updatedTarget.width = Math.min(30, Math.max(15, updatedTarget.width));
   }
 
-  // Helper to get left and right flanks in XZ
+  // Helper to get left and right flanks in XZ (Three.js: uX = [cos, -sin], nFront = [sin, cos])
   const getFlanks = (cab: CabinetType) => {
-    const cCos = Math.cos(cab.rotation || 0);
-    const cSin = Math.sin(cab.rotation || 0);
+    const rot = cab.rotation || 0;
+    const cCos = Math.cos(rot);
+    const cSin = Math.sin(rot);
     const left: [number, number] = [
       cab.position[0] - (cab.width / 2) * cCos,
-      cab.position[2] - (cab.width / 2) * cSin,
+      cab.position[2] + (cab.width / 2) * cSin,
     ];
     const right: [number, number] = [
       cab.position[0] + (cab.width / 2) * cCos,
-      cab.position[2] + (cab.width / 2) * cSin,
+      cab.position[2] - (cab.width / 2) * cSin,
     ];
-    return { left, right };
+    const halfD = (cab.depth || 60) / 2;
+    const frontLeft: [number, number] = [
+      left[0] + halfD * cSin,
+      left[1] + halfD * cCos,
+    ];
+    const frontRight: [number, number] = [
+      right[0] + halfD * cSin,
+      right[1] + halfD * cCos,
+    ];
+    return { left, right, frontLeft, frontRight };
   };
 
   const dist = (p1: [number, number], p2: [number, number]) => Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+
+  const isAlignedRotation = (c1: CabinetType, c2: CabinetType) =>
+    Math.cos((c1.rotation || 0) - (c2.rotation || 0)) > 0.92;
 
   // Helper to check if two cabinets share vertical space (overlap along Y axis > 10 cm)
   const hasVerticalOverlap = (c1: CabinetType, c2: CabinetType) => {
@@ -476,25 +496,37 @@ function resolveCabinetsWithResize(
     return (Math.min(max1, max2) - Math.max(min1, min2)) > 10;
   };
 
-  // Find left neighbor of a cabinet
+  // Find left neighbor of a cabinet (en islas admite contacto por línea frontal cuando difieren en profundidad)
   const findLeftNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { left } = getFlanks(cab);
+    const { left, frontLeft } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id) return false;
       if (!hasVerticalOverlap(cab, other)) return false;
       const otherFlanks = getFlanks(other);
-      return dist(left, otherFlanks.right) < 4;
+      return (
+        dist(left, otherFlanks.right) < 4 ||
+        (cab.type === 'island' &&
+          other.type === 'island' &&
+          isAlignedRotation(cab, other) &&
+          dist(frontLeft, otherFlanks.frontRight) < 4.5)
+      );
     });
   };
 
-  // Find right neighbor of a cabinet
+  // Find right neighbor of a cabinet (en islas admite contacto por línea frontal cuando difieren en profundidad)
   const findRightNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { right } = getFlanks(cab);
+    const { right, frontRight } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id) return false;
       if (!hasVerticalOverlap(cab, other)) return false;
       const otherFlanks = getFlanks(other);
-      return dist(right, otherFlanks.left) < 4;
+      return (
+        dist(right, otherFlanks.left) < 4 ||
+        (cab.type === 'island' &&
+          other.type === 'island' &&
+          isAlignedRotation(cab, other) &&
+          dist(frontRight, otherFlanks.frontLeft) < 4.5)
+      );
     });
   };
 
@@ -541,14 +573,19 @@ function resolveCabinetsWithResize(
       const rot = target.rotation || 0;
       const sin = Math.sin(rot);
       const cos = Math.cos(rot);
-      // For wall, base, tall, and deco cabinets (except freestanding islands):
-      // The rear face is at center - (depth/2)*[sin, cos].
-      // To keep the rear face stationary against the wall, center moves forward by (deltaD/2)*[sin, cos].
+      // For wall, base, tall, and deco cabinets: keep the rear face stationary against the wall (+deltaD/2 * [sin, cos]).
+      // For freestanding islands: keep the front face (doors/drawers line) stationary (-deltaD/2 * [sin, cos]).
       if (updatedTarget.type !== 'island') {
         updatedTarget.position = [
           updatedTarget.position[0] + (deltaD / 2) * sin,
           updatedTarget.position[1],
           updatedTarget.position[2] + (deltaD / 2) * cos,
+        ];
+      } else {
+        updatedTarget.position = [
+          updatedTarget.position[0] - (deltaD / 2) * sin,
+          updatedTarget.position[1],
+          updatedTarget.position[2] - (deltaD / 2) * cos,
         ];
       }
 
@@ -582,7 +619,7 @@ function resolveCabinetsWithResize(
   const rot = target.rotation || 0;
   const cos = Math.cos(rot);
   const sin = Math.sin(rot);
-  const u: [number, number] = [cos, sin];
+  const u: [number, number] = [cos, -sin];
 
   // Build left chain (all continuous neighbors to the left)
   const leftChain: CabinetType[] = [];
@@ -1241,20 +1278,68 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         let changedCountertop = false;
         let newWaterfallLeft = state.countertopConfig.waterfallLeft;
         let newWaterfallRight = state.countertopConfig.waterfallRight;
+        let newIslandWaterfallLeft = state.countertopConfig.islandWaterfallLeft;
+        let newIslandWaterfallRight = state.countertopConfig.islandWaterfallRight;
+        let newBaseWaterfallLeft = state.countertopConfig.baseWaterfallLeft;
+        let newBaseWaterfallRight = state.countertopConfig.baseWaterfallRight;
+        let nextRunOverrides = state.countertopConfig.runOverrides;
+        const isIslandCab = targetCab?.type === 'island';
+        const runPrefix = isIslandCab ? 'ISL-' : 'BASE-';
 
-        if (updates.leftCoverPanel?.enabled && state.countertopConfig.waterfallLeft) {
-          newWaterfallLeft = false;
-          changedCountertop = true;
+        if (updates.leftCoverPanel?.enabled) {
+          if (state.countertopConfig.waterfallLeft) {
+            newWaterfallLeft = false;
+            changedCountertop = true;
+          }
+          if (isIslandCab && state.countertopConfig.islandWaterfallLeft) {
+            newIslandWaterfallLeft = false;
+            changedCountertop = true;
+          }
+          if (!isIslandCab && state.countertopConfig.baseWaterfallLeft) {
+            newBaseWaterfallLeft = false;
+            changedCountertop = true;
+          }
+          if (nextRunOverrides) {
+            for (const [rId, ov] of Object.entries(nextRunOverrides)) {
+              if (rId.startsWith(runPrefix) && ov?.waterfallLeft) {
+                nextRunOverrides = { ...nextRunOverrides, [rId]: { ...ov, waterfallLeft: false } };
+                changedCountertop = true;
+              }
+            }
+          }
         }
-        if (updates.rightCoverPanel?.enabled && state.countertopConfig.waterfallRight) {
-          newWaterfallRight = false;
-          changedCountertop = true;
+        if (updates.rightCoverPanel?.enabled) {
+          if (state.countertopConfig.waterfallRight) {
+            newWaterfallRight = false;
+            changedCountertop = true;
+          }
+          if (isIslandCab && state.countertopConfig.islandWaterfallRight) {
+            newIslandWaterfallRight = false;
+            changedCountertop = true;
+          }
+          if (!isIslandCab && state.countertopConfig.baseWaterfallRight) {
+            newBaseWaterfallRight = false;
+            changedCountertop = true;
+          }
+          if (nextRunOverrides) {
+            for (const [rId, ov] of Object.entries(nextRunOverrides)) {
+              if (rId.startsWith(runPrefix) && ov?.waterfallRight) {
+                nextRunOverrides = { ...nextRunOverrides, [rId]: { ...ov, waterfallRight: false } };
+                changedCountertop = true;
+              }
+            }
+          }
         }
         if (changedCountertop) {
           nextCountertopConfig = {
             ...state.countertopConfig,
             waterfallLeft: newWaterfallLeft,
             waterfallRight: newWaterfallRight,
+            islandWaterfallLeft: newIslandWaterfallLeft,
+            islandWaterfallRight: newIslandWaterfallRight,
+            baseWaterfallLeft: newBaseWaterfallLeft,
+            baseWaterfallRight: newBaseWaterfallRight,
+            ...(nextRunOverrides !== state.countertopConfig.runOverrides ? { runOverrides: nextRunOverrides } : {}),
           };
         }
       }
@@ -1581,7 +1666,64 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       if (next.materialType === 'countertop') {
         next.heightMode = 'to_floor';
       }
-      return { islandBackConfig: next };
+      // Al activar costados laterales de melamina/HPL, desactivar cascadas laterales de cuarzo en los flancos correspondientes
+      let nextCountertopConfig = state.countertopConfig;
+      if (next.enabled && next.materialType !== 'countertop' && next.sidesEnabled) {
+        let changed = false;
+        let newWaterfallLeft = state.countertopConfig.waterfallLeft;
+        let newWaterfallRight = state.countertopConfig.waterfallRight;
+        let newIslandWaterfallLeft = state.countertopConfig.islandWaterfallLeft;
+        let newIslandWaterfallRight = state.countertopConfig.islandWaterfallRight;
+        let nextRunOverrides = state.countertopConfig.runOverrides;
+
+        if (next.sideLeftEnabled !== false) {
+          if (state.countertopConfig.islandWaterfallLeft) {
+            newIslandWaterfallLeft = false;
+            changed = true;
+          }
+          if (state.countertopConfig.waterfallLeft) {
+            newWaterfallLeft = false;
+            changed = true;
+          }
+          if (nextRunOverrides) {
+            for (const [rId, ov] of Object.entries(nextRunOverrides)) {
+              if (rId.startsWith('ISL-') && ov?.waterfallLeft) {
+                nextRunOverrides = { ...nextRunOverrides, [rId]: { ...ov, waterfallLeft: false } };
+                changed = true;
+              }
+            }
+          }
+        }
+        if (next.sideRightEnabled !== false) {
+          if (state.countertopConfig.islandWaterfallRight) {
+            newIslandWaterfallRight = false;
+            changed = true;
+          }
+          if (state.countertopConfig.waterfallRight) {
+            newWaterfallRight = false;
+            changed = true;
+          }
+          if (nextRunOverrides) {
+            for (const [rId, ov] of Object.entries(nextRunOverrides)) {
+              if (rId.startsWith('ISL-') && ov?.waterfallRight) {
+                nextRunOverrides = { ...nextRunOverrides, [rId]: { ...ov, waterfallRight: false } };
+                changed = true;
+              }
+            }
+          }
+        }
+        if (changed) {
+          nextCountertopConfig = {
+            ...state.countertopConfig,
+            waterfallLeft: newWaterfallLeft,
+            waterfallRight: newWaterfallRight,
+            islandWaterfallLeft: newIslandWaterfallLeft,
+            islandWaterfallRight: newIslandWaterfallRight,
+            ...(nextRunOverrides !== state.countertopConfig.runOverrides ? { runOverrides: nextRunOverrides } : {}),
+          };
+        }
+      }
+      return { islandBackConfig: next, countertopConfig: nextCountertopConfig };
     }),
   updateQstoneCatalogItemPrice: (id, priceM2Clp) =>
     set((state) => ({
@@ -1589,6 +1731,28 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         item.id === id ? { ...item, priceM2Clp } : item
       ),
     })),
+  setQstoneCatalog: (items) =>
+    set((state) => {
+      if (items.length === 0) {
+        return { qstoneCatalog: state.qstoneCatalog.slice(0, 1) };
+      }
+      const currentId = state.countertopConfig.selectedProductId;
+      const matched =
+        items.find((p) => p.id === currentId) ||
+        items.find((p) => p.id === `tex-${currentId}` || `tex-${p.id}` === currentId);
+      const nextSelectedId = matched ? matched.id : items[0].id;
+      return {
+        qstoneCatalog: items,
+        ...(nextSelectedId !== currentId
+          ? {
+              countertopConfig: {
+                ...state.countertopConfig,
+                selectedProductId: nextSelectedId,
+              },
+            }
+          : {}),
+      };
+    }),
   addQstoneCatalogItem: (item) =>
     set((state) => ({
       qstoneCatalog: [
@@ -1630,7 +1794,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         valid: false,
         minWidth: spec.minCabinetWidthCm,
         actualWidth: cab.width,
-        reason: 'El lavaplatos solo puede cargarse en un Mueble Base Lavaplatos de 2 Puertas.',
+        reason: 'El lavaplatos solo puede cargarse en un Mueble Base o Isla Lavaplatos de 2 Puertas.',
       };
     }
 
@@ -1670,7 +1834,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         valid: false,
         minWidth: spec.minCabinetWidthCm,
         actualWidth: cab.width,
-        reason: 'La encimera solo puede cargarse en un Mueble Base Encimera (3 Cajones con primer cajón fijo).',
+        reason: 'La encimera solo puede cargarse en un Mueble Base o Isla Encimera (3 Cajones con primer cajón fijo).',
       };
     }
 
@@ -1973,6 +2137,9 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       cabinets: [],
       activeCabinetId: null,
       activeWallId: null,
+      architecturalElements: [],
+      activeArchElementId: null,
+      draggingArchElementId: null,
       walls: defaultWalls,
       roomConfig: defaultRoom,
       wallColor: '#E2E8F0',

@@ -6,6 +6,13 @@ import { calculateSocleSystem } from './kitchenSocle';
 import { calculateGolaSystem } from './kitchenGola';
 import { HANDLE_CATALOG, FINISH_LABELS } from '../types/handle';
 import { getFriendlyColorName } from './colorNames';
+import {
+  HAFELE_MINIFIX_SPEC,
+  computeEdgeMinifixLayout,
+  computeBackPanelMinifixLayout,
+  computeDurolacBackRailCenterYsMm,
+  isCabinetDurolacBack,
+} from './minifixSystemRules';
 
 // Parámetros técnicos de herrajes según marca (igualados con el configurador de closets)
 export const HARDWARE_SPECS = {
@@ -165,7 +172,7 @@ export function isCabinetWithDoors(cab: CabinetType): boolean {
     v === 'closet_2_doors' ||
     v === 'closet_inner_drawers' ||
     (cab.type === 'closet' && Boolean(cab.hasDoors)) ||
-    (cab.type === 'island' && (v === '1_door' || v === '2_doors')) ||
+    (cab.type === 'island' && (v === '1_door' || v === '2_doors' || v === 'sink_2_doors' || v === 'base_sink_2_doors')) ||
     (cab.type === 'wall' && (v === '1_door' || v === '2_doors' || !cab.variant)) ||
     (cab.type === 'base' && (v === '1_door' || v === '2_doors' || !cab.variant))
   );
@@ -460,7 +467,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
     // 1. Laterales (Sides)
     const isBaseGola = (kState.golaSystem === 'aluminum' || kState.golaSystem === 'black') && (cab.type === 'base' || cab.type === 'island');
     const isTallSplitGola = (kState.golaSystem === 'aluminum' || kState.golaSystem === 'black') && cab.type === 'tall' && (cab.variant === 'tall_split_2_doors' || cab.variant === 'tall_oven_micro' || cab.variant === 'tall_oven_vent');
-    const hasGolaC = isBaseGola && (cab.variant === '1_door_1_drawer' || cab.variant === '2_pot_drawers' || cab.variant === '4_drawers' || cab.variant === '2_drawers_1_pot');
+    const hasGolaC = isBaseGola && (cab.variant === '1_door_1_drawer' || cab.variant === '2_pot_drawers' || cab.variant === '4_drawers' || cab.variant === '2_drawers_1_pot' || cab.variant === 'base_cooktop_3_drawers' || cab.variant === 'cooktop_3_drawers');
     const isWineRack = cab.variant?.includes('wine_rack') || cab.variant === 'base_wine_rack' || cab.variant === 'wall_wine_rack' || cab.variant === 'tall_wine_rack' || cab.variant === 'island_wine_rack';
     const isOpen = cab.variant === 'open' || cab.variant === 'tall_open' || cab.variant === 'wall_open' || (cab.type === 'closet' && !cab.hasDoors && cab.variant !== 'closet_2_doors' && cab.variant !== 'closet_inner_drawers');
     const hasFronts = !isWineRack && !isOpen;
@@ -497,8 +504,8 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
       const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island' || cab.type === 'closet';
       const coverExtend = cab.leftCoverPanel.extendToFloor && isBaseOrTall;
       const coverH = coverExtend ? h : cabH;
-      // La tapa lateral vista enrasa con los frentes en la profundidad total
-      const coverDepth = (hasFronts || isWineRack) ? d : effectiveDepth;
+      // La tapa lateral vista enrasa con los frentes en la profundidad total (o usa profundidad personalizada de isla)
+      const coverDepth = cab.leftCoverPanel.depth || ((hasFronts || isWineRack) ? d : effectiveDepth);
       const coverMat = cab.leftCoverPanel.color || cab.doorColor || state.doorColor;
 
       parts.push({
@@ -520,7 +527,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
       const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island' || cab.type === 'closet';
       const coverExtend = cab.rightCoverPanel.extendToFloor && isBaseOrTall;
       const coverH = coverExtend ? h : cabH;
-      const coverDepth = (hasFronts || isWineRack) ? d : effectiveDepth;
+      const coverDepth = cab.rightCoverPanel.depth || ((hasFronts || isWineRack) ? d : effectiveDepth);
       const coverMat = cab.rightCoverPanel.color || cab.doorColor || state.doorColor;
 
       parts.push({
@@ -2772,21 +2779,56 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
             wallCabinetsCount += 1;
         }
 
-        // Fijaciones estructurales por módulo
-        const fixPoints = (cab.type === 'tall' || cab.type === 'closet') ? 36 : (cab.type === 'wall' ? 16 : 20);
-        if (state.assemblyType === 'minifix') {
-            totalStructureMinifix += fixPoints;
-            totalStructureDowels += fixPoints * 2; // 2 tarugos por cada perno minifix de apoyo
-        } else {
-            totalStructureScrews += fixPoints;
-            totalStructureDowels += 8; // Guías de tarugo para alineación
-        }
-
         // Bisagras y Sistemas Elevadores (Criterio técnico por altura de puerta: <=900mm: 2, <=1500mm: 3, <=2000mm: 4, >2000mm: 5)
         const gap = 0.3;
         const isBaseOrIslandCab = cab.type === 'base' || cab.type === 'island';
         const cabLegsH = (isBaseOrIslandCab || cab.type === 'tall' || cab.type === 'closet') ? ((cab.type === 'closet' ? (cab.closetSocleHeight ?? 7) : (kState.socleHeight ?? 10))) : 0;
         const cabBodyH = cab.height - cabLegsH;
+
+        // Fijaciones estructurales por módulo (cálculo exacto Häfele Minifix C100 + Tarugos Ø8x30mm)
+        const fixPoints = (cab.type === 'tall' || cab.type === 'closet') ? 36 : (cab.type === 'wall' ? 16 : 20);
+        if (state.assemblyType === 'minifix') {
+            const thCm = state.thickness || 1.5;
+            const thMm = Math.round(thCm * 10);
+            const isWineRack = cab.variant?.includes('wine_rack') || cab.variant === 'base_wine_rack' || cab.variant === 'wall_wine_rack' || cab.variant === 'tall_wine_rack' || cab.variant === 'island_wine_rack';
+            const effDepthMm = Math.round((cab.depth - (isWineRack ? 0 : thCm)) * 10);
+            const innerWMm = Math.max(0, Math.round((cab.width - thCm * 2) * 10));
+            const ctCfg = kState.countertopConfig;
+            const selCtProd = kState.qstoneCatalog?.find(p => p.id === ctCfg?.selectedProductId);
+            const cabHasFullTop = !isBaseOrIslandCab || Boolean(ctCfg?.enabled && selCtProd?.materialType === 'sinterizado');
+            const innerHMm = Math.max(0, Math.round((cabBodyH - thCm * (cabHasFullTop ? 2 : 1)) * 10));
+
+            // 1) Piso a ambos laterales
+            const floorEnd = computeEdgeMinifixLayout(effDepthMm, 'dowel_outer');
+            totalStructureMinifix += floorEnd.minifixCount * 2;
+            totalStructureDowels += floorEnd.dowelCount * 2;
+
+            // 2) Techo completo o Barra Frontal Superior (100 mm) a ambos laterales
+            if (cabHasFullTop) {
+                totalStructureMinifix += floorEnd.minifixCount * 2;
+                totalStructureDowels += floorEnd.dowelCount * 2;
+            } else {
+                const frontRailEnd = computeEdgeMinifixLayout(100, 'dowel_outer');
+                totalStructureMinifix += frontRailEnd.minifixCount * 2;
+                totalStructureDowels += frontRailEnd.dowelCount * 2;
+            }
+
+            // 3) Trasera Melamina 15/18mm (criterios Minifix_-_tarugos.dxf) o Barras de Refuerzo Traseras (Durolac)
+            const cabIsDurolacBack = isCabinetDurolacBack(cab);
+            if (!cabIsDurolacBack) {
+                const backLayout = computeBackPanelMinifixLayout(innerWMm, innerHMm, cabHasFullTop);
+                totalStructureMinifix += backLayout.totalMinifix;
+                totalStructureDowels += backLayout.totalDowels;
+            } else if (cab.type !== 'closet') {
+                const backRailsCount = computeDurolacBackRailCenterYsMm(cab.type, cab.variant, Math.round(cabBodyH * 10), thMm).length;
+                const backRailEnd = computeEdgeMinifixLayout(100, 'minifix_outer');
+                totalStructureMinifix += backRailsCount * backRailEnd.minifixCount * 2;
+                totalStructureDowels += backRailsCount * backRailEnd.dowelCount * 2;
+            }
+        } else {
+            totalStructureScrews += fixPoints;
+            totalStructureDowels += 8; // Guías de tarugo para alineación
+        }
         const topDeductMm = (kState.golaSystem === 'aluminum' || kState.golaSystem === 'black') && isBaseOrIslandCab ? 35 : 0;
         const stdDoorHMm = Math.max(100, Math.round((cabBodyH - (gap * 2)) * 10 - topDeductMm));
         const stdHingesPerLeaf = getHingesCountByHeight(stdDoorHMm);
@@ -2912,30 +2954,34 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
         }
     });
 
-    // 1. HERRAJES DE ARMADO (Minifix, Tarugos, Tornillos)
+    // 1. HERRAJES DE ARMADO (Minifix Häfele C100 + Caja 262.26.132 + Tapa 262.24.751 + Tarugos Ø8x30mm)
     if (state.assemblyType === 'minifix' || totalDrawerMinifix > 0) {
         const isHafele = state.drawerHardware === 'Hafele';
         const totalMinifix = totalStructureMinifix + totalDrawerMinifix;
         hardware.push({
             Categoria: 'Quincallería',
-            Item: isHafele ? 'Pernos Häfele Minifix + Cajas Excéntricas Häfele Minifix 15' : 'Pernos Minifix + Cajas Excéntricas 15mm',
+            Item: isHafele
+                ? `Pernos Häfele Minifix C100 (${HAFELE_MINIFIX_SPEC.bolt.articleNo}) + Cajas Minifix 15 (${HAFELE_MINIFIX_SPEC.housing.articleNo})`
+                : 'Pernos Minifix C100 + Cajas Excéntricas 15mm (B=24mm)',
             Cantidad: totalMinifix,
             Unidad: 'Juegos',
-            Detalles: `Estructura (${totalStructureMinifix}) + Cajones (${totalDrawerMinifix})`
+            Detalles: `Estructura/Traseras/Barras (${totalStructureMinifix}) + Cajones (${totalDrawerMinifix}) | B=24mm, D=12mm, A=7.5mm`
         });
         hardware.push({
             Categoria: 'Insumos',
-            Item: 'Tarugos de Madera 8x30mm',
+            Item: HAFELE_MINIFIX_SPEC.dowel.name,
             Cantidad: totalStructureDowels + totalDrawerDowels,
             Unidad: 'Unidades',
-            Detalles: 'Encastre y alineación estructural mecanizada'
+            Detalles: 'Hermanados a 32mm con Minifix + tarugos intermedios de alineación estructural'
         });
         hardware.push({
             Categoria: 'Insumos',
-            Item: 'Tapas Adhesivas Embellecedoras para Minifix (Ø15mm)',
+            Item: isHafele
+                ? HAFELE_MINIFIX_SPEC.coverCap.name
+                : 'Tapas Embellecedoras para Minifix 15 SW4 (Ø17mm)',
             Cantidad: totalMinifix,
             Unidad: 'Unidades',
-            Detalles: 'Ocultamiento estético de cajas excéntricas'
+            Detalles: 'Encaje hexagonal SW4 para cajas excéntricas Minifix 15 sin reborde'
         });
     }
 

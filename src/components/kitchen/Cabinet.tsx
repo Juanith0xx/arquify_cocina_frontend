@@ -19,6 +19,7 @@ import { GolaCornerJoint3D } from './GolaCornerJoint3D';
 import { getResolvedCabinetShelfElevations, getDrawerBottomSpecs } from '../../utils/kitchenManufacturing';
 import { findPerpendicularCabinetForCorner } from '../../utils/kitchenCollision';
 import { AssemblyCabinetIdProvider, useAssemblyHighlight, useAssemblyBoardStyle } from './AssemblyHighlightContext';
+import { HAFELE_MINIFIX_SPEC, computeEdgeMinifixLayout } from '../../utils/minifixSystemRules';
 
 /**
  * Lateral continuo con rebaje CNC para paso continuo del Riel Gola (pieza única extruida sin costuras).
@@ -590,6 +591,148 @@ export function AssemblyJoint({
           </group>
         );
       })}
+    </group>
+  );
+}
+
+/**
+ * Herrajes 3D Häfele Minifix® 15 + C100 y Tarugos Ø8×30mm para traseras estructurales de Melamina/HPL (15/18 mm).
+ * Espejo 1:1 de `minifixSystemRules.ts`, `kitchenCncMachining.ts` y `KitchenBlueprint.tsx`.
+ */
+function BackPanelMinifixJoints({
+  widthCm,
+  heightCm,
+  centerY,
+  backPanelRearZ,
+  backThicknessCm,
+  carcassThicknessCm,
+  includeBottomEdge = true,
+  includeTopEdge = true,
+}: {
+  widthCm: number;
+  heightCm: number;
+  centerY: number;
+  backPanelRearZ: number;
+  backThicknessCm: number;
+  carcassThicknessCm: number;
+  includeBottomEdge?: boolean;
+  includeTopEdge?: boolean;
+}) {
+  const isTransparent = useStore((state) => state.isTransparent);
+  const assemblyType = useStore((state) => state.assemblyType);
+
+  const vertLayout = useMemo(
+    () => computeEdgeMinifixLayout(heightCm * 10, 'minifix_outer'),
+    [heightCm]
+  );
+  const horizLayout = useMemo(
+    () => computeEdgeMinifixLayout(widthCm * 10, 'dowel_outer'),
+    [widthCm]
+  );
+
+  if (!isTransparent || assemblyType !== 'minifix') return null;
+  if (widthCm <= 0 || heightCm <= 0 || backThicknessCm < 1.2) return null;
+
+  const boxOffsetBCm = HAFELE_MINIFIX_SPEC.housing.drillingDistanceBMm / 10; // 2.4 cm
+  const axisOffsetACm = HAFELE_MINIFIX_SPEC.housing.axisOffsetAMm / 10; // 0.75 cm (Opción 2A)
+  const boltEmbedCm = Math.min(HAFELE_MINIFIX_SPEC.bolt.threadLengthMm / 10, Math.max(0.6, carcassThicknessCm - 0.3));
+  const boltLenCm = boxOffsetBCm + boltEmbedCm;
+  const boltCenterOffset = (boxOffsetBCm - boltEmbedCm) / 2;
+
+  const housingDepthCm = Math.min(HAFELE_MINIFIX_SPEC.housing.depthMm / 10, Math.max(0.5, backThicknessCm - 0.15));
+  const housingRadiusCm = HAFELE_MINIFIX_SPEC.housing.diameterMm / 20; // 0.75 cm
+
+  const dowelLenCm = HAFELE_MINIFIX_SPEC.dowel.lengthMm / 10; // 3.0 cm
+  const dowelEmbedCm = Math.min(HAFELE_MINIFIX_SPEC.dowel.faceDrillDepthMm / 10, Math.max(0.6, carcassThicknessCm - 0.3));
+  const dowelCenterOffset = (dowelLenCm - 2 * dowelEmbedCm) / 2;
+
+  const backFaceAZ = backPanelRearZ + backThicknessCm;
+  const boltAxisZ = backFaceAZ - axisOffsetACm;
+  const housingCenterZ = backFaceAZ - housingDepthCm / 2;
+
+  const leftEdgeX = -widthCm / 2;
+  const rightEdgeX = widthCm / 2;
+  const bottomEdgeY = centerY - heightCm / 2;
+  const topEdgeY = centerY + heightCm / 2;
+
+  const renderMinifixFastener = (
+    key: string,
+    boltPos: [number, number, number],
+    boltRot: [number, number, number],
+    boxPos: [number, number, number]
+  ) => (
+    <group key={key}>
+      {/* Perno Häfele Minifix C100 Acero Zincado */}
+      <mesh position={boltPos} rotation={boltRot}>
+        <cylinderGeometry args={[0.25, 0.25, boltLenCm, 8]} />
+        <meshStandardMaterial color="#888888" metalness={0.9} roughness={0.5} />
+      </mesh>
+      {/* Caja Excéntrica Ø15mm Zamak en cara interior (face_A) */}
+      <mesh position={boxPos} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[housingRadiusCm, housingRadiusCm, housingDepthCm, 16]} />
+        <meshStandardMaterial color="#aaaaaa" metalness={0.5} roughness={0.5} />
+      </mesh>
+    </group>
+  );
+
+  const renderDowelFastener = (
+    key: string,
+    dowelPos: [number, number, number],
+    dowelRot: [number, number, number]
+  ) => (
+    <mesh key={key} position={dowelPos} rotation={dowelRot}>
+      <cylinderGeometry args={[0.4, 0.4, dowelLenCm, 8]} />
+      <meshStandardMaterial color="#d4a373" roughness={0.9} />
+    </mesh>
+  );
+
+  return (
+    <group>
+      {/* Bordes verticales: unión de trasera con Lateral Izquierdo y Lateral Derecho */}
+      {[
+        { tag: 'left', edgeX: leftEdgeX, dir: 1 },
+        { tag: 'right', edgeX: rightEdgeX, dir: -1 },
+      ].map(({ tag, edgeX, dir }) =>
+        vertLayout.points.map((pt, idx) => {
+          const y = bottomEdgeY + pt.positionMm / 10;
+          if (pt.kind === 'minifix') {
+            return renderMinifixFastener(
+              `bp-mf-${tag}-${idx}`,
+              [edgeX + dir * boltCenterOffset, y, boltAxisZ],
+              [0, 0, Math.PI / 2],
+              [edgeX + dir * boxOffsetBCm, y, housingCenterZ]
+            );
+          }
+          return renderDowelFastener(
+            `bp-dw-${tag}-${idx}`,
+            [edgeX + dir * dowelCenterOffset, y, boltAxisZ],
+            [0, 0, Math.PI / 2]
+          );
+        })
+      )}
+
+      {/* Bordes horizontales: unión de trasera con Piso y Techo (si aplica) */}
+      {[
+        ...(includeBottomEdge ? [{ tag: 'bottom', edgeY: bottomEdgeY, dir: 1 }] : []),
+        ...(includeTopEdge ? [{ tag: 'top', edgeY: topEdgeY, dir: -1 }] : []),
+      ].map(({ tag, edgeY, dir }) =>
+        horizLayout.points.map((pt, idx) => {
+          const x = leftEdgeX + pt.positionMm / 10;
+          if (pt.kind === 'minifix') {
+            return renderMinifixFastener(
+              `bp-mf-${tag}-${idx}`,
+              [x, edgeY + dir * boltCenterOffset, boltAxisZ],
+              [0, 0, 0],
+              [x, edgeY + dir * boxOffsetBCm, housingCenterZ]
+            );
+          }
+          return renderDowelFastener(
+            `bp-dw-${tag}-${idx}`,
+            [x, edgeY + dir * dowelCenterOffset, boltAxisZ],
+            [0, 0, 0]
+          );
+        })
+      )}
     </group>
   );
 }
@@ -2053,7 +2196,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   const coverMat = leftCoverPanel.material || doorMaterial;
                   const effectiveCoverDepth = leftCoverPanel.depth || coverDepth;
                   const effectiveCoverZ = leftCoverPanel.depth 
-                     ? ((depth / 2 + ((hasFronts || isWineRack) ? thickness : 0)) - effectiveCoverDepth / 2) 
+                     ? (depth / 2 - effectiveCoverDepth / 2) 
                      : coverZ;
                   const xPos = -width / 2 - coverThick / 2;
                   return (
@@ -2075,7 +2218,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   const coverMat = rightCoverPanel.material || doorMaterial;
                   const effectiveCoverDepth = rightCoverPanel.depth || coverDepth;
                   const effectiveCoverZ = rightCoverPanel.depth 
-                     ? ((depth / 2 + ((hasFronts || isWineRack) ? thickness : 0)) - effectiveCoverDepth / 2) 
+                     ? (depth / 2 - effectiveCoverDepth / 2) 
                      : coverZ;
                   const xPos = width / 2 + coverThick / 2;
                   return (
@@ -4736,11 +4879,37 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      <Board position={[0, legsHeight + (effectiveVariant === 'wall_hood_new_flow' ? 17.6 : 0) + thickness/2, botZ]} args={[innerW, thickness, botDepth]} {...parseColor(cStructure, structureMaterial, 'bottom')} assemblyPartKey="bottom" />
                      {effectiveVariant === 'tall_oven_vent' ? (
                         <>
-                           {/* Trasera despensa inferior (ranurada) */}
+                           {/* Trasera despensa inferior (ranurada o melamina con minifix) */}
                            <Board position={[0, legsHeight + (70 - thickness)/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[innerW, 70 - thickness, realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back_lower" />
+                           {!isDurolacBack && resolvedBackThicknessMm >= 12 && (
+                              <BackPanelMinifixJoints
+                                 widthCm={innerW}
+                                 heightCm={70 - thickness}
+                                 centerY={legsHeight + (70 - thickness) / 2}
+                                 backPanelRearZ={-depth / 2 + thickness}
+                                 backThicknessCm={realBackThicknessCm}
+                                 carcassThicknessCm={thickness}
+                                 includeBottomEdge={true}
+                                 includeTopEdge={false}
+                              />
+                           )}
                            {/* Trasera despensa superior (el tramo de hornos queda abierto para la chimenea de 50mm) */}
                            {cabH > 170 && (
-                              <Board position={[0, legsHeight + 168 + (cabH - 168 - thickness)/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[innerW, Math.max(5, cabH - 168 - thickness), realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back_upper" />
+                              <>
+                                 <Board position={[0, legsHeight + 168 + (cabH - 168 - thickness)/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[innerW, Math.max(5, cabH - 168 - thickness), realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back_upper" />
+                                 {!isDurolacBack && resolvedBackThicknessMm >= 12 && (
+                                    <BackPanelMinifixJoints
+                                       widthCm={innerW}
+                                       heightCm={Math.max(5, cabH - 168 - thickness)}
+                                       centerY={legsHeight + 168 + (cabH - 168 - thickness) / 2}
+                                       backPanelRearZ={-depth / 2 + thickness}
+                                       backThicknessCm={realBackThicknessCm}
+                                       carcassThicknessCm={thickness}
+                                       includeBottomEdge={false}
+                                       includeTopEdge={true}
+                                    />
+                                 )}
+                              </>
                            )}
                         </>
                      ) : effectiveVariant === 'wall_hood_new_flow' ? (
@@ -4750,7 +4919,21 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                            const durolacH = Math.max(5, cabH - 17.6 - thickness * 2) + (isDurolacBack ? 1.6 : 0);
                            const durolacY = legsHeight + (cabH + 17.6) / 2;
                            return (
-                              <Board position={[0, durolacY, -depth/2 + thickness + realBackThicknessCm/2]} args={[durolacW, durolacH, realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back" />
+                              <>
+                                 <Board position={[0, durolacY, -depth/2 + thickness + realBackThicknessCm/2]} args={[durolacW, durolacH, realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back" />
+                                 {!isDurolacBack && resolvedBackThicknessMm >= 12 && (
+                                    <BackPanelMinifixJoints
+                                       widthCm={durolacW}
+                                       heightCm={durolacH}
+                                       centerY={durolacY}
+                                       backPanelRearZ={-depth / 2 + thickness}
+                                       backThicknessCm={realBackThicknessCm}
+                                       carcassThicknessCm={thickness}
+                                       includeBottomEdge={true}
+                                       includeTopEdge={true}
+                                    />
+                                 )}
+                              </>
                            );
                         })()
                      ) : (
@@ -4758,8 +4941,23 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                            // Ranurado perimetral estándar 4x8mm (+1.6cm penetración en laterales, techo y base)
                            const durolacW = isDurolacBack ? (innerW + 1.6) : innerW;
                            const durolacH = (cabH - thickness * 2) + (isDurolacBack ? 1.6 : 0);
+                           const hasFullTopBack = type !== 'base' && type !== 'island';
                            return (
-                              <Board position={[0, legsHeight + cabH/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[durolacW, durolacH, realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back" />
+                              <>
+                                 <Board position={[0, legsHeight + cabH/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[durolacW, durolacH, realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back" />
+                                 {!isDurolacBack && resolvedBackThicknessMm >= 12 && (
+                                    <BackPanelMinifixJoints
+                                       widthCm={durolacW}
+                                       heightCm={durolacH}
+                                       centerY={legsHeight + cabH / 2}
+                                       backPanelRearZ={-depth / 2 + thickness}
+                                       backThicknessCm={realBackThicknessCm}
+                                       carcassThicknessCm={thickness}
+                                       includeBottomEdge={true}
+                                       includeTopEdge={hasFullTopBack}
+                                    />
+                                 )}
+                              </>
                            );
                         })()
                      )}
@@ -5038,8 +5236,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                    variant === 'closet_walkin' ? 'WALK-IN CLOSET' :
                    variant === 'closet_inner_drawers' ? 'CLÓSET CAJONES OCULTOS' :
                    type === 'closet' ? 'CLÓSET MODULAR' :
-                   variant === 'base_sink_2_doors' ? 'BASE LAVAPLATOS (2 PTAS)' :
-                   variant === 'base_cooktop_3_drawers' ? 'BASE ENCIMERA (3 CAJONES)' :
+                   (variant === 'base_sink_2_doors' || variant === 'sink_2_doors') ? (type === 'island' ? 'ISLA LAVAPLATOS (2 PTAS)' : 'BASE LAVAPLATOS (2 PTAS)') :
+                   (variant === 'base_cooktop_3_drawers' || variant === 'cooktop_3_drawers') ? (type === 'island' ? 'ISLA ENCIMERA (3 CAJONES)' : 'BASE ENCIMERA (3 CAJONES)') :
                    variant?.startsWith('wall_corner_blind') ? 'AÉREO ESQUINERO' :
                    variant?.includes('wine_rack') ? 'BOTELLERO' :
                    (variant ? variant.replace(/_/g, ' ').toUpperCase() : type.toUpperCase())}

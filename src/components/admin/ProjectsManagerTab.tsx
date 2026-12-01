@@ -1752,7 +1752,7 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
                   <Camera size={40} className="mx-auto text-zinc-500" />
                   <p className="text-sm font-semibold text-zinc-400">Aún no hay renders generados con IA para este proyecto.</p>
                   <p className="text-xs text-zinc-500 max-w-md mx-auto">
-                    Abre el proyecto en 3D y pulsa en "Render Fotográfico NanoBanana AI" para generar imágenes fotorrealistas con iluminación natural.
+                    Abre el proyecto en 3D y pulsa en "Render AI" para generar imágenes fotorrealistas con iluminación natural.
                   </p>
                 </div>
               ) : (

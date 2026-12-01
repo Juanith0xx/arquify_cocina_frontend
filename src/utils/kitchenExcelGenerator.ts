@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx-js-style';
 import { useStore } from '../store';
 import { useKitchenStore } from '../store/kitchenStore';
 import { generateKitchenPartsList, generateKitchenHardwareList, HARDWARE_SPECS, isHplFinish } from './kitchenManufacturing';
-import { generateCountertopPieces, detectContinuousCabinetRuns } from './countertopNesting';
+import { generateCountertopPieces, detectContinuousCabinetRuns, computeIslandBackPanelEndTrimsMm } from './countertopNesting';
 import { getFriendlyColorName } from './colorNames';
 
 export const exportKitchenToExcel = () => {
@@ -105,14 +105,15 @@ export const exportKitchenToExcel = () => {
 
     // Panel Trasero Continuo de Isla (en Melamina o HPL decorativo)
     if (kState.islandBackConfig?.enabled && kState.islandBackConfig.materialType === 'decorative') {
-      const runs = detectContinuousCabinetRuns(cabinets, kState.countertopConfig, kState.walls, kState.architecturalElements, kState.roomConfig);
+      const runs = detectContinuousCabinetRuns(cabinets, kState.countertopConfig, kState.walls, kState.architecturalElements, kState.roomConfig, kState.islandBackConfig);
       const islandRuns = runs.filter(r => r.type === 'island');
       const decorName = getTextureName(kState.islandBackConfig.decorativeColor);
       const isHPL = kState.islandBackConfig.decorativeMaterial === 'hpl';
       const socleGapMm = (kState.socleHeight ?? 10) * 10;
 
       islandRuns.forEach((run, rIdx) => {
-        const totalLenMm = run.totalLengthMm;
+        const { leftTrimMm, rightTrimMm } = computeIslandBackPanelEndTrimsMm(run, kState.countertopConfig, kState.islandBackConfig);
+        const totalLenMm = Math.max(100, run.totalLengthMm - leftTrimMm - rightTrimMm);
         const hMm = kState.islandBackConfig.heightMode === 'to_floor' ? run.heightMm : (run.heightMm - socleGapMm);
         const maxLenMm = 2440;
         const segmentCount = Math.ceil(totalLenMm / maxLenMm);

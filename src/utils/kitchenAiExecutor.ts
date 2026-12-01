@@ -35,6 +35,10 @@ import { calculateMepPositionOnWall } from './mepGeometry';
 import { detectMepClashes } from './mepClashDetection';
 import {
   AiModuleCatalogEntry,
+  AiFloorPlanZone,
+  getAiDetectedZones,
+  setAiDetectedZones,
+  getWallLabelForAiWall,
   cabinetSupportsShelves,
   findCatalogEntryForCabinet,
   getCabinetInteractiveElements,
@@ -71,6 +75,21 @@ export interface AiFloorPlanMep {
   name?: string;
 }
 
+export interface AiInteriorWallSpec {
+  label?: string; // 'T1', 'T2', 'T3'...
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  thicknessCm?: number; // ej. 10 a 15 cm
+  heightCm?: number;
+}
+
+export interface AiCourtyardSpec {
+  name?: string;
+  vertices: Array<{ x: number; y: number }>;
+  addPerimeterWalls?: boolean;
+  thicknessCm?: number;
+}
+
 export interface AiFloorPlanAction {
   shapeType: RoomShapeType;
   wallHeightCm?: number;
@@ -78,6 +97,10 @@ export interface AiFloorPlanAction {
   widthCm?: number;
   depthCm?: number;
   vertices?: Array<{ x: number; y: number }>;
+  openWallLabels?: string[]; // Segmentos del perímetro abiertos (sin muro físico, ej. terraza/patio abierto)
+  courtyards?: AiCourtyardSpec[]; // Patios interiores 100% encerrados (huecos de piso)
+  interiorWalls?: AiInteriorWallSpec[];
+  zones?: AiFloorPlanZone[];
   orthogonalize?: boolean;
   openings?: AiFloorPlanOpening[];
   mepPoints?: AiFloorPlanMep[];
@@ -125,6 +148,9 @@ export interface AiDesignModuleItem {
 export interface AiWallRunSpec {
   wallLabel: string;
   startOffsetCm?: number;
+  facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+  faceTowardZone?: string;
+  wallSide?: 'positive' | 'negative';
   baseAndTallModules?: AiDesignModuleItem[];
   wallModules?: AiDesignModuleItem[];
 }
@@ -132,10 +158,24 @@ export interface AiWallRunSpec {
 export interface AiIslandSpec {
   enabled: boolean;
   orientation?: 'parallel_wall_a' | 'parallel_wall_b';
+  rotationDeg?: number; // 0 | 90 | 180 | 270
   depthCm?: number;
   modules: AiDesignModuleItem[];
   overhangBackCm?: number;
   waterfallSides?: boolean;
+}
+
+export interface AiIslandBackSpec {
+  enabled?: boolean;
+  materialType?: 'decorative' | 'countertop';
+  decorativeTexture?: string;
+  heightMode?: 'to_floor' | 'with_socle';
+  grainDirection?: 'vertical' | 'horizontal';
+  sidesEnabled?: boolean;
+  sideLeftEnabled?: boolean;
+  sideRightEnabled?: boolean;
+  sideDepthCm?: number;
+  sideHeightMode?: 'to_floor' | 'with_socle';
 }
 
 export interface AiFinishesSpec {
@@ -148,6 +188,17 @@ export interface AiFinishesSpec {
   countertopEnabled?: boolean;
   backsplashMode?: BacksplashMode;
   regruesoCm?: number;
+  islandOverhangBackCm?: number;
+  overhangBackCm?: number;
+  islandOverhangBackDeltaCm?: number;
+  islandWaterfallLeft?: boolean;
+  islandWaterfallRight?: boolean;
+  islandWaterfallSides?: boolean;
+  baseWaterfallLeft?: boolean;
+  baseWaterfallRight?: boolean;
+  waterfallLeft?: boolean;
+  waterfallRight?: boolean;
+  islandBack?: AiIslandBackSpec;
   sinkModel?: SinkModelId;
   cooktopModel?: CooktopModelId;
   golaSystem?: GolaSystem;
@@ -168,16 +219,34 @@ export interface AiFullDesignAction {
   island?: AiIslandSpec;
   finishes?: AiFinishesSpec;
   replaceExistingCabinets?: boolean;
+  targetZone?: string;
+  preserveOtherZones?: boolean;
 }
 
 export interface AiPatchDesignAction {
   finishes?: AiFinishesSpec;
-  addModules?: Array<AiDesignModuleItem & { wallLabel?: string; isIsland?: boolean }>;
+  addModules?: Array<
+    AiDesignModuleItem & {
+      wallLabel?: string;
+      isIsland?: boolean;
+      facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+      faceTowardZone?: string;
+      wallSide?: 'positive' | 'negative';
+    }
+  >;
+  addInteriorWalls?: AiInteriorWallSpec[];
+  removeInteriorWallLabels?: string[];
+  removeWallLabels?: string[];
   removeCabinetIds?: string[];
   removeByVariant?: string[];
   moveIsland?: {
     deltaXCm?: number;
     deltaZCm?: number;
+  };
+  rotateIsland?: {
+    angleDeg?: number; // 90 | -90 | 180 | 270
+    targetRotationDeg?: number; // 0 | 90 | 180 | 270
+    cabinetIds?: string[];
   };
   updateCabinets?: Array<{
     cabinetId: string;
@@ -196,6 +265,8 @@ export interface AiPatchDesignAction {
     shelvesCountUpper?: number;
     isOpen?: boolean;
     openElements?: Record<string, boolean>;
+    deltaRotationDeg?: number;
+    rotationDeg?: number;
     deltaXCm?: number;
     deltaZCm?: number;
     xCm?: number;
@@ -374,7 +445,29 @@ function buildCoverPanelFromInput(
   };
 
   if (cab.type === 'island' && input.depthCm !== undefined && Number.isFinite(Number(input.depthCm))) {
-    nextPanel.depth = Math.round(clamp(Number(input.depthCm), cab.depth, cab.depth + 45) * 10) / 10;
+    const st = useKitchenStore.getState();
+    const islandCabs = st.cabinets.filter((c) => c.type === 'island');
+    const maxIslandCabDepth = Math.max(
+      cab.depth,
+      ...islandCabs.map((c) => Number(c.depth) || 60)
+    );
+    const runOverrides = st.countertopConfig?.runOverrides;
+    const runBackOverride = runOverrides
+      ? Object.keys(runOverrides)
+          .filter((runId) => runId.startsWith('ISL-'))
+          .map((runId) => runOverrides[runId]?.overhangBackCm)
+          .find((val): val is number => val !== undefined)
+      : undefined;
+    const effectiveRearOverhang =
+      runBackOverride ??
+      st.countertopConfig?.islandOverhangBackCm ??
+      st.countertopConfig?.islandOverhangCm ??
+      30;
+    const maxAllowedCoverDepth = Math.min(
+      180,
+      Math.max(cab.depth + 45, maxIslandCabDepth + effectiveRearOverhang)
+    );
+    nextPanel.depth = Math.round(clamp(Number(input.depthCm), cab.depth, maxAllowedCoverDepth) * 10) / 10;
   } else if (existing?.depth !== undefined) {
     nextPanel.depth = existing.depth;
   }
@@ -712,6 +805,42 @@ function getThreeFrontVector(rot: number): [number, number] {
   return [Math.sin(rot), Math.cos(rot)];
 }
 
+function normalizeQuarterTurnDegrees(rawDeg: number): 0 | 90 | 180 | 270 | null {
+  if (!Number.isFinite(rawDeg)) return null;
+  const snapped = Math.round(rawDeg / 90) * 90;
+  if (Math.abs(rawDeg - snapped) > 1.5) return null;
+  const mod = ((snapped % 360) + 360) % 360;
+  if (mod === 0 || mod === 90 || mod === 180 || mod === 270) return mod;
+  return null;
+}
+
+function normalizeRotationRad(rad: number): number {
+  const twoPi = Math.PI * 2;
+  let norm = ((rad % twoPi) + twoPi) % twoPi;
+  const quarterStep = Math.round(norm / (Math.PI / 2)) * (Math.PI / 2);
+  if (Math.abs(norm - quarterStep) < 1e-4) {
+    norm = quarterStep % twoPi;
+  }
+  return norm;
+}
+
+function rotatePointXZThree(
+  x: number,
+  z: number,
+  pivotX: number,
+  pivotZ: number,
+  deltaRad: number
+): [number, number] {
+  const dx = x - pivotX;
+  const dz = z - pivotZ;
+  const c = Math.cos(deltaRad);
+  const s = Math.sin(deltaRad);
+  return [
+    Math.round((pivotX + dx * c + dz * s) * 10) / 10,
+    Math.round((pivotZ - dx * s + dz * c) * 10) / 10,
+  ];
+}
+
 function getThreeCabinetBox2D(cab: {
   position: [number, number, number];
   width: number;
@@ -955,11 +1084,67 @@ function enforceCatalogDimensions(
   return { width, height, depth };
 }
 
-function findWallByLabel(walls: WallType[], wallLabel?: string): { wall: WallType; index: number } | null {
-  if (!walls || walls.length === 0) return null;
-  if (!wallLabel) return { wall: walls[0], index: 0 };
+function isInteriorWallObj(wall: WallType): boolean {
+  return Boolean(
+    wall.isInterior || (wall.id && !wall.id.startsWith('wall_v_') && !/^wall_\d+_/.test(wall.id))
+  );
+}
 
-  const clean = wallLabel.trim().toUpperCase().replace(/^MURO\s*/i, '').replace(/^PARED\s*/i, '').replace(/^WALL\s*/i, '');
+function getEffectiveWallLabel(walls: WallType[], wallIndex: number): string {
+  let perimIdx = 0;
+  let intIdx = 0;
+  for (let i = 0; i < walls.length; i++) {
+    const isInt = isInteriorWallObj(walls[i]);
+    if (i === wallIndex) {
+      return getWallLabelForAiWall(walls[i], perimIdx, intIdx);
+    }
+    if (isInt) intIdx++;
+    else perimIdx++;
+  }
+  return getWallLabel(wallIndex);
+}
+
+function findWallByLabel(
+  walls: WallType[],
+  wallLabel?: string,
+  strict = false
+): { wall: WallType; index: number } | null {
+  if (!walls || walls.length === 0) return null;
+  if (!wallLabel) return strict ? null : { wall: walls[0], index: 0 };
+
+  const clean = wallLabel
+    .trim()
+    .toUpperCase()
+    .replace(/^MURO\s*/i, '')
+    .replace(/^PARED\s*/i, '')
+    .replace(/^WALL\s*/i, '')
+    .replace(/^TABIQUE\s*/i, 'T')
+    .replace(/^INTERIOR\s*/i, 'T')
+    .replace(/^TT(\d+)$/, 'T$1');
+
+  // 1. Coincidencia exacta por ID de muro
+  for (let i = 0; i < walls.length; i++) {
+    if (walls[i].id && walls[i].id.toUpperCase() === clean) {
+      return { wall: walls[i], index: i };
+    }
+  }
+
+  // 2. Coincidencia por etiqueta normalizada (A..Z para perimetrales, T1..Tn para tabiques interiores)
+  let perimIdx = 0;
+  let intIdx = 0;
+  for (let i = 0; i < walls.length; i++) {
+    const isInt = isInteriorWallObj(walls[i]);
+    const label = getWallLabelForAiWall(walls[i], perimIdx, intIdx).toUpperCase();
+    if (label === clean) {
+      return { wall: walls[i], index: i };
+    }
+    if (isInt) intIdx++;
+    else perimIdx++;
+  }
+
+  if (strict) return null;
+
+  // 3. Fallback por índice secuencial original o número
   for (let i = 0; i < walls.length; i++) {
     if (getWallLabel(i).toUpperCase() === clean) {
       return { wall: walls[i], index: i };
@@ -971,6 +1156,83 @@ function findWallByLabel(walls: WallType[], wallLabel?: string): { wall: WallTyp
     return { wall: walls[idx], index: idx };
   }
   return { wall: walls[0], index: 0 };
+}
+
+function findZoneByName(zones: AiFloorPlanZone[], name?: string): AiFloorPlanZone | undefined {
+  if (!name || !zones.length) return undefined;
+  const q = name.trim().toLowerCase();
+  const exact = zones.find((z) => z.name.trim().toLowerCase() === q);
+  if (exact) return exact;
+  return zones.find(
+    (z) => z.name.trim().toLowerCase().includes(q) || q.includes(z.name.trim().toLowerCase())
+  );
+}
+
+function isPointInsideZone(x: number, z: number, zone: AiFloorPlanZone, margin = 12): boolean {
+  if (zone.bounds) {
+    return (
+      x >= zone.bounds.minX - margin &&
+      x <= zone.bounds.maxX + margin &&
+      z >= zone.bounds.minY - margin &&
+      z <= zone.bounds.maxY + margin
+    );
+  }
+  return false;
+}
+
+function resolveWallPlacementNormal(
+  wall: WallType,
+  roomPoly: [number, number][],
+  hint: {
+    facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+    faceTowardZone?: string;
+    wallSide?: 'positive' | 'negative';
+  },
+  zones: AiFloorPlanZone[],
+  fallbackTargetZone?: string
+): [number, number] {
+  const [x1, z1] = wall.start;
+  const [x2, z2] = wall.end;
+  const [baseNX, baseNZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+
+  if (!isInteriorWallObj(wall)) {
+    return [baseNX, baseNZ];
+  }
+
+  // 1. Dirección cardinal explícita
+  if (hint.facingDirection) {
+    const dir = hint.facingDirection.toLowerCase();
+    let targetVec: [number, number] | null = null;
+    if (dir === 'north' || dir === '-z') targetVec = [0, -1];
+    else if (dir === 'south' || dir === '+z') targetVec = [0, 1];
+    else if (dir === 'east' || dir === '+x') targetVec = [1, 0];
+    else if (dir === 'west' || dir === '-x') targetVec = [-1, 0];
+    if (targetVec) {
+      const dot = baseNX * targetVec[0] + baseNZ * targetVec[1];
+      return dot >= 0 ? [baseNX, baseNZ] : [-baseNX, -baseNZ];
+    }
+  }
+
+  // 2. Orientar hacia el centro de la zona objetivo (ej. "Dormitorio Principal" o "Cocina")
+  const zoneName = hint.faceTowardZone || fallbackTargetZone;
+  const targetZone = findZoneByName(zones, zoneName);
+  if (targetZone?.center) {
+    const midX = (x1 + x2) / 2;
+    const midZ = (z1 + z2) / 2;
+    const toZoneX = targetZone.center.x - midX;
+    const toZoneZ = targetZone.center.y - midZ;
+    const dot = baseNX * toZoneX + baseNZ * toZoneZ;
+    if (Math.abs(dot) > 1e-3) {
+      return dot >= 0 ? [baseNX, baseNZ] : [-baseNX, -baseNZ];
+    }
+  }
+
+  // 3. Lado explícito positive/negative
+  if (hint.wallSide === 'negative') {
+    return [-baseNX, -baseNZ];
+  }
+
+  return [baseNX, baseNZ];
 }
 
 function buildWallOpeningsIntervals(
@@ -1014,7 +1276,8 @@ function buildPerpendicularCornerIntervals(
   placedCabinets: CabinetType[],
   roomPoly: [number, number][],
   candidateTier: 'lower' | 'upper' | 'full',
-  candidateIsCorner: boolean
+  candidateIsCorner: boolean,
+  normalOverride?: [number, number]
 ): Array<{ start: number; end: number; reason: string }> {
   const [x1, z1] = wall.start;
   const [x2, z2] = wall.end;
@@ -1023,7 +1286,7 @@ function buildPerpendicularCornerIntervals(
 
   const uX = (x2 - x1) / wLen;
   const uZ = (z2 - z1) / wLen;
-  const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+  const [nX, nZ] = normalOverride || getWallInwardNormal(x1, z1, x2, z2, roomPoly);
   const wallThick = wall.thickness || 20;
   const intervals: Array<{ start: number; end: number; reason: string }> = [];
 
@@ -1382,18 +1645,69 @@ function applyFinishesToStore(
       ? finishes.golaSystem
       : undefined;
 
-  if (finishes.countertopProduct || finishes.countertopEnabled !== undefined || finishes.backsplashMode || finishes.regruesoCm !== undefined) {
+  const reqIslandWaterLeft =
+    finishes.islandWaterfallLeft !== undefined
+      ? Boolean(finishes.islandWaterfallLeft)
+      : finishes.islandWaterfallSides !== undefined
+      ? Boolean(finishes.islandWaterfallSides)
+      : undefined;
+  const reqIslandWaterRight =
+    finishes.islandWaterfallRight !== undefined
+      ? Boolean(finishes.islandWaterfallRight)
+      : finishes.islandWaterfallSides !== undefined
+      ? Boolean(finishes.islandWaterfallSides)
+      : undefined;
+  const reqBaseWaterLeft =
+    finishes.baseWaterfallLeft !== undefined ? Boolean(finishes.baseWaterfallLeft) : undefined;
+  const reqBaseWaterRight =
+    finishes.baseWaterfallRight !== undefined ? Boolean(finishes.baseWaterfallRight) : undefined;
+  const reqGlobalWaterLeft =
+    finishes.waterfallLeft !== undefined ? Boolean(finishes.waterfallLeft) : undefined;
+  const reqGlobalWaterRight =
+    finishes.waterfallRight !== undefined ? Boolean(finishes.waterfallRight) : undefined;
+
+  const effIslandWaterLeft = reqIslandWaterLeft !== undefined ? reqIslandWaterLeft : reqGlobalWaterLeft;
+  const effIslandWaterRight = reqIslandWaterRight !== undefined ? reqIslandWaterRight : reqGlobalWaterRight;
+  const effBaseWaterLeft = reqBaseWaterLeft !== undefined ? reqBaseWaterLeft : reqGlobalWaterLeft;
+  const effBaseWaterRight = reqBaseWaterRight !== undefined ? reqBaseWaterRight : reqGlobalWaterRight;
+
+  const hasWaterfallUpdate =
+    effIslandWaterLeft !== undefined ||
+    effIslandWaterRight !== undefined ||
+    effBaseWaterLeft !== undefined ||
+    effBaseWaterRight !== undefined;
+
+  const hasOverhangBackUpdate =
+    (finishes.islandOverhangBackCm !== undefined && Number.isFinite(Number(finishes.islandOverhangBackCm))) ||
+    (finishes.overhangBackCm !== undefined && Number.isFinite(Number(finishes.overhangBackCm))) ||
+    (finishes.islandOverhangBackDeltaCm !== undefined && Number.isFinite(Number(finishes.islandOverhangBackDeltaCm)));
+
+  if (
+    finishes.countertopProduct ||
+    finishes.countertopEnabled !== undefined ||
+    finishes.backsplashMode ||
+    finishes.regruesoCm !== undefined ||
+    hasWaterfallUpdate ||
+    hasOverhangBackUpdate
+  ) {
+    const currentStore = useKitchenStore.getState();
     const resolvedStone = finishes.countertopProduct
       ? resolveApprovedCountertop(finishes.countertopProduct)
       : null;
 
-    const stoneThicknessCm = (resolvedStone?.thicknessMm || 20) / 10;
-    let safeRegrueso = finishes.regruesoCm !== undefined ? clamp(Number(finishes.regruesoCm), 0, 6) : 0;
+    const currentProd =
+      currentStore.qstoneCatalog.find((p) => p.id === currentStore.countertopConfig.selectedProductId) ||
+      currentStore.qstoneCatalog[0];
+    const stoneThicknessCm = (resolvedStone?.thicknessMm || currentProd?.thicknessMm || 20) / 10;
 
-    const activeGola = desiredGola ?? useKitchenStore.getState().golaSystem;
-    if (activeGola !== 'none' && safeRegrueso > stoneThicknessCm + 2.0) {
-      safeRegrueso = 0;
-      warnings.push('Se ajustó el regrueso de cubierta a 0 cm para mantener compatibilidad con sistema Gola.');
+    let safeRegrueso: number | undefined;
+    if (finishes.regruesoCm !== undefined) {
+      safeRegrueso = clamp(Number(finishes.regruesoCm), 0, 6);
+      const activeGola = desiredGola ?? currentStore.golaSystem;
+      if (activeGola !== 'none' && safeRegrueso > stoneThicknessCm + 2.0) {
+        safeRegrueso = 0;
+        warnings.push('Se ajustó el regrueso de cubierta a 0 cm para mantener compatibilidad con sistema Gola.');
+      }
     }
 
     const backsplash: BacksplashMode | undefined =
@@ -1401,17 +1715,407 @@ function applyFinishesToStore(
         ? finishes.backsplashMode
         : undefined;
 
-    useKitchenStore.getState().setCountertopConfig({
-      enabled: finishes.countertopEnabled !== false,
+    const hasIslandCabs = currentStore.cabinets.some((c) => c.type === 'island');
+    const hasBaseCabs = currentStore.cabinets.some((c) => c.type === 'base');
+
+    if ((reqIslandWaterLeft !== undefined || reqIslandWaterRight !== undefined) && !hasIslandCabs) {
+      warnings.push('No existen muebles de isla en el diseño actual para aplicar cascada lateral.');
+    }
+    if ((reqBaseWaterLeft !== undefined || reqBaseWaterRight !== undefined) && !hasBaseCabs) {
+      warnings.push('No existen muebles base en el diseño actual para aplicar cascada lateral.');
+    }
+    if (hasOverhangBackUpdate && !hasIslandCabs) {
+      warnings.push('No existen muebles de isla en el diseño actual para ajustar el borde posterior de la cubierta.');
+    }
+
+    let reqIslandOverhangBackCm: number | undefined;
+    if (hasOverhangBackUpdate) {
+      if (finishes.islandOverhangBackCm !== undefined && Number.isFinite(Number(finishes.islandOverhangBackCm))) {
+        reqIslandOverhangBackCm = clamp(Math.round(Number(finishes.islandOverhangBackCm) * 10) / 10, 0, 50);
+      } else if (finishes.overhangBackCm !== undefined && Number.isFinite(Number(finishes.overhangBackCm))) {
+        reqIslandOverhangBackCm = clamp(Math.round(Number(finishes.overhangBackCm) * 10) / 10, 0, 50);
+      } else if (
+        finishes.islandOverhangBackDeltaCm !== undefined &&
+        Number.isFinite(Number(finishes.islandOverhangBackDeltaCm))
+      ) {
+        const currentRunOverrides = currentStore.countertopConfig.runOverrides;
+        const currentRunBackOverride = currentRunOverrides
+          ? Object.keys(currentRunOverrides)
+              .filter((runId) => runId.startsWith('ISL-'))
+              .map((runId) => currentRunOverrides[runId]?.overhangBackCm)
+              .find((val): val is number => val !== undefined)
+          : undefined;
+        const currentBackCm =
+          currentRunBackOverride ??
+          currentStore.countertopConfig.islandOverhangBackCm ??
+          currentStore.countertopConfig.islandOverhangCm ??
+          30;
+        reqIslandOverhangBackCm = clamp(
+          Math.round((currentBackCm + Number(finishes.islandOverhangBackDeltaCm)) * 10) / 10,
+          0,
+          50
+        );
+      }
+    }
+
+    const applyIslandLeft = hasIslandCabs ? effIslandWaterLeft : undefined;
+    const applyIslandRight = hasIslandCabs ? effIslandWaterRight : undefined;
+    const applyBaseLeft = hasBaseCabs ? effBaseWaterLeft : undefined;
+    const applyBaseRight = hasBaseCabs ? effBaseWaterRight : undefined;
+    const applyIslandOverhangBackCm = hasIslandCabs ? reqIslandOverhangBackCm : undefined;
+
+    const anyWaterfallActivated =
+      applyIslandLeft === true ||
+      applyIslandRight === true ||
+      applyBaseLeft === true ||
+      applyBaseRight === true;
+
+    // Sincronizar overrides independientes de corridas si el usuario los había configurado antes en el modal de Cubiertas
+    let nextRunOverrides: typeof currentStore.countertopConfig.runOverrides | undefined;
+    if (currentStore.countertopConfig.runOverrides) {
+      let overridesChanged = false;
+      const clonedOverrides = { ...currentStore.countertopConfig.runOverrides };
+      for (const runId of Object.keys(clonedOverrides)) {
+        const ov = clonedOverrides[runId];
+        if (!ov) continue;
+        const nextOv = { ...ov };
+        let runChanged = false;
+
+        if (runId.startsWith('ISL-')) {
+          if (applyIslandLeft !== undefined && nextOv.waterfallLeft !== undefined) {
+            nextOv.waterfallLeft = applyIslandLeft;
+            if (applyIslandLeft) nextOv.overhangLeftCm = 0;
+            runChanged = true;
+          }
+          if (applyIslandRight !== undefined && nextOv.waterfallRight !== undefined) {
+            nextOv.waterfallRight = applyIslandRight;
+            if (applyIslandRight) nextOv.overhangRightCm = 0;
+            runChanged = true;
+          }
+          if (applyIslandOverhangBackCm !== undefined && nextOv.overhangBackCm !== undefined) {
+            nextOv.overhangBackCm = applyIslandOverhangBackCm;
+            runChanged = true;
+          }
+        } else if (runId.startsWith('BASE-')) {
+          if (applyBaseLeft !== undefined && nextOv.waterfallLeft !== undefined) {
+            nextOv.waterfallLeft = applyBaseLeft;
+            if (applyBaseLeft) nextOv.overhangLeftCm = 0;
+            runChanged = true;
+          }
+          if (applyBaseRight !== undefined && nextOv.waterfallRight !== undefined) {
+            nextOv.waterfallRight = applyBaseRight;
+            if (applyBaseRight) nextOv.overhangRightCm = 0;
+            runChanged = true;
+          }
+        }
+
+        if (runChanged) {
+          clonedOverrides[runId] = nextOv;
+          overridesChanged = true;
+        }
+      }
+      if (overridesChanged) {
+        nextRunOverrides = clonedOverrides;
+      }
+    }
+
+    const shouldEnableCountertop =
+      finishes.countertopEnabled !== undefined
+        ? Boolean(finishes.countertopEnabled)
+        : Boolean(
+            resolvedStone ||
+              backsplash ||
+              safeRegrueso !== undefined ||
+              anyWaterfallActivated ||
+              applyIslandOverhangBackCm !== undefined
+          )
+        ? true
+        : undefined;
+
+    const countertopUpdates: Parameters<typeof currentStore.setCountertopConfig>[0] = {
+      ...(shouldEnableCountertop !== undefined ? { enabled: shouldEnableCountertop } : {}),
       ...(resolvedStone ? { selectedProductId: resolvedStone.id } : {}),
       ...(backsplash ? { backsplashMode: backsplash } : {}),
-      regruesoCm: safeRegrueso,
-    });
+      ...(safeRegrueso !== undefined ? { regruesoCm: safeRegrueso } : {}),
+      ...(applyIslandOverhangBackCm !== undefined
+        ? {
+            islandOverhangBackCm: applyIslandOverhangBackCm,
+            islandOverhangCm: applyIslandOverhangBackCm,
+            overhangBackCm: applyIslandOverhangBackCm,
+          }
+        : {}),
+      ...(applyIslandLeft !== undefined ? { islandWaterfallLeft: applyIslandLeft } : {}),
+      ...(applyIslandRight !== undefined ? { islandWaterfallRight: applyIslandRight } : {}),
+      ...(applyBaseLeft !== undefined ? { baseWaterfallLeft: applyBaseLeft } : {}),
+      ...(applyBaseRight !== undefined ? { baseWaterfallRight: applyBaseRight } : {}),
+      ...(nextRunOverrides ? { runOverrides: nextRunOverrides } : {}),
+    };
+
+    if (Object.keys(countertopUpdates).length > 0) {
+      useKitchenStore.getState().setCountertopConfig(countertopUpdates);
+    }
+
+    // Si los costados laterales decorativos de isla exceden el nuevo borde posterior, ajustarlos al máximo permitido
+    if (applyIslandOverhangBackCm !== undefined) {
+      const latestSt = useKitchenStore.getState();
+      if (latestSt.islandBackConfig?.sidesEnabled && latestSt.islandBackConfig.sideDepthCm !== undefined) {
+        const islandCabs = latestSt.cabinets.filter((c) => c.type === 'island');
+        const maxCabDepth =
+          islandCabs.length > 0 ? Math.max(...islandCabs.map((c) => Number(c.depth) || 60)) : 60;
+        const maxDepth = maxCabDepth + applyIslandOverhangBackCm;
+        if (latestSt.islandBackConfig.sideDepthCm > maxDepth) {
+          latestSt.setIslandBackConfig({ sideDepthCm: Math.round(maxDepth) });
+        }
+      }
+    }
+
+    // Desactivar tapas laterales en melamina o costados decorativos en los flancos donde se activa cascada de cubierta
+    if (anyWaterfallActivated) {
+      const latestSt = useKitchenStore.getState();
+      for (const cab of latestSt.cabinets) {
+        const disableLeft =
+          (cab.type === 'island' && applyIslandLeft === true && cab.leftCoverPanel?.enabled) ||
+          (cab.type === 'base' && applyBaseLeft === true && cab.leftCoverPanel?.enabled);
+        const disableRight =
+          (cab.type === 'island' && applyIslandRight === true && cab.rightCoverPanel?.enabled) ||
+          (cab.type === 'base' && applyBaseRight === true && cab.rightCoverPanel?.enabled);
+
+        if (disableLeft || disableRight) {
+          latestSt.updateCabinet(cab.id, {
+            ...(disableLeft ? { leftCoverPanel: { ...cab.leftCoverPanel, enabled: false } } : {}),
+            ...(disableRight ? { rightCoverPanel: { ...cab.rightCoverPanel, enabled: false } } : {}),
+          });
+        }
+      }
+
+      if (latestSt.islandBackConfig?.sidesEnabled) {
+        const islandBackUpdates: Partial<typeof latestSt.islandBackConfig> = {};
+        if (applyIslandLeft === true && latestSt.islandBackConfig.sideLeftEnabled !== false) {
+          islandBackUpdates.sideLeftEnabled = false;
+        }
+        if (applyIslandRight === true && latestSt.islandBackConfig.sideRightEnabled !== false) {
+          islandBackUpdates.sideRightEnabled = false;
+        }
+        if (Object.keys(islandBackUpdates).length > 0) {
+          latestSt.setIslandBackConfig(islandBackUpdates);
+        }
+      }
+    }
 
     if (resolvedStone) {
       appliedSummary.push(`Cubierta: ${resolvedStone.name}`);
       if (resolvedStone.wasFallback) {
         adaptations.push(`Cubierta "${finishes.countertopProduct}" adaptada a ${resolvedStone.name}`);
+      }
+    }
+
+    const pushWaterfallSummary = (label: string, leftVal?: boolean, rightVal?: boolean) => {
+      if (leftVal === undefined && rightVal === undefined) return;
+      if (leftVal === true && rightVal === true) {
+        appliedSummary.push(`Cascada lateral en ${label} (ambos lados) con material de cubierta`);
+      } else if (leftVal === false && rightVal === false) {
+        appliedSummary.push(`Cascada lateral retirada en ${label} (ambos lados)`);
+      } else {
+        const parts: string[] = [];
+        if (leftVal !== undefined) parts.push(`izquierda ${leftVal ? 'activada' : 'retirada'}`);
+        if (rightVal !== undefined) parts.push(`derecha ${rightVal ? 'activada' : 'retirada'}`);
+        appliedSummary.push(`Cascada lateral en ${label} (${parts.join(', ')}) con material de cubierta`);
+      }
+    };
+
+    pushWaterfallSummary('isla', applyIslandLeft, applyIslandRight);
+    pushWaterfallSummary('muebles base', applyBaseLeft, applyBaseRight);
+    if (applyIslandOverhangBackCm !== undefined) {
+      appliedSummary.push(
+        applyIslandOverhangBackCm === 0
+          ? 'Borde posterior de cubierta en isla reducido a 0 cm (a ras del módulo)'
+          : `Borde posterior de cubierta en isla ajustado a ${applyIslandOverhangBackCm} cm`
+      );
+    }
+  }
+
+  if (finishes.islandBack && typeof finishes.islandBack === 'object') {
+    const ib = finishes.islandBack;
+    const latestSt = useKitchenStore.getState();
+    const hasIslandCabs = latestSt.cabinets.some((c) => c.type === 'island');
+
+    if (ib.enabled === false) {
+      latestSt.setIslandBackConfig({ enabled: false });
+      appliedSummary.push('Placa trasera exterior de isla desactivada');
+    } else if (!hasIslandCabs) {
+      warnings.push('No existen muebles de isla en el diseño actual para configurar la placa trasera exterior.');
+    } else {
+      const updates: Partial<typeof latestSt.islandBackConfig> = {};
+      const hasAnySubField =
+        ib.materialType !== undefined ||
+        ib.decorativeTexture !== undefined ||
+        ib.heightMode !== undefined ||
+        ib.grainDirection !== undefined ||
+        ib.sidesEnabled !== undefined ||
+        ib.sideLeftEnabled !== undefined ||
+        ib.sideRightEnabled !== undefined ||
+        ib.sideDepthCm !== undefined ||
+        ib.sideHeightMode !== undefined;
+
+      if (ib.enabled !== undefined) {
+        updates.enabled = Boolean(ib.enabled);
+      } else if (hasAnySubField) {
+        updates.enabled = true;
+      }
+
+      const hasDecorativeOnlyOption =
+        ib.decorativeTexture !== undefined ||
+        ib.grainDirection !== undefined ||
+        ib.sidesEnabled !== undefined ||
+        ib.sideLeftEnabled !== undefined ||
+        ib.sideRightEnabled !== undefined ||
+        ib.sideDepthCm !== undefined ||
+        ib.sideHeightMode !== undefined;
+
+      if (ib.materialType === 'decorative' || ib.materialType === 'countertop') {
+        updates.materialType = ib.materialType;
+      } else if (hasDecorativeOnlyOption && latestSt.islandBackConfig.materialType === 'countertop') {
+        updates.materialType = 'decorative';
+      }
+
+      const effectiveMaterialType = updates.materialType ?? latestSt.islandBackConfig.materialType;
+      let resolvedTexName: string | null = null;
+
+      if (effectiveMaterialType === 'countertop') {
+        updates.heightMode = 'to_floor';
+        if (ib.heightMode === 'with_socle') {
+          warnings.push(
+            'Por regla técnica, la placa trasera de isla en material de cubierta (piedra/cuarzo) llega obligatoriamente hasta el piso sin zócalo.'
+          );
+        }
+        if (ib.sidesEnabled === true) {
+          warnings.push(
+            'Los costados laterales decorativos de la placa trasera aplican solo en modo Decorativo (melamina/HPL); para costados en piedra usa cascadas laterales de cubierta.'
+          );
+        }
+        if (!latestSt.countertopConfig.enabled) {
+          latestSt.setCountertopConfig({ enabled: true });
+        }
+      } else {
+        if (ib.decorativeTexture !== undefined && ib.decorativeTexture.trim()) {
+          const q = ib.decorativeTexture.trim().toLowerCase();
+          if (q === 'doors' || q === 'puertas' || q === 'same' || q === 'island' || q === 'isla') {
+            const refIsland = latestSt.cabinets.find((c) => c.type === 'island');
+            if (refIsland?.doorColor) {
+              updates.decorativeColor = refIsland.doorColor;
+              updates.decorativeMaterial = refIsland.doorMaterial === 'hpl' ? 'hpl' : 'melamina';
+              resolvedTexName = 'igual a frentes de isla';
+            }
+          } else {
+            const resolvedTex = resolveApprovedTexture(ib.decorativeTexture);
+            updates.decorativeColor = resolvedTex.texture.url;
+            updates.decorativeMaterial = resolvedTex.texture.material;
+            resolvedTexName = resolvedTex.texture.name;
+            if (resolvedTex.wasFallback) {
+              adaptations.push(
+                `Terminación de placa trasera de isla "${ib.decorativeTexture}" adaptada a ${resolvedTex.texture.name}`
+              );
+            }
+          }
+        }
+
+        if (ib.heightMode === 'to_floor' || ib.heightMode === 'with_socle') {
+          updates.heightMode = ib.heightMode;
+          if (ib.heightMode === 'with_socle') {
+            latestSt.setShowSocle(true);
+          }
+        }
+
+        if (ib.grainDirection === 'vertical' || ib.grainDirection === 'horizontal') {
+          updates.grainDirection = ib.grainDirection;
+        }
+
+        if (ib.sidesEnabled !== undefined) {
+          updates.sidesEnabled = Boolean(ib.sidesEnabled);
+        } else if (
+          ib.sideLeftEnabled === true ||
+          ib.sideRightEnabled === true ||
+          ib.sideDepthCm !== undefined ||
+          ib.sideHeightMode !== undefined
+        ) {
+          updates.sidesEnabled = true;
+        }
+
+        if (ib.sideLeftEnabled !== undefined) {
+          updates.sideLeftEnabled = Boolean(ib.sideLeftEnabled);
+        }
+        if (ib.sideRightEnabled !== undefined) {
+          updates.sideRightEnabled = Boolean(ib.sideRightEnabled);
+        }
+
+        if (ib.sideDepthCm !== undefined && Number.isFinite(Number(ib.sideDepthCm))) {
+          const islandCabs = latestSt.cabinets.filter((c) => c.type === 'island');
+          const islandDepths = islandCabs.map((c) => Number(c.depth) || 60);
+          const minDepth = islandDepths.length > 0 ? Math.min(...islandDepths) : 60;
+          const maxCabDepth = islandDepths.length > 0 ? Math.max(...islandDepths) : 60;
+          const runOverrides = latestSt.countertopConfig.runOverrides;
+          const runBackOverride = runOverrides
+            ? Object.keys(runOverrides)
+                .filter((runId) => runId.startsWith('ISL-'))
+                .map((runId) => runOverrides[runId]?.overhangBackCm)
+                .find((val): val is number => val !== undefined)
+            : undefined;
+          const overhang =
+            runBackOverride ??
+            latestSt.countertopConfig.islandOverhangBackCm ??
+            latestSt.countertopConfig.islandOverhangCm ??
+            30;
+          const maxDepth = maxCabDepth + overhang;
+          updates.sideDepthCm = Math.round(clamp(Number(ib.sideDepthCm), minDepth, maxDepth));
+        }
+
+        if (ib.sideHeightMode === 'to_floor' || ib.sideHeightMode === 'with_socle') {
+          updates.sideHeightMode = ib.sideHeightMode;
+        }
+      }
+
+      if (Object.keys(updates).length > 0) {
+        useKitchenStore.getState().setIslandBackConfig(updates);
+        const finalIb = useKitchenStore.getState().islandBackConfig;
+        const details: string[] = [];
+
+        if (finalIb.materialType === 'countertop') {
+          const stNow = useKitchenStore.getState();
+          const prod =
+            stNow.qstoneCatalog.find((p) => p.id === stNow.countertopConfig.selectedProductId) ||
+            stNow.qstoneCatalog[0];
+          details.push(`Piedra Cubierta (${prod?.name || 'sincronizada'})`);
+          details.push('hasta el piso');
+        } else {
+          details.push(
+            resolvedTexName
+              ? `Decorativo ${resolvedTexName} (${finalIb.decorativeMaterial.toUpperCase()})`
+              : `Decorativo (${finalIb.decorativeMaterial.toUpperCase()})`
+          );
+          details.push(finalIb.heightMode === 'with_socle' ? 'con zócalo' : 'hasta el piso');
+          if (ib.grainDirection) {
+            details.push(`veta ${finalIb.grainDirection === 'horizontal' ? 'horizontal' : 'vertical'}`);
+          }
+          if (
+            ib.sidesEnabled !== undefined ||
+            ib.sideLeftEnabled !== undefined ||
+            ib.sideRightEnabled !== undefined ||
+            ib.sideDepthCm !== undefined ||
+            ib.sideHeightMode !== undefined
+          ) {
+            if (finalIb.sidesEnabled) {
+              const sidesList: string[] = [];
+              if (finalIb.sideLeftEnabled !== false) sidesList.push('izquierdo');
+              if (finalIb.sideRightEnabled !== false) sidesList.push('derecho');
+              const sidesDesc = sidesList.length > 0 ? sidesList.join(' y ') : 'ninguno';
+              details.push(`costados laterales (${sidesDesc}, prof. ${finalIb.sideDepthCm ?? 60} cm)`);
+            } else {
+              details.push('sin costados laterales');
+            }
+          }
+        }
+
+        appliedSummary.push(`Placa trasera exterior de isla: ${details.join(' · ')}`);
       }
     }
   }
@@ -1464,6 +2168,46 @@ function applyFinishesToStore(
   }
 }
 
+function snapNearOrthogonalSegment(
+  sx: number,
+  sy: number,
+  ex: number,
+  ey: number,
+  maxTiltDeg = 15
+): { sx: number; sy: number; ex: number; ey: number } {
+  const dx = ex - sx;
+  const dy = ey - sy;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-3) return { sx, sy, ex, ey };
+  const tanLimit = Math.tan((maxTiltDeg * Math.PI) / 180);
+  if (Math.abs(dy) <= Math.abs(dx) * tanLimit) {
+    const midY = Math.round(((sy + ey) / 2) * 10) / 10;
+    return { sx, sy: midY, ex, ey: midY };
+  }
+  if (Math.abs(dx) <= Math.abs(dy) * tanLimit) {
+    const midX = Math.round(((sx + ex) / 2) * 10) / 10;
+    return { sx: midX, sy, ex: midX, ey };
+  }
+  return { sx, sy, ex, ey };
+}
+
+function isNearOrthogonalPolygon(vertices: RoomVertex[], maxTiltDeg = 12): boolean {
+  const n = vertices.length;
+  if (n < 3) return false;
+  const tanLimit = Math.tan((maxTiltDeg * Math.PI) / 180);
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    const absDx = Math.abs(b.x - a.x);
+    const absDy = Math.abs(b.y - a.y);
+    if (absDx < 1 && absDy < 1) continue;
+    const isNearH = absDy <= absDx * tanLimit;
+    const isNearV = absDx <= absDy * tanLimit;
+    if (!isNearH && !isNearV) return false;
+  }
+  return true;
+}
+
 export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionReport {
   const appliedSummary: string[] = [];
   const warnings: string[] = [];
@@ -1474,20 +2218,78 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
   const wallThickness = clamp(Number(plan.wallThicknessCm) || 20, 10, 40);
 
   let vertices: RoomVertex[] = [];
+  let shiftX = 0;
+  let shiftY = 0;
 
   if (Array.isArray(plan.vertices) && plan.vertices.length >= 3) {
-    vertices = plan.vertices.map((v, idx) => ({
-      id: `v${idx + 1}`,
-      x: Math.round(Number(v.x) || 0),
-      y: Math.round(Number(v.y) || 0),
-    }));
-    vertices = centerVertices(vertices);
-    if (plan.orthogonalize !== false && shapeType !== 'five_corners' && shapeType !== 'freeform') {
-      vertices = orthogonalizePolygon(vertices, 5);
+    // Eliminar únicamente vértices consecutivos duplicados (< 1 cm) para preservar el etiquetado A, B, C...
+    const dedupedRaw: RoomVertex[] = [];
+    for (const v of plan.vertices) {
+      const rx = Math.round((Number(v?.x) || 0) * 10) / 10;
+      const ry = Math.round((Number(v?.y) || 0) * 10) / 10;
+      const prev = dedupedRaw[dedupedRaw.length - 1];
+      if (prev && Math.hypot(rx - prev.x, ry - prev.y) < 1) continue;
+      dedupedRaw.push({ id: `v${dedupedRaw.length + 1}`, x: rx, y: ry });
+    }
+    if (
+      dedupedRaw.length > 3 &&
+      Math.hypot(
+        dedupedRaw[0].x - dedupedRaw[dedupedRaw.length - 1].x,
+        dedupedRaw[0].y - dedupedRaw[dedupedRaw.length - 1].y
+      ) < 1
+    ) {
+      dedupedRaw.pop();
+    }
+
+    const rawVertices =
+      dedupedRaw.length >= 3
+        ? dedupedRaw
+        : plan.vertices.map((v, idx) => ({
+            id: `v${idx + 1}`,
+            x: Math.round((Number(v?.x) || 0) * 10) / 10,
+            y: Math.round((Number(v?.y) || 0) * 10) / 10,
+          }));
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const rv of rawVertices) {
+      if (rv.x < minX) minX = rv.x;
+      if (rv.x > maxX) maxX = rv.x;
+      if (rv.y < minY) minY = rv.y;
+      if (rv.y > maxY) maxY = rv.y;
+    }
+    shiftX = (minX + maxX) / 2;
+    shiftY = (minY + maxY) / 2;
+
+    vertices = centerVertices(rawVertices);
+    if (plan.orthogonalize !== false && shapeType !== 'five_corners') {
+      if (shapeType !== 'freeform' || isNearOrthogonalPolygon(vertices, 12)) {
+        const ortho = orthogonalizePolygon(vertices, 1);
+        if (ortho.length >= 3 && calculatePolygonArea(ortho) >= 1.5) {
+          // Sincronizar shiftX/shiftY con cualquier corrección de centro producida por orthogonalizePolygon
+          let oMinX = Infinity, oMaxX = -Infinity, oMinY = Infinity, oMaxY = -Infinity;
+          for (const ov of ortho) {
+            if (ov.x < oMinX) oMinX = ov.x;
+            if (ov.x > oMaxX) oMaxX = ov.x;
+            if (ov.y < oMinY) oMinY = ov.y;
+            if (ov.y > oMaxY) oMaxY = ov.y;
+          }
+          const avgDeltaX =
+            ortho.reduce((acc, ov, idx) => acc + (rawVertices[idx] ? rawVertices[idx].x - ov.x : 0), 0) /
+            ortho.length;
+          const avgDeltaY =
+            ortho.reduce((acc, ov, idx) => acc + (rawVertices[idx] ? rawVertices[idx].y - ov.y : 0), 0) /
+            ortho.length;
+          if (Number.isFinite(avgDeltaX) && Number.isFinite(avgDeltaY)) {
+            shiftX = avgDeltaX + (oMinX + oMaxX) / 2;
+            shiftY = avgDeltaY + (oMinY + oMaxY) / 2;
+          }
+          vertices = ortho;
+        }
+      }
     }
   } else if (shapeType === 'rectangular' && (plan.widthCm || plan.depthCm)) {
-    const w = clamp(Number(plan.widthCm) || 400, 160, 1400);
-    const d = clamp(Number(plan.depthCm) || 320, 160, 1400);
+    const w = clamp(Number(plan.widthCm) || 400, 160, 3000);
+    const d = clamp(Number(plan.depthCm) || 320, 160, 3000);
     vertices = [
       { id: 'v1', x: -w / 2, y: -d / 2 },
       { id: 'v2', x: w / 2, y: -d / 2 },
@@ -1502,28 +2304,224 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
   const area = calculatePolygonArea(vertices);
   if (area < 1.5) {
     vertices = getPresetRoomVertices('rectangular');
+    shiftX = 0;
+    shiftY = 0;
     warnings.push('Las dimensiones interpretadas resultaban demasiado pequeñas; se aplicó un recinto estándar de respaldo.');
+  }
+
+  const centeredFinalVertices = centerVertices(vertices);
+  let roomMinX = Infinity, roomMaxX = -Infinity, roomMinY = Infinity, roomMaxY = -Infinity;
+  for (const fv of centeredFinalVertices) {
+    if (fv.x < roomMinX) roomMinX = fv.x;
+    if (fv.x > roomMaxX) roomMaxX = fv.x;
+    if (fv.y < roomMinY) roomMinY = fv.y;
+    if (fv.y > roomMaxY) roomMaxY = fv.y;
+  }
+
+  // Patios interiores 100% encerrados (huecos reales del piso poligonal)
+  const courtyardPolys: RoomVertex[][] = [];
+  const courtyardNames: string[] = [];
+  if (Array.isArray(plan.courtyards) && plan.courtyards.length > 0) {
+    plan.courtyards.forEach((cy, cIdx) => {
+      if (!Array.isArray(cy?.vertices) || cy.vertices.length < 3) return;
+      const poly: RoomVertex[] = cy.vertices.map((v, vIdx) => ({
+        id: `cy${cIdx + 1}_v${vIdx + 1}`,
+        x: Math.round(((Number(v.x) || 0) - shiftX) * 10) / 10,
+        y: Math.round(((Number(v.y) || 0) - shiftY) * 10) / 10,
+      }));
+      if (calculatePolygonArea(poly) >= 0.4) {
+        courtyardPolys.push(poly);
+        courtyardNames.push((cy.name || `Patio Interior ${cIdx + 1}`).trim());
+      }
+    });
   }
 
   const finalRoomConfig: RoomConfig = {
     type: shapeType,
     wallHeight,
     wallThickness,
-    vertices: centerVertices(vertices),
+    vertices: centeredFinalVertices,
+    ...(courtyardPolys.length > 0 ? { courtyards: courtyardPolys } : {}),
   };
 
-  const generatedWalls: WallType[] = generateWallsFromRoom(finalRoomConfig);
+  const openWallSet = new Set(
+    (plan.openWallLabels || []).map((lbl) =>
+      String(lbl || '')
+        .trim()
+        .toUpperCase()
+        .replace(/^MURO\s*/i, '')
+        .replace(/^PARED\s*/i, '')
+        .replace(/^WALL\s*/i, '')
+    )
+  );
+  const allPerimeterWalls: WallType[] = generateWallsFromRoom(finalRoomConfig);
+  const generatedWalls: WallType[] =
+    openWallSet.size > 0
+      ? allPerimeterWalls.filter((_, idx) => !openWallSet.has(getWallLabel(idx).toUpperCase()))
+      : allPerimeterWalls;
+
+  const hasOverlappingWall = (sx: number, sy: number, ex: number, ey: number, list: WallType[]) => {
+    const midX = (sx + ex) / 2;
+    const midY = (sy + ey) / 2;
+    const len = Math.hypot(ex - sx, ey - sy);
+    if (len < 20) return true;
+    const ux = (ex - sx) / len;
+    const uy = (ey - sy) / len;
+    return list.some((w) => {
+      const wLen = Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]);
+      if (wLen < 10) return false;
+      const wUx = (w.end[0] - w.start[0]) / wLen;
+      const wUy = (w.end[1] - w.start[1]) / wLen;
+      if (Math.abs(ux * wUx + uy * wUy) < 0.92) return false;
+      const distLine = Math.abs((midX - w.start[0]) * -wUy + (midY - w.start[1]) * wUx);
+      if (distLine > 18) return false;
+      const projMid = (midX - w.start[0]) * wUx + (midY - w.start[1]) * wUy;
+      return projMid >= -15 && projMid <= wLen + 15;
+    });
+  };
+
+  // Tabiques / muros divisorios interiores (para plantas completas de casa o departamentos)
+  const interiorWalls: WallType[] = [];
+  if (Array.isArray(plan.interiorWalls) && plan.interiorWalls.length > 0) {
+    const usedLabels = new Set<string>();
+    plan.interiorWalls.forEach((iw, idx) => {
+      if (!iw?.start || !iw?.end) return;
+      let sx = Math.round(((Number(iw.start.x) || 0) - shiftX) * 10) / 10;
+      let sy = Math.round(((Number(iw.start.y) || 0) - shiftY) * 10) / 10;
+      let ex = Math.round(((Number(iw.end.x) || 0) - shiftX) * 10) / 10;
+      let ey = Math.round(((Number(iw.end.y) || 0) - shiftY) * 10) / 10;
+
+      // Enderezar tabiques casi ortogonales (evita muros levemente inclinados o diagonales accidentales)
+      if (plan.orthogonalize !== false) {
+        const snapped = snapNearOrthogonalSegment(sx, sy, ex, ey, 15);
+        sx = snapped.sx;
+        sy = snapped.sy;
+        ex = snapped.ex;
+        ey = snapped.ey;
+      }
+
+      const segLen = Math.hypot(ex - sx, ey - sy);
+      if (segLen < 20) return;
+
+      // Descartar tabiques cuyo punto medio caiga claramente fuera de la envolvente de la planta
+      const midX = (sx + ex) / 2;
+      const midY = (sy + ey) / 2;
+      if (
+        midX < roomMinX - 40 ||
+        midX > roomMaxX + 40 ||
+        midY < roomMinY - 40 ||
+        midY > roomMaxY + 40
+      ) {
+        return;
+      }
+
+      // Evitar duplicar exactamente un muro perimetral u otro tabique ya trazado
+      if (hasOverlappingWall(sx, sy, ex, ey, [...generatedWalls, ...interiorWalls])) {
+        return;
+      }
+
+      const rawLabel = (iw.label || `T${idx + 1}`).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      let label = /^T\d+$/.test(rawLabel) ? rawLabel : `T${idx + 1}`;
+      while (usedLabels.has(label)) {
+        label = `T${interiorWalls.length + 1}`;
+      }
+      usedLabels.add(label);
+
+      interiorWalls.push({
+        id: `wall_interior_${label}`,
+        start: [sx, sy],
+        end: [ex, ey],
+        thickness: clamp(Number(iw.thicknessCm) || 12, 8, 30),
+        height: clamp(Number(iw.heightCm) || wallHeight, 100, wallHeight),
+        isInterior: true,
+      });
+    });
+  }
+
+  // Si un patio interior cerrado solicita muros de contorno y no existen aún en interiorWalls, agregarlos sin duplicar
+  if (Array.isArray(plan.courtyards) && courtyardPolys.length > 0) {
+    let nextInteriorNum = interiorWalls.length + 1;
+    courtyardPolys.forEach((poly, cIdx) => {
+      const spec = plan.courtyards?.[cIdx];
+      if (spec?.addPerimeterWalls === false) return;
+      const thick = clamp(Number(spec?.thicknessCm) || 15, 8, 30);
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        if (hasOverlappingWall(a.x, a.y, b.x, b.y, [...generatedWalls, ...interiorWalls])) {
+          continue;
+        }
+        interiorWalls.push({
+          id: `wall_interior_T${nextInteriorNum++}`,
+          start: [a.x, a.y],
+          end: [b.x, b.y],
+          thickness: thick,
+          height: wallHeight,
+          isInterior: true,
+        });
+      }
+    });
+  }
+
+  const allWalls: WallType[] = [...generatedWalls, ...interiorWalls];
   const roomPoly: [number, number][] = finalRoomConfig.vertices.map((v) => [v.x, v.y]);
+
+  // Zonas detectadas en planta completa (trasladadas con el mismo desplazamiento del perímetro)
+  const normalizedZones: AiFloorPlanZone[] = [];
+  if (Array.isArray(plan.zones) && plan.zones.length > 0) {
+    for (const z of plan.zones) {
+      if (!z?.name || !z?.center) continue;
+      const cx = Math.round(((Number(z.center.x) || 0) - shiftX) * 10) / 10;
+      const cy = Math.round(((Number(z.center.y) || 0) - shiftY) * 10) / 10;
+      const bounds = z.bounds
+        ? {
+            minX: Math.round(((Number(z.bounds.minX) || 0) - shiftX) * 10) / 10,
+            maxX: Math.round(((Number(z.bounds.maxX) || 0) - shiftX) * 10) / 10,
+            minY: Math.round(((Number(z.bounds.minY) || 0) - shiftY) * 10) / 10,
+            maxY: Math.round(((Number(z.bounds.maxY) || 0) - shiftY) * 10) / 10,
+          }
+        : undefined;
+      normalizedZones.push({
+        name: z.name.trim(),
+        type: z.type || 'other',
+        center: { x: cx, y: cy },
+        ...(bounds ? { bounds } : {}),
+        ...(Array.isArray(z.wallLabels) && z.wallLabels.length > 0 ? { wallLabels: z.wallLabels } : {}),
+      });
+    }
+  }
+  courtyardPolys.forEach((poly, idx) => {
+    const cyName = courtyardNames[idx] || `Patio Interior ${idx + 1}`;
+    const alreadyDeclared = normalizedZones.some(
+      (z) => z.type === 'courtyard' || z.type === 'patio' || z.name.toLowerCase() === cyName.toLowerCase()
+    );
+    if (!alreadyDeclared) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of poly) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      normalizedZones.push({
+        name: cyName,
+        type: 'courtyard',
+        center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) },
+        bounds: { minX, maxX, minY, maxY },
+      });
+    }
+  });
+  setAiDetectedZones(normalizedZones);
 
   const newArchElements: ArchitecturalElement[] = [];
   for (const op of plan.openings || []) {
-    const found = findWallByLabel(generatedWalls, op.wallLabel);
+    const found = findWallByLabel(allWalls, op.wallLabel);
     if (!found) continue;
-    const created = createArchitecturalElementOnWall(found.wall, op, wallHeight);
+    const created = createArchitecturalElementOnWall(found.wall, op, found.wall.height || wallHeight);
     if (created) newArchElements.push(created);
   }
 
-  const newMepPoints = buildMepPointsOnWalls(plan.mepPoints || [], generatedWalls, roomPoly);
+  const newMepPoints = buildMepPointsOnWalls(plan.mepPoints || [], allWalls, roomPoly);
 
   const prevState = useKitchenStore.getState();
   const snapshot = {
@@ -1543,7 +2541,7 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     history: [snapshot, ...(prevState.history || []).slice(0, 29)],
     future: [],
     roomConfig: finalRoomConfig,
-    walls: generatedWalls,
+    walls: allWalls,
     architecturalElements: newArchElements,
     mepPoints: newMepPoints,
     cabinets: plan.clearExistingCabinets !== false ? [] : prevState.cabinets,
@@ -1553,8 +2551,19 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     showMep: newMepPoints.length > 0 ? true : prevState.showMep,
   });
 
-  const finalArea = calculatePolygonArea(finalRoomConfig.vertices);
-  appliedSummary.push(`Recinto ${shapeType} (${finalArea.toFixed(1)} m², altura ${wallHeight} cm, ${generatedWalls.length} muros)`);
+  const outerArea = calculatePolygonArea(finalRoomConfig.vertices);
+  const courtyardsArea = courtyardPolys.reduce((acc, poly) => acc + calculatePolygonArea(poly), 0);
+  const finalArea = Math.max(0, Number((outerArea - courtyardsArea).toFixed(2)));
+  appliedSummary.push(
+    `Planta ${shapeType} (${finalArea.toFixed(1)} m² útiles, altura ${wallHeight} cm, ${generatedWalls.length} muros perimetrales${
+      interiorWalls.length > 0 ? ` + ${interiorWalls.length} tabiques interiores` : ''
+    }${openWallSet.size > 0 ? `, ${openWallSet.size} borde(s) abierto(s)` : ''}${
+      courtyardPolys.length > 0 ? `, ${courtyardPolys.length} patio(s) interior(es) descontado(s)` : ''
+    })`
+  );
+  if (normalizedZones.length > 0) {
+    appliedSummary.push(`Zonas detectadas (${normalizedZones.length}): ${normalizedZones.map((z) => z.name).join(', ')}`);
+  }
   if (newArchElements.length > 0) {
     const doors = newArchElements.filter((e) => e.type === 'door').length;
     const windows = newArchElements.filter((e) => e.type === 'window').length;
@@ -1706,15 +2715,34 @@ function placeErgonomicIsland(
   const scoreHoriz = Math.max(workScoreNorth, workScoreSouth);
   const scoreVert = Math.max(workScoreEast, workScoreWest);
 
-  const horizRot = workScoreNorth >= workScoreSouth ? Math.PI : 0; // rot=PI mira hacia -Z (Muro A)
-  const vertRot = workScoreEast >= workScoreWest ? Math.PI / 2 : -Math.PI / 2; // rot=PI/2 mira hacia +X (Muro B)
+  const explicitIslandRotDeg =
+    islandSpec.rotationDeg !== undefined
+      ? normalizeQuarterTurnDegrees(Number(islandSpec.rotationDeg))
+      : null;
+
+  const horizRot =
+    explicitIslandRotDeg === 0 || explicitIslandRotDeg === 180
+      ? (explicitIslandRotDeg * Math.PI) / 180
+      : workScoreNorth >= workScoreSouth
+      ? Math.PI
+      : 0; // rot=PI mira hacia -Z (Muro A)
+  const vertRot =
+    explicitIslandRotDeg === 90 || explicitIslandRotDeg === 270
+      ? (explicitIslandRotDeg * Math.PI) / 180
+      : workScoreEast >= workScoreWest
+      ? Math.PI / 2
+      : -Math.PI / 2; // rot=PI/2 mira hacia +X (Muro B)
 
   type CandidateOrient = { rot: number; availLen: number; availDep: number; label: string };
   const orientHorizontal: CandidateOrient = { rot: horizRot, availLen: availX, availDep: availZ, label: 'horizontal' };
   const orientVertical: CandidateOrient = { rot: vertRot, availLen: availZ, availDep: availX, label: 'vertical' };
 
   const orderedOrients: CandidateOrient[] =
-    islandSpec.orientation === 'parallel_wall_b' || (islandSpec.orientation === undefined && scoreVert > scoreHoriz)
+    explicitIslandRotDeg === 90 || explicitIslandRotDeg === 270
+      ? [orientVertical, orientHorizontal]
+      : explicitIslandRotDeg === 0 || explicitIslandRotDeg === 180
+      ? [orientHorizontal, orientVertical]
+      : islandSpec.orientation === 'parallel_wall_b' || (islandSpec.orientation === undefined && scoreVert > scoreHoriz)
       ? [orientVertical, orientHorizontal]
       : [orientHorizontal, orientVertical];
 
@@ -1810,8 +2838,8 @@ function placeErgonomicIsland(
       structTex
     );
     candidateIslandCabinets.push(cab);
-    if (it.item.hasSink) sinkCabId = cab.id;
-    if (it.item.hasCooktop) cooktopCabId = cab.id;
+    if (it.item.hasSink || cab.variant === 'sink_2_doors' || cab.variant === 'base_sink_2_doors') sinkCabId = cab.id;
+    if (it.item.hasCooktop || cab.variant === 'cooktop_3_drawers' || cab.variant === 'base_cooktop_3_drawers') cooktopCabId = cab.id;
     cursor += it.width;
   }
 
@@ -1849,7 +2877,40 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     handleConfig: JSON.parse(JSON.stringify(prevState.handleConfig)),
   };
 
-  const placedCabinets: CabinetType[] = design.replaceExistingCabinets === false ? [...prevState.cabinets] : [];
+  const zones = getAiDetectedZones();
+  const targetZoneObj = findZoneByName(zones, design.targetZone);
+  if (targetZoneObj && (targetZoneObj.type === 'courtyard' || targetZoneObj.type === 'patio')) {
+    warnings.push(
+      `La zona "${targetZoneObj.name}" está marcada como patio/vacío exterior y no recibe mobiliario interior.`
+    );
+    return {
+      success: false,
+      appliedSummary,
+      warnings,
+      adaptations,
+      mepClashesCount: 0,
+    };
+  }
+  const preserveOtherRooms = Boolean(
+    design.preserveOtherZones ||
+    design.replaceExistingCabinets === false ||
+    (design.targetZone && zones.length > 1)
+  );
+
+  let placedCabinets: CabinetType[];
+  if (design.replaceExistingCabinets === false) {
+    placedCabinets = [...prevState.cabinets];
+  } else if (preserveOtherRooms && targetZoneObj?.bounds) {
+    // Reemplazar únicamente los muebles dentro de la zona objetivo, preservando los de otras habitaciones
+    placedCabinets = prevState.cabinets.filter(
+      (c) => !isPointInsideZone(c.position[0], c.position[2], targetZoneObj, 8)
+    );
+  } else if (preserveOtherRooms) {
+    placedCabinets = [...prevState.cabinets];
+  } else {
+    placedCabinets = [];
+  }
+  const initialKeptIds = new Set(placedCabinets.map((c) => c.id));
   let sinkCabinetId: string | null = null;
   let cooktopCabinetId: string | null = null;
 
@@ -1867,7 +2928,8 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     wall: WallType,
     item: AiDesignModuleItem,
     sStart: number,
-    isUpperTier: boolean
+    isUpperTier: boolean,
+    runHint?: Pick<AiWallRunSpec, 'facingDirection' | 'faceTowardZone' | 'wallSide'>
   ): { cabinet: CabinetType | null; nextCursor: number } => {
     const resolved = resolveApprovedModuleTool(item.tool);
     const { entry, specs, wasFallback } = resolved;
@@ -1903,14 +2965,20 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     const wLen = Math.hypot(x2 - x1, z2 - z1);
     const uX = (x2 - x1) / wLen;
     const uZ = (z2 - z1) / wLen;
-    const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+    const [nX, nZ] = resolveWallPlacementNormal(
+      wall,
+      roomPoly,
+      runHint || {},
+      zones,
+      design.targetZone
+    );
     const wallThick = wall.thickness || prevState.roomConfig.wallThickness || 20;
     const candIsCorner = isCornerModuleVariant(specs.variant);
     const cornerMargin = candIsCorner ? wallThick / 2 : wallThick / 2 + 2;
     const maxS = wLen - cornerMargin;
 
     const tierForRules: 'lower' | 'upper' | 'full' =
-      specs.type === 'tall' || specs.variant === 'deco_fridge'
+      specs.type === 'tall' || specs.type === 'closet' || specs.variant === 'deco_fridge'
         ? 'full'
         : isUpperTier || specs.type === 'wall' || specs.variant === 'deco_hood'
         ? 'upper'
@@ -1923,7 +2991,8 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
       placedCabinets,
       roomPoly,
       tierForRules,
-      candIsCorner
+      candIsCorner,
+      [nX, nZ]
     );
     const allBlocked = [...openingBlocks, ...perpCornerBlocks].sort((a, b) => a.start - b.start);
 
@@ -2046,7 +3115,7 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     }
 
     warnings.push(
-      `Se omitió "${entry.name}" (${width} cm) en muro ${getWallLabel(walls.indexOf(wall))} porque no tenía despeje libre de apertura o invadía una esquina/abertura.`
+      `Se omitió "${entry.name}" (${width} cm) en muro ${getEffectiveWallLabel(walls, walls.indexOf(wall))} porque no tenía despeje libre de apertura o invadía una esquina/abertura.`
     );
     return { cabinet: null, nextCursor: sStart };
   };
@@ -2059,7 +3128,7 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     })
     .filter((x): x is { run: AiWallRunSpec; wall: WallType } => Boolean(x));
 
-  // 1a. Módulos de piso (bases, torres, equipos) en todos los muros
+  // 1a. Módulos de piso (bases, torres, clósets, equipos) en todos los muros
   // Priorizar corridas que contienen un esquinero (ciego o en L) para que reclamen el rincón exacto primero
   // y la corrida perpendicular se acople a tope (0 cm) sin huecos.
   const orderedLowerRuns = [...resolvedRuns].sort((a, b) => {
@@ -2087,7 +3156,7 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
       const startAt = item.offsetFromStartCm !== undefined
         ? Math.max(lowerCursor, item.offsetFromStartCm)
         : (itemIsCorner && lowerCursor <= wallThick / 2 + 2.5 ? wallThick / 2 : lowerCursor);
-      const res = placeItemOnWall(wall, item, startAt, false);
+      const res = placeItemOnWall(wall, item, startAt, false, run);
       lowerCursor = res.nextCursor;
     }
   }
@@ -2110,24 +3179,42 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
 
     for (const item of run.wallModules || []) {
       const startAt = item.offsetFromStartCm !== undefined ? Math.max(upperCursor, item.offsetFromStartCm) : upperCursor;
-      const res = placeItemOnWall(wall, item, startAt, true);
+      const res = placeItemOnWall(wall, item, startAt, true, run);
       upperCursor = res.nextCursor;
     }
   }
 
-  // 2. Isla central ergonómica (evaluando TODOS los muros y muebles colocados)
+  // 2. Isla central ergonómica (evaluando muros y muebles de la zona Cocina si es planta multi-zona)
   let islandPlacedCount = 0;
   if (design.island?.enabled && Array.isArray(design.island.modules) && design.island.modules.length > 0) {
     const islandTex = resolveApprovedTexture(
       design.finishes?.islandDoorsTexture || design.finishes?.doorsTexture
     ).texture;
 
+    const kitchenZoneForIsland =
+      (targetZoneObj && targetZoneObj.bounds ? targetZoneObj : undefined) ||
+      zones.find((z) => z.type === 'kitchen' && z.bounds);
+    const islandZonePoly: [number, number][] = kitchenZoneForIsland?.bounds
+      ? [
+          [kitchenZoneForIsland.bounds.minX, kitchenZoneForIsland.bounds.minY],
+          [kitchenZoneForIsland.bounds.maxX, kitchenZoneForIsland.bounds.minY],
+          [kitchenZoneForIsland.bounds.maxX, kitchenZoneForIsland.bounds.maxY],
+          [kitchenZoneForIsland.bounds.minX, kitchenZoneForIsland.bounds.maxY],
+        ]
+      : roomPoly;
+    const islandZoneCabinets = kitchenZoneForIsland?.bounds
+      ? placedCabinets.filter((c) => isPointInsideZone(c.position[0], c.position[2], kitchenZoneForIsland, 35))
+      : placedCabinets;
+    const islandZoneArch = kitchenZoneForIsland?.bounds
+      ? archElements.filter((el) => isPointInsideZone(el.position[0], el.position[2], kitchenZoneForIsland, 35))
+      : archElements;
+
     const islandRes = placeErgonomicIsland(
       design.island,
-      placedCabinets,
+      islandZoneCabinets,
       walls,
-      roomPoly,
-      archElements,
+      islandZonePoly,
+      islandZoneArch,
       prevState.roomConfig.wallThickness || 20,
       islandTex,
       wallTexture,
@@ -2136,16 +3223,24 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
       warnings,
       adaptations
     );
+    // Sincronizar módulos isla recién creados hacia placedCabinets si se usó subconjunto filtrado por zona
+    if (kitchenZoneForIsland?.bounds && islandRes.placedCount > 0) {
+      const existingIds = new Set(placedCabinets.map((c) => c.id));
+      for (const c of islandZoneCabinets) {
+        if (!existingIds.has(c.id)) {
+          placedCabinets.push(c);
+        }
+      }
+    }
     islandPlacedCount = islandRes.placedCount;
     if (islandRes.sinkCabId) sinkCabinetId = islandRes.sinkCabId;
     if (islandRes.cooktopCabId) cooktopCabinetId = islandRes.cooktopCabId;
   }
 
-  const prevCabinetIds = new Set(prevState.cabinets.map((c) => c.id));
-  const animatedIds =
-    design.replaceExistingCabinets === false
-      ? placedCabinets.filter((c) => !prevCabinetIds.has(c.id)).map((c) => c.id)
-      : placedCabinets.map((c) => c.id);
+  const newlyPlacedCabinets = placedCabinets.filter((c) => !initialKeptIds.has(c.id));
+  const animatedIds = preserveOtherRooms
+    ? newlyPlacedCabinets.map((c) => c.id)
+    : placedCabinets.map((c) => c.id);
 
   // Aplicar gabinetes y guardar historial
   useKitchenStore.setState({
@@ -2156,29 +3251,43 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     viewMode: '3d',
   });
 
-  appliedSummary.unshift(`Módulos instalados: ${placedCabinets.length} piezas del catálogo`);
+  appliedSummary.unshift(
+    design.targetZone
+      ? `Zona "${design.targetZone}": ${newlyPlacedCabinets.length} módulo(s) instalado(s) (total proyecto: ${placedCabinets.length})`
+      : `Módulos instalados: ${placedCabinets.length} piezas del catálogo`
+  );
 
   // Configurar voladizo/cascada de isla después de insertar los gabinetes si la isla se colocó
   if (islandPlacedCount > 0 && design.island && (design.island.overhangBackCm !== undefined || design.island.waterfallSides)) {
+    const rawOverhangBack = Number(design.island.overhangBackCm);
+    const safeOverhangBack = Number.isFinite(rawOverhangBack)
+      ? clamp(Math.round(rawOverhangBack * 10) / 10, 0, 50)
+      : 30;
     useKitchenStore.getState().setCountertopConfig({
       enabled: true,
-      islandOverhangBackCm: clamp(Number(design.island.overhangBackCm) || 30, 0, 45),
+      islandOverhangBackCm: safeOverhangBack,
       islandWaterfallLeft: Boolean(design.island.waterfallSides),
       islandWaterfallRight: Boolean(design.island.waterfallSides),
     });
   }
 
-  // Asegurar cubierta activa por defecto en diseño completo salvo que se deshabilite explícitamente
-  const finishesWithCountertop: AiFinishesSpec = {
-    countertopEnabled: true,
-    ...(design.finishes || {}),
-  };
+  // Si esta ejecución solo instaló clósets preservando otras zonas, no sobrescribir acabados globales de cubierta/cocina
+  const isClosetOnlyRun =
+    newlyPlacedCabinets.length > 0 && newlyPlacedCabinets.every((c) => c.type === 'closet');
 
-  applyFinishesToStore(finishesWithCountertop, sinkCabinetId, cooktopCabinetId, appliedSummary, warnings, adaptations);
+  if (!(isClosetOnlyRun && preserveOtherRooms)) {
+    // Asegurar cubierta activa por defecto en diseño completo salvo que se deshabilite explícitamente
+    const finishesWithCountertop: AiFinishesSpec = {
+      countertopEnabled: isClosetOnlyRun ? false : true,
+      ...(design.finishes || {}),
+    };
+
+    applyFinishesToStore(finishesWithCountertop, sinkCabinetId, cooktopCabinetId, appliedSummary, warnings, adaptations);
+  }
 
   if (animatedIds.length > 0) {
     startKitchenBuildAnimation(animatedIds, {
-      animateFinishing: design.replaceExistingCabinets !== false,
+      animateFinishing: !preserveOtherRooms && !isClosetOnlyRun,
     });
   }
 
@@ -2248,9 +3357,175 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     if (removed > 0) appliedSummary.push(`Eliminados ${removed} módulo(s) por tipo`);
   }
 
-  // Mover la isla completa en bloque atómico validando muros, límites y despeje frontal
+  // Girar muebles isla en 90° o 180° en bloque rígido atómico validando colisiones físicas y despeje frontal
   let islandMovedByBlock = false;
-  if (patch.moveIsland && !patch.clearIsland) {
+  let islandRotatedByBlock = false;
+  const rotatedIslandIdSet = new Set<string>();
+
+  if (patch.rotateIsland && !patch.clearIsland) {
+    const st = useKitchenStore.getState();
+    const allIslandCabs = st.cabinets.filter((c) => c.type === 'island');
+    const requestedIds = Array.isArray(patch.rotateIsland.cabinetIds) && patch.rotateIsland.cabinetIds.length > 0
+      ? new Set(patch.rotateIsland.cabinetIds)
+      : null;
+
+    if (requestedIds) {
+      const hasNonIsland = st.cabinets.some((c) => requestedIds.has(c.id) && c.type !== 'island');
+      if (hasNonIsland) {
+        warnings.push(
+          'GIRO BLOQUEADO: SOLO SE PERMITE GIRAR MUEBLES TIPO ISLA EN 90° O 180° (LOS MUEBLES DE MURO NO SE ROTARON).'
+        );
+      }
+    }
+
+    const targetIslandCabs = requestedIds
+      ? allIslandCabs.filter((c) => requestedIds.has(c.id))
+      : allIslandCabs;
+
+    if (targetIslandCabs.length === 0) {
+      warnings.push('No existe ningún mueble isla en el diseño actual para girar.');
+    } else {
+      let deltaDeg: 0 | 90 | 180 | 270 | null = null;
+      let targetNormDeg: 0 | 90 | 180 | 270 | null = null;
+
+      if (patch.rotateIsland.angleDeg !== undefined) {
+        deltaDeg = normalizeQuarterTurnDegrees(Number(patch.rotateIsland.angleDeg));
+      } else if (patch.rotateIsland.targetRotationDeg !== undefined) {
+        targetNormDeg = normalizeQuarterTurnDegrees(Number(patch.rotateIsland.targetRotationDeg));
+        if (targetNormDeg !== null) {
+          const currentDeg =
+            normalizeQuarterTurnDegrees(((targetIslandCabs[0].rotation || 0) * 180) / Math.PI) ?? 0;
+          const diff = (((targetNormDeg - currentDeg) % 360) + 360) % 360;
+          deltaDeg = diff === 0 || diff === 90 || diff === 180 || diff === 270 ? diff : null;
+        }
+      }
+
+      if (deltaDeg === null) {
+        warnings.push(
+          'GIRO DE ISLA BLOQUEADO: SOLO SE PERMITEN GIROS EN ÁNGULOS DE 90° O 180° (MÚLTIPLOS EXACTOS DE 90°).'
+        );
+      } else if (deltaDeg === 0) {
+        appliedSummary.push(
+          targetNormDeg !== null
+            ? `La isla ya se encontraba orientada a ${targetNormDeg}°`
+            : 'La isla mantuvo su orientación actual'
+        );
+        targetIslandCabs.forEach((c) => rotatedIslandIdSet.add(c.id));
+        islandRotatedByBlock = true;
+      } else {
+        const deltaRad = (deltaDeg * Math.PI) / 180;
+        const targetIdSet = new Set(targetIslandCabs.map((c) => c.id));
+        const otherCabs = st.cabinets.filter((c) => !targetIdSet.has(c.id));
+        const roomPoly: [number, number][] = (st.roomConfig?.vertices || []).map((v) => [v.x, v.y]);
+
+        // Calcular pivote geométrico (centro del bounding box real de los módulos isla a girar)
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const c of targetIslandCabs) {
+          const box = getThreeCabinetBox2D(c);
+          for (const [px, pz] of box.corners) {
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (pz < minZ) minZ = pz;
+            if (pz > maxZ) maxZ = pz;
+          }
+        }
+        const pivotX = (minX + maxX) / 2;
+        const pivotZ = (minZ + maxZ) / 2;
+
+        // Si en el mismo patch viene moveIsland para toda la isla, combinarlo en el mismo bloque atómico
+        const combineMove = !requestedIds && Boolean(patch.moveIsland);
+        const moveDx = combineMove ? Number(patch.moveIsland?.deltaXCm) || 0 : 0;
+        const moveDz = combineMove ? Number(patch.moveIsland?.deltaZCm) || 0 : 0;
+
+        const rotatedIslandCabs = targetIslandCabs.map((c) => {
+          const [rx, rz] = rotatePointXZThree(c.position[0], c.position[2], pivotX, pivotZ, deltaRad);
+          return {
+            ...c,
+            position: [
+              Math.round((rx + moveDx) * 10) / 10,
+              c.position[1],
+              Math.round((rz + moveDz) * 10) / 10,
+            ] as [number, number, number],
+            rotation: normalizeRotationRad((c.rotation || 0) + deltaRad),
+          };
+        });
+
+        let blockedByPhysics = false;
+        let blockedByAccess = false;
+        for (const cand of rotatedIslandCabs) {
+          const validPhysics = isCandidateValid(
+            cand as any,
+            otherCabs,
+            st.walls,
+            null,
+            roomPoly,
+            st.architecturalElements
+          );
+          if (!validPhysics) {
+            blockedByPhysics = true;
+            break;
+          }
+          const validAccess = hasClearFrontAccessAndNoClash(
+            {
+              position: cand.position,
+              width: cand.width,
+              depth: cand.depth,
+              height: cand.height,
+              rotation: cand.rotation || 0,
+              type: cand.type,
+              variant: cand.variant,
+            },
+            otherCabs,
+            st.walls,
+            st.architecturalElements,
+            roomPoly
+          );
+          if (!validAccess) {
+            blockedByAccess = true;
+            break;
+          }
+        }
+
+        const rawAngle = patch.rotateIsland.angleDeg !== undefined ? Math.round(Number(patch.rotateIsland.angleDeg)) : null;
+        const angleLabel =
+          rawAngle === -90
+            ? '-90°'
+            : deltaDeg === 270
+            ? '-90° (270°)'
+            : `${deltaDeg}°`;
+
+        if (!blockedByPhysics && !blockedByAccess) {
+          const rotatedById = new Map(rotatedIslandCabs.map((c) => [c.id, c]));
+          const nextCabinets = st.cabinets.map((c) => rotatedById.get(c.id) || c);
+          useKitchenStore.setState({ cabinets: nextCabinets });
+          targetIslandCabs.forEach((c) => rotatedIslandIdSet.add(c.id));
+          islandRotatedByBlock = true;
+          if (combineMove && (Math.abs(moveDx) > 0.05 || Math.abs(moveDz) > 0.05)) {
+            islandMovedByBlock = true;
+          }
+          const finalDeg = Math.round(((rotatedIslandCabs[0].rotation || 0) * 180) / Math.PI) % 360;
+          const moveParts: string[] = [];
+          if (combineMove && Math.abs(moveDx) > 0.05) moveParts.push(`${moveDx > 0 ? '+' : ''}${Math.round(moveDx)} cm en X`);
+          if (combineMove && Math.abs(moveDz) > 0.05) moveParts.push(`${moveDz > 0 ? '+' : ''}${Math.round(moveDz)} cm en Z`);
+          const moveNote = moveParts.length > 0 ? ` y desplazada (${moveParts.join(', ')})` : '';
+          appliedSummary.push(
+            `Isla girada ${angleLabel} (orientación final ${finalDeg}°)${moveNote}`
+          );
+        } else if (blockedByPhysics) {
+          warnings.push(
+            `GIRO DE ISLA BLOQUEADO: NO SE PUDO GIRAR LA ISLA ${angleLabel} PORQUE COLISIONARÍA CON UN MURO, PILAR, OTRO MUEBLE O SALDRÍA DEL RECINTO.`
+          );
+        } else {
+          warnings.push(
+            `GIRO DE ISLA BLOQUEADO POR FALTA DE DESPEJE FRONTAL: NO SE PUDO GIRAR LA ISLA ${angleLabel} PORQUE SUS PUERTAS O CAJONES QUEDARÍAN CON MENOS DE 54 CM DE APERTURA LIBRE O BLOQUEARÍAN LA APERTURA DE OTRO MUEBLE.`
+          );
+        }
+      }
+    }
+  }
+
+  // Mover la isla completa en bloque atómico validando muros, límites y despeje frontal
+  if (patch.moveIsland && !patch.clearIsland && !islandMovedByBlock) {
     const dx = Number(patch.moveIsland.deltaXCm) || 0;
     const dz = Number(patch.moveIsland.deltaZCm) || 0;
     if (Math.abs(dx) > 0.05 || Math.abs(dz) > 0.05) {
@@ -2324,6 +3599,9 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
   const pendingMoves: Array<{
     cabinetId: string;
     newPosition: [number, number, number];
+    newRotation?: number;
+    hasPositionChange: boolean;
+    hasRotationChange: boolean;
     label: string;
   }> = [];
 
@@ -2482,20 +3760,28 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       appliedSummary.push(`Actualizado ${getCabinetLabel(cab, 0)}`);
     }
 
-    // Recopilar cambios de posición XZ para validarlos en lote atómico (evita auto-colisión entre módulos contiguos)
+    // Recopilar cambios de posición XZ y rotación (solo muebles isla en 90°/180°) para validarlos en lote atómico
     const skipRedundantIslandMove = islandMovedByBlock && cab.type === 'island';
-    if (!skipRedundantIslandMove) {
+    const skipRedundantIslandRotate = islandRotatedByBlock && rotatedIslandIdSet.has(cab.id);
+    {
       const freshCab = useKitchenStore.getState().cabinets.find((c) => c.id === cab.id) || cab;
       const hasPosUpdate =
-        upd.deltaXCm !== undefined ||
-        upd.deltaZCm !== undefined ||
-        upd.xCm !== undefined ||
-        upd.zCm !== undefined ||
-        (Array.isArray(upd.position) && upd.position.length >= 3);
+        !skipRedundantIslandMove &&
+        (upd.deltaXCm !== undefined ||
+          upd.deltaZCm !== undefined ||
+          upd.xCm !== undefined ||
+          upd.zCm !== undefined ||
+          (Array.isArray(upd.position) && upd.position.length >= 3));
+
+      const hasRotUpdate =
+        !skipRedundantIslandRotate &&
+        (upd.deltaRotationDeg !== undefined || upd.rotationDeg !== undefined);
+
+      let nextX = freshCab.position[0];
+      let nextZ = freshCab.position[2];
+      let hasPositionChange = false;
 
       if (hasPosUpdate) {
-        let nextX = freshCab.position[0];
-        let nextZ = freshCab.position[2];
         if (Array.isArray(upd.position) && upd.position.length >= 3) {
           if (Number.isFinite(Number(upd.position[0]))) nextX = Number(upd.position[0]);
           if (Number.isFinite(Number(upd.position[2]))) nextZ = Number(upd.position[2]);
@@ -2507,14 +3793,55 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
 
         nextX = Math.round(nextX * 10) / 10;
         nextZ = Math.round(nextZ * 10) / 10;
+        hasPositionChange =
+          Math.abs(nextX - freshCab.position[0]) > 0.05 || Math.abs(nextZ - freshCab.position[2]) > 0.05;
+      }
 
-        if (Math.abs(nextX - freshCab.position[0]) > 0.05 || Math.abs(nextZ - freshCab.position[2]) > 0.05) {
-          pendingMoves.push({
-            cabinetId: cab.id,
-            newPosition: [nextX, freshCab.position[1], nextZ],
-            label: getCabinetLabel(cab, 0),
-          });
+      let nextRotation: number | undefined;
+      let hasRotationChange = false;
+
+      if (hasRotUpdate) {
+        if (freshCab.type !== 'island') {
+          warnings.push(
+            `GIRO BLOQUEADO: ${getCabinetLabel(cab, 0)} NO ES UN MUEBLE ISLA; SOLO SE PERMITE GIRAR MUEBLES ISLA EN 90° O 180°.`
+          );
+        } else {
+          let resolvedRad: number | null = null;
+          if (upd.deltaRotationDeg !== undefined) {
+            const deltaNorm = normalizeQuarterTurnDegrees(Number(upd.deltaRotationDeg));
+            if (deltaNorm !== null) {
+              resolvedRad = normalizeRotationRad((freshCab.rotation || 0) + (deltaNorm * Math.PI) / 180);
+            }
+          } else if (upd.rotationDeg !== undefined) {
+            const targetNorm = normalizeQuarterTurnDegrees(Number(upd.rotationDeg));
+            if (targetNorm !== null) {
+              resolvedRad = normalizeRotationRad((targetNorm * Math.PI) / 180);
+            }
+          }
+
+          if (resolvedRad === null) {
+            warnings.push(
+              `GIRO BLOQUEADO: SOLO SE PERMITEN GIROS EN ÁNGULOS DE 90° O 180° PARA ${getCabinetLabel(cab, 0).toUpperCase()}.`
+            );
+          } else {
+            const currentNorm = normalizeRotationRad(freshCab.rotation || 0);
+            if (Math.abs(resolvedRad - currentNorm) > 1e-3) {
+              nextRotation = resolvedRad;
+              hasRotationChange = true;
+            }
+          }
         }
+      }
+
+      if (hasPositionChange || hasRotationChange) {
+        pendingMoves.push({
+          cabinetId: cab.id,
+          newPosition: [nextX, freshCab.position[1], nextZ],
+          ...(hasRotationChange ? { newRotation: nextRotation } : {}),
+          hasPositionChange,
+          hasRotationChange,
+          label: getCabinetLabel(cab, 0),
+        });
       }
     }
   }
@@ -2522,10 +3849,15 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
   if (pendingMoves.length > 0) {
     const st = useKitchenStore.getState();
     const roomPoly: [number, number][] = (st.roomConfig?.vertices || []).map((v) => [v.x, v.y]);
-    const moveMap = new Map(pendingMoves.map((m) => [m.cabinetId, m.newPosition]));
+    const moveMap = new Map(pendingMoves.map((m) => [m.cabinetId, m]));
     const proposedCabinets = st.cabinets.map((c) => {
-      const targetPos = moveMap.get(c.id);
-      return targetPos ? { ...c, position: targetPos } : c;
+      const target = moveMap.get(c.id);
+      if (!target) return c;
+      return {
+        ...c,
+        position: target.newPosition,
+        ...(target.newRotation !== undefined ? { rotation: target.newRotation } : {}),
+      };
     });
 
     const validMoveIds = new Set<string>();
@@ -2559,6 +3891,16 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
 
       if (validPhysics && validAccess) {
         validMoveIds.add(move.cabinetId);
+      } else if (move.hasRotationChange) {
+        if (!validPhysics) {
+          warnings.push(
+            `GIRO BLOQUEADO: NO SE PUDO GIRAR ${move.label.toUpperCase()} PORQUE COLISIONARÍA CON UN MURO, PILAR, OTRO MUEBLE O SALDRÍA DEL RECINTO.`
+          );
+        } else {
+          warnings.push(
+            `GIRO BLOQUEADO POR FALTA DE DESPEJE FRONTAL: NO SE PUDO GIRAR ${move.label.toUpperCase()} PORQUE SUS PUERTAS O CAJONES QUEDARÍAN CON MENOS DE 54 CM DE APERTURA LIBRE O BLOQUEARÍAN OTRO MUEBLE.`
+          );
+        }
       } else {
         warnings.push(
           `No se pudo mover ${move.label} a la nueva posición porque colisiona con un muro, límite del recinto o la apertura de otro mueble.`
@@ -2569,11 +3911,18 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     if (validMoveIds.size > 0) {
       const nextCabinets = st.cabinets.map((c) => {
         if (!validMoveIds.has(c.id)) return c;
-        const targetPos = moveMap.get(c.id)!;
-        return { ...c, position: targetPos };
+        const target = moveMap.get(c.id)!;
+        return {
+          ...c,
+          position: target.newPosition,
+          ...(target.newRotation !== undefined ? { rotation: target.newRotation } : {}),
+        };
       });
       useKitchenStore.setState({ cabinets: nextCabinets });
-      appliedSummary.push(`Reposicionado(s) ${validMoveIds.size} módulo(s)`);
+      const rotatedCount = pendingMoves.filter((m) => validMoveIds.has(m.cabinetId) && m.hasRotationChange).length;
+      const repositionedCount = pendingMoves.filter((m) => validMoveIds.has(m.cabinetId) && m.hasPositionChange).length;
+      if (rotatedCount > 0) appliedSummary.push(`Girado(s) ${rotatedCount} módulo(s) isla`);
+      if (repositionedCount > 0) appliedSummary.push(`Reposicionado(s) ${repositionedCount} módulo(s)`);
     }
   }
 
@@ -2789,8 +4138,65 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     }
   }
 
+  // Agregar o eliminar muros (perimetrales o tabiques interiores) si se solicitó en patch_design
+  if (Array.isArray(patch.removeWallLabels) && patch.removeWallLabels.length > 0) {
+    for (const lbl of patch.removeWallLabels) {
+      const st = useKitchenStore.getState();
+      const found = findWallByLabel(st.walls, lbl, true);
+      if (found) {
+        const wallIdToRemove = found.wall.id;
+        st.removeWall(wallIdToRemove);
+        // Eliminar también aberturas asociadas a ese muro eliminado
+        const latestSt = useKitchenStore.getState();
+        latestSt.architecturalElements
+          .filter((el) => el.wallId === wallIdToRemove)
+          .forEach((el) => latestSt.removeArchitecturalElement(el.id));
+        appliedSummary.push(`Eliminado muro ${lbl.toUpperCase()}`);
+      }
+    }
+  }
+
+  if (Array.isArray(patch.removeInteriorWallLabels) && patch.removeInteriorWallLabels.length > 0) {
+    const st = useKitchenStore.getState();
+    for (const lbl of patch.removeInteriorWallLabels) {
+      const found = findWallByLabel(st.walls, lbl, true);
+      if (found && isInteriorWallObj(found.wall)) {
+        st.removeWall(found.wall.id);
+        appliedSummary.push(`Eliminado tabique interior ${lbl.toUpperCase()}`);
+      }
+    }
+  }
+
+  if (Array.isArray(patch.addInteriorWalls) && patch.addInteriorWalls.length > 0) {
+    const st = useKitchenStore.getState();
+    const defaultWallH = st.roomConfig.wallHeight || 250;
+    let nextIdx = st.walls.filter((w) => isInteriorWallObj(w)).length + 1;
+    for (const iw of patch.addInteriorWalls) {
+      if (!iw?.start || !iw?.end) continue;
+      const sx = Math.round((Number(iw.start.x) || 0) * 10) / 10;
+      const sy = Math.round((Number(iw.start.y) || 0) * 10) / 10;
+      const ex = Math.round((Number(iw.end.x) || 0) * 10) / 10;
+      const ey = Math.round((Number(iw.end.y) || 0) * 10) / 10;
+      if (Math.hypot(ex - sx, ey - sy) < 20) continue;
+      const label =
+        iw.label && /^T\d+$/i.test(iw.label.trim())
+          ? iw.label.trim().toUpperCase()
+          : `T${nextIdx++}`;
+      st.addWall({
+        id: `wall_interior_${label}_${Date.now().toString(36).slice(-3)}`,
+        start: [sx, sy],
+        end: [ex, ey],
+        thickness: clamp(Number(iw.thicknessCm) || 12, 8, 30),
+        height: clamp(Number(iw.heightCm) || defaultWallH, 100, defaultWallH),
+        isInterior: true,
+      });
+      appliedSummary.push(`Agregado tabique interior ${label}`);
+    }
+  }
+
   // Agregar nuevos módulos respetando medidas fijas + despeje frontal
   const addedModuleIds: string[] = [];
+  const patchZones = getAiDetectedZones();
   for (const item of patch.addModules || []) {
     const st = useKitchenStore.getState();
     const resolved = resolveApprovedModuleTool(item.tool);
@@ -2806,14 +4212,50 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       st.roomConfig.wallHeight || 250,
       adaptations
     );
-    const placement = findSmartWallPlacement(
-      { ...specs, width: dims.width, height: dims.height, depth: dims.depth },
-      st.cabinets,
-      st.walls,
-      st.roomConfig?.vertices,
-      st.architecturalElements
-    );
     const roomPoly: [number, number][] = (st.roomConfig?.vertices || []).map((v) => [v.x, v.y]);
+
+    let placement: { position: [number, number, number]; rotation: number };
+    const targetedWall = item.wallLabel ? findWallByLabel(st.walls, item.wallLabel)?.wall : undefined;
+
+    if (targetedWall) {
+      const [x1, z1] = targetedWall.start;
+      const [x2, z2] = targetedWall.end;
+      const wLen = Math.hypot(x2 - x1, z2 - z1);
+      const uX = (x2 - x1) / Math.max(1, wLen);
+      const uZ = (z2 - z1) / Math.max(1, wLen);
+      const [nX, nZ] = resolveWallPlacementNormal(targetedWall, roomPoly, item, patchZones);
+      const wallThick = targetedWall.thickness || st.roomConfig.wallThickness || 20;
+      const flushDist = wallThick / 2 + dims.depth / 2;
+      const rot = Math.atan2(nX, nZ);
+      const centerY =
+        specs.type === 'wall'
+          ? 140 + dims.height / 2
+          : specs.variant === 'deco_hood'
+          ? 145 + dims.height / 2
+          : dims.height / 2;
+      const startS =
+        item.offsetFromStartCm !== undefined && Number.isFinite(Number(item.offsetFromStartCm))
+          ? clamp(Number(item.offsetFromStartCm) + dims.width / 2, wallThick / 2 + dims.width / 2, Math.max(wallThick / 2 + dims.width / 2, wLen - wallThick / 2 - dims.width / 2))
+          : wLen / 2;
+      const rawPos: [number, number, number] = [
+        x1 + startS * uX + flushDist * nX,
+        centerY,
+        z1 + startS * uZ + flushDist * nZ,
+      ];
+      placement = {
+        position: constrainInsideRoomAndWalls(rawPos, rot, dims.width, dims.depth, dims.height, st.walls, roomPoly, st.architecturalElements),
+        rotation: rot,
+      };
+    } else {
+      placement = findSmartWallPlacement(
+        { ...specs, width: dims.width, height: dims.height, depth: dims.depth },
+        st.cabinets,
+        st.walls,
+        st.roomConfig?.vertices,
+        st.architecturalElements
+      );
+    }
+
     const hasAccess = hasClearFrontAccessAndNoClash(
       {
         position: placement.position,
@@ -2883,6 +4325,15 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       drawersCount: specs.drawersCount,
       hingeSide: item.hingeSide,
     });
+    if (item.hasSink || specs.variant === 'base_sink_2_doors' || specs.variant === 'sink_2_doors') {
+      const latestSt = useKitchenStore.getState();
+      const sinkModel = latestSt.countertopConfig.sinkModel !== 'none' ? latestSt.countertopConfig.sinkModel : 'alfa_onec_3018';
+      latestSt.setCountertopSink(sinkModel, newId);
+    } else if (item.hasCooktop || specs.variant === 'base_cooktop_3_drawers' || specs.variant === 'cooktop_3_drawers') {
+      const latestSt = useKitchenStore.getState();
+      const cooktopModel = latestSt.countertopConfig.cooktopModel !== 'none' ? latestSt.countertopConfig.cooktopModel : 'fdv_design_60';
+      latestSt.setCountertopCooktop(cooktopModel, newId);
+    }
     addedModuleIds.push(newId);
     appliedSummary.push(`Agregado ${entry.name} (${dims.width} cm)`);
   }
