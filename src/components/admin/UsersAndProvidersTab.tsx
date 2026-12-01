@@ -715,7 +715,7 @@ export function UsersAndProvidersTab() {
             }`}
           >
             <Sparkles size={15} />
-            Renders NanoBanana AI & Créditos
+            Renders AI & Créditos
           </button>
 
           <button
@@ -1210,7 +1210,7 @@ export function UsersAndProvidersTab() {
             {/* Historial de Renders con NanoBanana */}
             <div className={`p-5 rounded-2xl border space-y-4 ${isLight ? 'bg-white border-zinc-200 shadow-sm' : 'bg-zinc-900 border-zinc-800'}`}>
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-orange-400">
-                Historial de Telemetría Renders NanoBanana ({nanoBananaUsageLogs.length})
+                Historial de Telemetría Renders AI ({nanoBananaUsageLogs.length})
               </h3>
 
               {nanoBananaUsageLogs.length === 0 ? (

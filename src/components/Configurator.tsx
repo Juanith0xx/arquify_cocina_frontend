@@ -56,7 +56,7 @@ export function Configurator() {
           className="w-full flex items-center justify-center gap-2.5 p-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-orange-500/20 transition-transform active:scale-95 cursor-pointer"
         >
           <Camera size={16} />
-          <span>Render Fotográfico NanoBanana AI</span>
+          <span>Render AI</span>
         </button>
       </div>
 

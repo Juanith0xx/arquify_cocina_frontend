@@ -981,7 +981,7 @@ export function KitchenAiChatPanel({
             <div>
               <h4 className="font-extrabold text-base">Módulo Exclusivo para Usuarios de Pago</h4>
               <p className={`text-xs mt-1.5 leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                Ettore, tu Diseñador de Cocinas IA, está habilitado únicamente para clientes con suscripción activa, al igual que los Renders Fotográficos NanoBanana AI.
+                Ettore, tu Diseñador de Cocinas IA, está habilitado únicamente para clientes con suscripción activa, al igual que los Renders AI.
               </p>
             </div>
           </div>
@@ -1001,7 +1001,7 @@ export function KitchenAiChatPanel({
               <li>Diseño completo de cocinas a partir de fotos de inspiración</li>
               <li>Modulación 100% ajustada a tu catálogo real, medidas y reglas técnicas</li>
               <li>Edición conversacional en vivo combinada con ajuste manual 3D/2D</li>
-              <li>Acceso conjunto a Renders Fotográficos NanoBanana AI</li>
+              <li>Acceso conjunto a Renders AI</li>
             </ul>
           </div>
 

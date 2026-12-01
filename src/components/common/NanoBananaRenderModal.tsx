@@ -218,7 +218,7 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
         bimManifest = auditedBim;
       }
 
-      setProgressStatus('Aplicando motor de iluminación y materiales NanoBanana AI...');
+      setProgressStatus('Aplicando motor de iluminación y materiales Render AI...');
 
       const response = await fetch('/api/render', {
         method: 'POST',
@@ -278,7 +278,7 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
       console.error('Error al generar render con NanoBanana:', err);
       let rawMsg = String(err?.message || err || '');
       if (rawMsg.includes('429') || rawMsg.includes('Quota exceeded') || rawMsg.includes('RESOURCE_EXHAUSTED')) {
-        rawMsg = 'Límite de cuota alcanzado (Error 429) para el modelo NanoBanana en la cuenta/API Key gratuita de Google GenAI. He desplegado el flujo de configuración de API Key de pago para que puedas seleccionar o activar un proyecto con facturación y continuar generando renders fotográficos.';
+        rawMsg = 'Límite de cuota alcanzado (Error 429) para el modelo Render AI en la cuenta/API Key gratuita de Google GenAI. He desplegado el flujo de configuración de API Key de pago para que puedas seleccionar o activar un proyecto con facturación y continuar generando renders fotográficos.';
       } else if (rawMsg.startsWith('{')) {
         try {
           const parsed = JSON.parse(rawMsg);
@@ -319,7 +319,7 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
 
     const a = document.createElement('a');
     a.href = resultImage;
-    a.download = `render_nanobanana_${Date.now()}.png`;
+    a.download = `render_ai_${Date.now()}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -340,7 +340,7 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-extrabold text-base sm:text-lg tracking-tight">Render Fotográfico NanoBanana AI</h3>
+                <h3 className="font-extrabold text-base sm:text-lg tracking-tight">Render AI</h3>
                 <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-orange-500/20 text-orange-400 border border-orange-500/30">
                   Fotorrealismo
                 </span>
@@ -389,7 +389,7 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
           {resultImage ? (
             <div className="space-y-4 animate-in zoom-in-95 duration-200">
               <div className="relative rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-black group">
-                <img src={resultImage} alt="Render Fotográfico NanoBanana" className="w-full h-auto max-h-[60vh] object-contain mx-auto" />
+                <img src={resultImage} alt="Render AI" className="w-full h-auto max-h-[60vh] object-contain mx-auto" />
                 <div className="absolute top-3 right-3 flex items-center gap-2">
                   <button
                     onClick={handleDownloadImage}
@@ -740,7 +740,7 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
                   }`}>
                     <div className="font-bold flex items-center gap-1 text-[11px]">
                       <ShieldAlert size={14} className="text-amber-500" />
-                      <span>Directivas Estrictas de Inmutabilidad NanoBanana:</span>
+                      <span>Directivas Estrictas de Inmutabilidad Render AI:</span>
                     </div>
                     <ul className="list-disc list-inside text-[10px] space-y-0.5 opacity-90 pl-1">
                       {auditedBim.strictNegativeDirectives.map((directive, dIdx) => (
@@ -760,7 +760,7 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
             }`}>
               <ShieldAlert size={18} className="shrink-0 mt-0.5 text-amber-500" />
               <div className="text-xs leading-relaxed">
-                <span className="font-extrabold uppercase">Garantía Geométrica NanoBanana:</span>
+                <span className="font-extrabold uppercase">Garantía Geométrica Render AI:</span>
                 {' '}La inteligencia artificial mantendrá intacta la cantidad de muebles, módulos, aberturas y posiciones de la escena 3D. Únicamente aplicará texturas fotorrealistas, iluminación y ambientación.
               </div>
             </div>
@@ -840,14 +840,14 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
             <div>
               <h4 className="font-extrabold text-lg">Módulo Exclusivo para Usuarios de Pago</h4>
               <p className={`text-xs mt-1 leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                Los Renders Fotográficos NanoBanana AI están habilitados para clientes de pago con suscripción activa. Incluye 100 créditos para generar fotos de revista hiperrealistas.
+                Los Renders AI están habilitados para clientes de pago con suscripción activa. Incluye 100 créditos para generar fotos de revista hiperrealistas.
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-orange-500/10 border border-orange-500/30 text-orange-400 text-xs space-y-2">
               <div className="font-bold uppercase tracking-wider">Beneficios del Plan Pro / Empresa:</div>
               <ul className="list-disc list-inside space-y-1">
-                <li>100 Renders Fotográficos con NanoBanana AI</li>
+                <li>100 Renders AI</li>
                 <li>Ambientación en Casa, Departamento o Vista a la Playa</li>
                 <li>Preservación exacta de muebles y medidas 3D</li>
                 <li>Descarga de imágenes en alta definición HD</li>
@@ -894,7 +894,7 @@ export function NanoBananaRenderModal({ isOpen, onClose, isLight = false, projec
             <div>
               <h4 className="font-extrabold text-lg">Créditos Agotados (0 / 100)</h4>
               <p className={`text-xs mt-1 leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                Has utilizado tus 100 créditos de renders fotográficos NanoBanana. Recarga un nuevo paquete de créditos para continuar generando renders ilimitados.
+                Has utilizado tus 100 créditos de renders AI. Recarga un nuevo paquete de créditos para continuar generando renders ilimitados.
               </p>
             </div>
 

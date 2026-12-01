@@ -588,7 +588,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             case 'nano_banana':
               useStore.getState().setIsPrinting(false);
               setIsNanoBananaModalOpen(true);
-              applied.push('Abierto Render Fotográfico NanoBanana AI');
+              applied.push('Abierto Render AI');
               break;
             case 'studio_render':
               useStore.getState().setIsPrinting(false);
@@ -636,7 +636,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             applied.push('Cerrada Exportación 3D / BIM');
           } else if (target === 'nano_banana') {
             setIsNanoBananaModalOpen(false);
-            applied.push('Cerrado Render NanoBanana AI');
+            applied.push('Cerrado Render AI');
           } else if (target === 'studio_render') {
             setIsStudioRenderModalOpen(false);
             applied.push('Cerrado Render de Estudio');
@@ -1703,7 +1703,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   >
                     <div className="flex items-center gap-2">
                       <Camera size={14} className="shrink-0 text-black" />
-                      <span className="font-black">Render NanoBanana</span>
+                      <span className="font-black">Render</span>
                     </div>
                     <span className="text-[9px] px-1.5 py-0.5 bg-black/20 text-black rounded font-mono font-bold uppercase">AI</span>
                   </button>
