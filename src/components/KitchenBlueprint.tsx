@@ -16,6 +16,13 @@ import { getFriendlyColorName } from '../utils/colorNames';
 import { generateCountertopPieces } from '../utils/countertopNesting';
 import { calculateCncMachiningForPart } from '../utils/kitchenCncMachining';
 import { downloadPartDxfFile, downloadAllPartsDxf, downloadKitchenDxfZip } from '../utils/kitchenCncDxf';
+import {
+  HAFELE_MINIFIX_SPEC,
+  computeEdgeMinifixLayout,
+  computeMelamineBackBoltAxisXMm,
+  computeDurolacBackRailCenterYsMm,
+  isCabinetDurolacBack,
+} from '../utils/minifixSystemRules';
 import { exportKitchenLabelsPDF } from '../utils/kitchenLabelsPdfGenerator';
 import { KitchenMepBlueprintSheet } from './kitchen/KitchenMepBlueprintSheet';
 import { useAdminStore } from '../store/adminStore';
@@ -537,19 +544,38 @@ export function KitchenBlueprint({
     const isVeggieFront = isFrenteCajon && (part.name.toLowerCase().includes('verdulero') || part.notes?.toLowerCase().includes('verdulero') || isVeggieCab);
     const isVeggieContrafrente = isContrafrente && (part.name.toLowerCase().includes('verdulero') || part.notes?.toLowerCase().includes('calado ovalado') || part.notes?.toLowerCase().includes('verdulero') || isVeggieCab);
 
-    const isLateral = part.name.includes("Lateral") && !part.name.includes("Cajón");
-    const isPiso = part.name.includes("Piso") || (part.name.includes("Base") && !part.name.includes("Soporte Horno"));
-    const isTecho = part.name.includes("Techo");
-    const isBarraAmarre = part.name.includes("Barra") || part.name.includes("Amarre");
+    const partNameLower = part.name.toLowerCase();
+    const isDrawerPart = partNameLower.includes("cajón") || partNameLower.includes("cajon");
+    const isBackRail = partNameLower.includes("barra refuerzo trasera");
+    const isFrontTopRail = partNameLower.includes("barra frontal superior") || partNameLower.includes("barra amarre");
+    const isFullTopCover = partNameLower.includes("tapa melamina completa");
+
+    const isLateral = part.name.includes("Lateral") && !isDrawerPart && !partNameLower.includes("tapa");
+    const isPiso = part.name.includes("Piso") || (part.name.includes("Base") && !part.name.includes("Soporte Horno") && !part.name.includes("Puerta"));
+    const isTecho = (part.name.includes("Techo") || isFullTopCover) && !isBackRail && !isFrontTopRail;
+    const isBarraAmarre = isBackRail || isFrontTopRail || part.name.includes("Barra") || part.name.includes("Amarre");
     const isRepisa = part.name.includes("Repisa") || part.name.includes("Divisor");
     const isPuerta = part.name.includes("Puerta");
     const isLateralCajon = part.name.includes("Lateral Cajón");
+    const isFondoTrasera = !isBackRail && !isDrawerPart && (partNameLower.includes("trasera") || partNameLower.includes("fondo"));
+    const isMelamineFondoTrasera = isFondoTrasera && Math.round(part.thickness) >= 12;
 
     const isMinifix = state.assemblyType === 'minifix';
+    const isDurolacBackCab = isCabinetDurolacBack(cab);
+    const isMelamineBackCab = !isDurolacBackCab;
+    const partThickMm = Math.round(part.thickness || thicknessMm);
+    const resolvedBackThickMm = cab?.backThickness || (isMelamineBackCab ? partThickMm : 3);
+    const ctCfgBp = kState.countertopConfig;
+    const selCtProdBp = kState.qstoneCatalog?.find(p => p.id === ctCfgBp?.selectedProductId);
+    const hasFullTop = cab
+      ? ((cab.type !== 'base' && cab.type !== 'island') || Boolean(ctCfgBp?.enabled && selCtProdBp?.materialType === 'sinterizado'))
+      : true;
+    const axisOffsetA = HAFELE_MINIFIX_SPEC.housing.axisOffsetAMm;
+    const boxOffsetB = HAFELE_MINIFIX_SPEC.housing.drillingDistanceBMm;
 
     // Detección de mecanizados por cara para cálculo de paddings
-    const hasTopMachining = isLateral || isFrenteCajon || isContrafrente || ((isPiso || isTecho || isBarraAmarre) && isMinifix);
-    const hasLeftMachining = isPuerta || isLateral || isFrenteCajon || isContrafrente || isLateralCajon || ((isPiso || isTecho || isBarraAmarre) && isMinifix);
+    const hasTopMachining = isLateral || isFrenteCajon || isContrafrente || ((isPiso || isTecho || isBarraAmarre || isMelamineFondoTrasera) && isMinifix);
+    const hasLeftMachining = isPuerta || isLateral || isFrenteCajon || isContrafrente || isLateralCajon || ((isPiso || isTecho || isBarraAmarre || isMelamineFondoTrasera) && isMinifix);
 
     const vMax = Math.max(pw, pl, 300);
 
@@ -767,55 +793,170 @@ export function KitchenBlueprint({
         {/* 5. Mecanizados y Perforaciones Técnicas con Tipografía Grande y Definida */}
         {isLateral && (
           <g key="machining-lateral">
-            {/* Canal Trasera / Durolac */}
-            <line x1={pw - 15} y1={0} x2={pw - 15} y2={pl} stroke={COLOR_CANAL} strokeWidth={strokeMed} strokeDasharray="5,3" />
-            <line x1={pw - 19} y1={0} x2={pw - 19} y2={pl} stroke={COLOR_CANAL} strokeWidth={strokeThin} strokeDasharray="5,3" />
-            {/* Cota Canal Durolac a 15mm */}
-            <line x1={pw - 15} y1={pl + 24} x2={pw} y2={pl + 24} stroke={COLOR_CANAL} strokeWidth={strokeThin} />
-            <line x1={pw - 15} y1={pl + 3} x2={pw - 15} y2={pl + 30} stroke={COLOR_CANAL} strokeWidth={strokeThin} />
-            <line x1={pw} y1={pl + 3} x2={pw} y2={pl + 30} stroke={COLOR_CANAL} strokeWidth={strokeThin} />
-            <text x={pw - 7.5} y={pl + 20} fontSize={fSizeSm} fill={COLOR_CANAL} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">15</text>
-
-            {isMinifix ? (
-              <g>
-                {/* Perforaciones Minifix + Tarugo */}
-                {[halfThickness, pl - halfThickness].map((yPos, i) => (
-                  <g key={i}>
-                    <circle cx={34} cy={yPos} r={Math.max(6, Math.round(vMax * 0.016))} fill={COLOR_MINIFIX} stroke="#065f46" strokeWidth={strokeThin} />
-                    <circle cx={66} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_TARUGO} stroke="#991b1b" strokeWidth={strokeThin} />
-                    <circle cx={pw - 50} cy={yPos} r={Math.max(6, Math.round(vMax * 0.016))} fill={COLOR_MINIFIX} stroke="#065f46" strokeWidth={strokeThin} />
-                    <circle cx={pw - 82} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_TARUGO} stroke="#991b1b" strokeWidth={strokeThin} />
-                  </g>
-                ))}
-                {/* Cotas Minifix Frontal: Tier 1 a 34mm, Tier 2 a 32mm */}
-                <line x1={0} y1={-padT * 0.36} x2={34} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={0} y1={-padT * 0.48} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={34} y1={-padT * 0.48} x2={34} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <text x={17} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">34</text>
-
-                <line x1={34} y1={-padT * 0.72} x2={66} y2={-padT * 0.72} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={34} y1={-padT * 0.84} x2={34} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={66} y1={-padT * 0.84} x2={66} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <text x={50} y={-padT * 0.72 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">32</text>
-
-                {/* Cotas Minifix Trasero: 50mm y 32mm */}
-                <line x1={pw - 50} y1={-padT * 0.36} x2={pw} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={pw - 50} y1={-padT * 0.48} x2={pw - 50} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={pw} y1={-padT * 0.48} x2={pw} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <text x={pw - 25} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">50</text>
-
-                {/* Cota vertical de canto: halfThickness desde bordes superior e inferior */}
-                <line x1={-padL * 0.38} y1={0} x2={-padL * 0.38} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={-padL * 0.50} y1={0} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={-padL * 0.50} y1={halfThickness} x2={34} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <text x={-padL * 0.62} y={halfThickness / 2 + fSizeSm * 0.35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{halfThickness}</text>
-
-                <line x1={-padL * 0.38} y1={pl - halfThickness} x2={-padL * 0.38} y2={pl} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={-padL * 0.50} y1={pl - halfThickness} x2={34} y2={pl - halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <line x1={-padL * 0.50} y1={pl} x2={0} y2={pl} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                <text x={-padL * 0.62} y={pl - halfThickness / 2 + fSizeSm * 0.35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{halfThickness}</text>
+            {/* Canal Trasera / Durolac (únicamente cuando la trasera es Durolac 3mm) */}
+            {isDurolacBackCab && (
+              <g key="canal-durolac-lateral">
+                <line x1={pw - 15} y1={0} x2={pw - 15} y2={pl} stroke={COLOR_CANAL} strokeWidth={strokeMed} strokeDasharray="5,3" />
+                <line x1={pw - 19} y1={0} x2={pw - 19} y2={pl} stroke={COLOR_CANAL} strokeWidth={strokeThin} strokeDasharray="5,3" />
+                {/* Cota Canal Durolac a 15mm */}
+                <line x1={pw - 15} y1={pl + 24} x2={pw} y2={pl + 24} stroke={COLOR_CANAL} strokeWidth={strokeThin} />
+                <line x1={pw - 15} y1={pl + 3} x2={pw - 15} y2={pl + 30} stroke={COLOR_CANAL} strokeWidth={strokeThin} />
+                <line x1={pw} y1={pl + 3} x2={pw} y2={pl + 30} stroke={COLOR_CANAL} strokeWidth={strokeThin} />
+                <text x={pw - 7.5} y={pl + 20} fontSize={fSizeSm} fill={COLOR_CANAL} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">15</text>
               </g>
-            ) : (
+            )}
+
+            {isMinifix ? (() => {
+              const mfDotR = Math.min(13, Math.max(5.5, Math.round(vMax * 0.013)));
+              const dowelDotR = Math.min(9.5, Math.max(4, Math.round(vMax * 0.0095)));
+              const yTopSvg = axisOffsetA;
+              const yBotSvg = pl - axisOffsetA;
+              const pisoLayout = computeEdgeMinifixLayout(pw, 'dowel_outer');
+              const golaShiftMm = kState.golaSystem !== 'none' ? 28 : 0;
+              const frontRailLayout = computeEdgeMinifixLayout(100, 'dowel_outer');
+              const topPts = hasFullTop
+                ? pisoLayout.points.map(pt => ({ ...pt, xSvg: pt.positionMm }))
+                : frontRailLayout.points
+                    .map(pt => ({ ...pt, xSvg: golaShiftMm + (100 - pt.positionMm) }))
+                    .filter(pt => pt.xSvg > 4 && pt.xSvg < pw - 4)
+                    .sort((a, b) => a.xSvg - b.xSvg);
+
+              const firstTopX = topPts[0]?.xSvg ?? 64;
+              const secondTopX = topPts[1]?.xSvg;
+              const lastTopX = topPts[topPts.length - 1]?.xSvg;
+
+              const backAxisFromBack = computeMelamineBackBoltAxisXMm(partThickMm, resolvedBackThickMm);
+              const xBackSvg = pw - backAxisFromBack;
+              const backInnerHeightMm = Math.max(0, hasFullTop ? pl - 2 * partThickMm : pl - partThickMm);
+              const backVertLayout = isMelamineBackCab ? computeEdgeMinifixLayout(backInnerHeightMm, 'minifix_outer') : null;
+
+              const railAxisXSvg = pw - axisOffsetA;
+              const railCenterYs = (isDurolacBackCab && cab) ? computeDurolacBackRailCenterYsMm(cab.type, cab.variant, pl, partThickMm) : [];
+              const railEdgeLayout = computeEdgeMinifixLayout(100, 'minifix_outer');
+
+              return (
+                <g>
+                  {/* Unión inferior con Piso (espejo 1:1 Häfele C100, A=7.5mm) */}
+                  {pisoLayout.points.map((pt, idx) => (
+                    <circle
+                      key={`lat-bot-${idx}`}
+                      cx={pt.positionMm}
+                      cy={yBotSvg}
+                      r={pt.kind === 'minifix' ? mfDotR : dowelDotR}
+                      fill={pt.kind === 'minifix' ? COLOR_MINIFIX : COLOR_TARUGO}
+                      stroke={pt.kind === 'minifix' ? '#065f46' : '#991b1b'}
+                      strokeWidth={strokeThin}
+                    />
+                  ))}
+
+                  {/* Unión superior con Techo completo o Barra Frontal Superior (100mm) */}
+                  {topPts.map((pt, idx) => (
+                    <circle
+                      key={`lat-top-${idx}`}
+                      cx={pt.xSvg}
+                      cy={yTopSvg}
+                      r={pt.kind === 'minifix' ? mfDotR : dowelDotR}
+                      fill={pt.kind === 'minifix' ? COLOR_MINIFIX : COLOR_TARUGO}
+                      stroke={pt.kind === 'minifix' ? '#065f46' : '#991b1b'}
+                      strokeWidth={strokeThin}
+                    />
+                  ))}
+
+                  {/* Unión vertical espejo con Trasera Melamina 15/18mm */}
+                  {isMelamineBackCab && backVertLayout && xBackSvg > 4 && xBackSvg < pw - 4 && (
+                    <g key="lat-back-melamine-mirror">
+                      <line
+                        x1={xBackSvg}
+                        y1={hasFullTop ? partThickMm : 0}
+                        x2={xBackSvg}
+                        y2={pl - partThickMm}
+                        stroke={COLOR_DETALLE}
+                        strokeWidth={strokeThin}
+                        strokeDasharray="4,3"
+                      />
+                      {backVertLayout.points.map((pt, bIdx) => {
+                        const ySvg = pl - (partThickMm + pt.positionMm);
+                        if (ySvg <= 4 || ySvg >= pl - 4) return null;
+                        return (
+                          <circle
+                            key={`lat-back-${bIdx}`}
+                            cx={xBackSvg}
+                            cy={ySvg}
+                            r={pt.kind === 'minifix' ? mfDotR : dowelDotR}
+                            fill={pt.kind === 'minifix' ? COLOR_MINIFIX : COLOR_TARUGO}
+                            stroke={pt.kind === 'minifix' ? '#065f46' : '#991b1b'}
+                            strokeWidth={strokeThin}
+                          />
+                        );
+                      })}
+                      {/* Cota inferior derecha: distancia desde canto trasero al eje de trasera */}
+                      <line x1={xBackSvg} y1={pl + 24} x2={pw} y2={pl + 24} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={xBackSvg} y1={pl + 3} x2={xBackSvg} y2={pl + 30} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={pw} y1={pl + 3} x2={pw} y2={pl + 30} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <text x={(xBackSvg + pw) / 2} y={pl + 20} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{backAxisFromBack}</text>
+                    </g>
+                  )}
+
+                  {/* Unión con Barras de Refuerzo Traseras (cuando la trasera es Durolac 3mm) */}
+                  {isDurolacBackCab && railCenterYs.length > 0 && (
+                    <g key="lat-back-durolac-rails">
+                      {railCenterYs.map((centerY, rIdx) =>
+                        railEdgeLayout.points.map((pt, pIdx) => {
+                          const ySvg = pl - (centerY - 50 + pt.positionMm);
+                          if (ySvg <= 4 || ySvg >= pl - 4) return null;
+                          return (
+                            <circle
+                              key={`lat-rail-${rIdx}-${pIdx}`}
+                              cx={railAxisXSvg}
+                              cy={ySvg}
+                              r={pt.kind === 'minifix' ? mfDotR : dowelDotR}
+                              fill={pt.kind === 'minifix' ? COLOR_MINIFIX : COLOR_TARUGO}
+                              stroke={pt.kind === 'minifix' ? '#065f46' : '#991b1b'}
+                              strokeWidth={strokeThin}
+                            />
+                          );
+                        })
+                      )}
+                    </g>
+                  )}
+
+                  {/* Cotas superiores Häfele Minifix + Tarugo */}
+                  <line x1={0} y1={-padT * 0.36} x2={firstTopX} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={0} y1={-padT * 0.48} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={firstTopX} y1={-padT * 0.48} x2={firstTopX} y2={yTopSvg} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <text x={firstTopX / 2} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(firstTopX)}</text>
+
+                  {secondTopX !== undefined && (
+                    <>
+                      <line x1={firstTopX} y1={-padT * 0.72} x2={secondTopX} y2={-padT * 0.72} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={firstTopX} y1={-padT * 0.84} x2={firstTopX} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={secondTopX} y1={-padT * 0.84} x2={secondTopX} y2={yTopSvg} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <text x={(firstTopX + secondTopX) / 2} y={-padT * 0.72 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(secondTopX - firstTopX)}</text>
+                    </>
+                  )}
+
+                  {hasFullTop && lastTopX !== undefined && (
+                    <>
+                      <line x1={lastTopX} y1={-padT * 0.36} x2={pw} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={lastTopX} y1={-padT * 0.48} x2={lastTopX} y2={yTopSvg} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={pw} y1={-padT * 0.48} x2={pw} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <text x={(lastTopX + pw) / 2} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(pw - lastTopX)}</text>
+                    </>
+                  )}
+
+                  {/* Cota vertical de eje A=7.5mm desde bordes superior e inferior */}
+                  <line x1={-padL * 0.38} y1={0} x2={-padL * 0.38} y2={yTopSvg} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={-padL * 0.50} y1={0} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={-padL * 0.50} y1={yTopSvg} x2={firstTopX} y2={yTopSvg} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <text x={-padL * 0.62} y={yTopSvg / 2 + fSizeSm * 0.35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{axisOffsetA}</text>
+
+                  <line x1={-padL * 0.38} y1={yBotSvg} x2={-padL * 0.38} y2={pl} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={-padL * 0.50} y1={yBotSvg} x2={pisoLayout.points[0]?.positionMm ?? 64} y2={yBotSvg} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={-padL * 0.50} y1={pl} x2={0} y2={pl} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <text x={-padL * 0.62} y={pl - axisOffsetA / 2 + fSizeSm * 0.35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{axisOffsetA}</text>
+                </g>
+              );
+            })() : (
               <g>
                 {/* Perforaciones Tornillo Soberbio Spax Ø5 */}
                 {[halfThickness, pl - halfThickness].map((yPos, i) => (
@@ -1003,118 +1144,288 @@ export function KitchenBlueprint({
         {/* Perforaciones en Piso / Techo / Barra de Amarre / Repisa */}
         {(isPiso || isTecho || isBarraAmarre || isRepisa) && (
           <g key="machining-horizontal">
-            {isNarrowPiece ? (
-              // PIEZA ESTRECHA (Barra de amarre pw <= 280mm): 1 solo conjunto de ensamble sin solapamiento
-              isMinifix ? (
+            {isMinifix ? (() => {
+              const mfBoxR = Math.min(16, Math.max(7, Math.round(vMax * 0.015)));
+              const mfCoreR = Math.min(6, Math.max(2.8, Math.round(vMax * 0.0065)));
+              const dowelDotR = Math.min(9.5, Math.max(4, Math.round(vMax * 0.0095)));
+              const dowelTickLen = Math.min(18, boxOffsetB * 0.75);
+              const railOrder = isBackRail ? 'minifix_outer' : 'dowel_outer';
+              const endLayout = computeEdgeMinifixLayout(pw, railOrder);
+              const mappedPts = endLayout.points
+                .map(pt => ({ ...pt, xSvg: isFrontTopRail ? (pw - pt.positionMm) : pt.positionMm }))
+                .sort((a, b) => a.xSvg - b.xSvg);
+              const firstX = mappedPts[0]?.xSvg ?? 34;
+              const secondX = mappedPts[1]?.xSvg;
+              const lastX = mappedPts[mappedPts.length - 1]?.xSvg;
+              const firstMinifixX = mappedPts.find(pt => pt.kind === 'minifix')?.xSvg ?? firstX;
+
+              const showMelamineBackMirror = isMelamineBackCab && (isPiso || isTecho) && !isBarraAmarre && !isRepisa;
+              const backAxisFromBack = computeMelamineBackBoltAxisXMm(partThickMm, resolvedBackThickMm);
+              const xBackSvg = pw - backAxisFromBack;
+              const backHorizLayout = showMelamineBackMirror ? computeEdgeMinifixLayout(pl, 'dowel_outer') : null;
+
+              return (
                 <>
-                  {[halfThickness, pl - halfThickness].map((yPos, i) => (
-                    <g key={i}>
-                      <circle cx={34} cy={yPos} r={Math.max(6, Math.round(vMax * 0.016))} fill="none" stroke={COLOR_MINIFIX} strokeWidth={strokeMed} strokeDasharray="3,2" />
-                      <circle cx={34} cy={yPos} r={Math.max(3, Math.round(vMax * 0.008))} fill={COLOR_MINIFIX} />
-                      {pw >= 85 && (
-                        <circle cx={66} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_TARUGO} stroke="#991b1b" strokeWidth={strokeThin} />
+                  {/* Cajas excéntricas Häfele Ø15 a B=24mm + pasos canto Ø8 + tarugos Ø8 */}
+                  {[
+                    { edgeY: 0, boxY: boxOffsetB, tag: 'top' },
+                    { edgeY: pl, boxY: pl - boxOffsetB, tag: 'bot' },
+                  ].map(({ edgeY, boxY, tag }) => (
+                    <g key={tag}>
+                      {mappedPts.map((pt, idx) =>
+                        pt.kind === 'minifix' ? (
+                          <g key={`${tag}-mf-${idx}`}>
+                            <line x1={pt.xSvg} y1={edgeY} x2={pt.xSvg} y2={boxY} stroke={COLOR_MINIFIX} strokeWidth={strokeThin} />
+                            <circle cx={pt.xSvg} cy={boxY} r={mfBoxR} fill="none" stroke={COLOR_MINIFIX} strokeWidth={strokeMed} strokeDasharray="3,2" />
+                            <circle cx={pt.xSvg} cy={boxY} r={mfCoreR} fill={COLOR_MINIFIX} />
+                          </g>
+                        ) : (
+                          <g key={`${tag}-dw-${idx}`}>
+                            <line
+                              x1={pt.xSvg}
+                              y1={edgeY}
+                              x2={pt.xSvg}
+                              y2={edgeY === 0 ? dowelTickLen : pl - dowelTickLen}
+                              stroke={COLOR_TARUGO}
+                              strokeWidth={strokeThin}
+                            />
+                            <circle
+                              cx={pt.xSvg}
+                              cy={edgeY === 0 ? dowelDotR * 1.1 : pl - dowelDotR * 1.1}
+                              r={dowelDotR}
+                              fill={COLOR_TARUGO}
+                              stroke="#991b1b"
+                              strokeWidth={strokeThin}
+                            />
+                          </g>
+                        )
                       )}
                     </g>
                   ))}
-                  {/* Cota Tier 1: 34mm */}
-                  <line x1={0} y1={-padT * 0.36} x2={34} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={0} y1={-padT * 0.48} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={34} y1={-padT * 0.48} x2={34} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={17} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">34</text>
 
-                  {/* Cota Tier 2: 32mm al tarugo si la pieza tiene al menos 85mm de ancho */}
-                  {pw >= 85 && (
+                  {/* Perforaciones espejo en cara interior de Piso/Techo para Trasera Melamina 15/18mm */}
+                  {showMelamineBackMirror && backHorizLayout && xBackSvg > 4 && xBackSvg < pw - 4 && (
+                    <g key="horiz-back-melamine-mirror">
+                      <line x1={xBackSvg} y1={0} x2={xBackSvg} y2={pl} stroke={COLOR_DETALLE} strokeWidth={strokeThin} strokeDasharray="4,3" />
+                      {backHorizLayout.points.map((pt, bIdx) => (
+                        <circle
+                          key={`horiz-back-${bIdx}`}
+                          cx={xBackSvg}
+                          cy={pt.positionMm}
+                          r={pt.kind === 'minifix' ? Math.min(12, Math.max(5, Math.round(vMax * 0.012))) : dowelDotR}
+                          fill={pt.kind === 'minifix' ? COLOR_MINIFIX : COLOR_TARUGO}
+                          stroke={pt.kind === 'minifix' ? '#065f46' : '#991b1b'}
+                          strokeWidth={strokeThin}
+                        />
+                      ))}
+                      {/* Cota inferior derecha: eje de trasera desde canto posterior */}
+                      <line x1={xBackSvg} y1={pl + 24} x2={pw} y2={pl + 24} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={xBackSvg} y1={pl + 3} x2={xBackSvg} y2={pl + 30} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={pw} y1={pl + 3} x2={pw} y2={pl + 30} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <text x={(xBackSvg + pw) / 2} y={pl + 20} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{backAxisFromBack}</text>
+                    </g>
+                  )}
+
+                  {/* Cotas superiores Häfele */}
+                  <line x1={0} y1={-padT * 0.36} x2={firstX} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={0} y1={-padT * 0.48} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={firstX} y1={-padT * 0.48} x2={firstX} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <text x={firstX / 2} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(firstX)}</text>
+
+                  {secondX !== undefined && (
                     <>
-                      <line x1={34} y1={-padT * 0.72} x2={66} y2={-padT * 0.72} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                      <line x1={34} y1={-padT * 0.84} x2={34} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                      <line x1={66} y1={-padT * 0.84} x2={66} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                      <text x={50} y={-padT * 0.72 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">32</text>
+                      <line x1={firstX} y1={-padT * 0.72} x2={secondX} y2={-padT * 0.72} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={firstX} y1={-padT * 0.84} x2={firstX} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={secondX} y1={-padT * 0.84} x2={secondX} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <text x={(firstX + secondX) / 2} y={-padT * 0.72 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(secondX - firstX)}</text>
                     </>
                   )}
 
-                  {/* Cota vertical 9.5mm a centro Minifix */}
-                  <line x1={-padL * 0.38} y1={0} x2={-padL * 0.38} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  {!isNarrowPiece && lastX !== undefined && lastX !== secondX && (
+                    <>
+                      <line x1={lastX} y1={-padT * 0.36} x2={pw} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={lastX} y1={-padT * 0.48} x2={lastX} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <line x1={pw} y1={-padT * 0.48} x2={pw} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                      <text x={(lastX + pw) / 2} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(pw - lastX)}</text>
+                    </>
+                  )}
+
+                  {/* Cota vertical B=24mm a centro de caja Minifix Ø15 */}
+                  <line x1={-padL * 0.38} y1={0} x2={-padL * 0.38} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
                   <line x1={-padL * 0.50} y1={0} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={-padL * 0.50} y1={halfThickness} x2={34} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={-padL * 0.62} y={halfThickness / 2 + fSizeSm * 0.35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{halfThickness}</text>
-                  <text x={isNarrowPiece ? pw - 4 : 46} y={halfThickness + fSizeSm * 0.38} fontSize={Math.round(fSizeSm * 0.85)} fill={COLOR_MINIFIX} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" fontWeight="900" fontFamily="monospace" textAnchor={isNarrowPiece ? "end" : "start"} textRendering="geometricPrecision">Ø15</text>
+                  <line x1={-padL * 0.50} y1={boxOffsetB} x2={firstMinifixX} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <text x={-padL * 0.62} y={boxOffsetB / 2 + fSizeSm * 0.35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{boxOffsetB}</text>
+                  <text x={isNarrowPiece ? pw - 4 : Math.min(pw - 24, firstMinifixX + mfBoxR + 6)} y={boxOffsetB + fSizeSm * 0.35} fontSize={Math.round(fSizeSm * 0.82)} fill={COLOR_MINIFIX} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" fontWeight="900" fontFamily="monospace" textAnchor={isNarrowPiece ? "end" : "start"} textRendering="geometricPrecision">Ø15</text>
                 </>
-              ) : (
-                <>
-                  {/* Spax en barra estrecha: 1 solo tornillo centrado a pw/2 */}
-                  {[halfThickness, pl - halfThickness].map((yPos, i) => (
-                    <g key={i}>
-                      <circle cx={pw / 2} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_SPAX} stroke="#1e40af" strokeWidth={strokeThin} />
-                      <line x1={pw / 2 - 5} y1={yPos} x2={pw / 2 + 5} y2={yPos} stroke="#ffffff" strokeWidth={strokeThin} />
-                      <line x1={pw / 2} y1={yPos - 5} x2={pw / 2} y2={yPos + 5} stroke="#ffffff" strokeWidth={strokeThin} />
-                    </g>
-                  ))}
-                  <line x1={0} y1={-padT * 0.38} x2={pw / 2} y2={-padT * 0.38} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={0} y1={-padT * 0.50} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={pw / 2} y1={-padT * 0.50} x2={pw / 2} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={pw / 4} y={-padT * 0.38 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(pw / 2)}</text>
-                </>
-              )
+              );
+            })() : isNarrowPiece ? (
+              <>
+                {/* Spax en barra estrecha: 1 solo tornillo centrado a pw/2 */}
+                {[halfThickness, pl - halfThickness].map((yPos, i) => (
+                  <g key={i}>
+                    <circle cx={pw / 2} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_SPAX} stroke="#1e40af" strokeWidth={strokeThin} />
+                    <line x1={pw / 2 - 5} y1={yPos} x2={pw / 2 + 5} y2={yPos} stroke="#ffffff" strokeWidth={strokeThin} />
+                    <line x1={pw / 2} y1={yPos - 5} x2={pw / 2} y2={yPos + 5} stroke="#ffffff" strokeWidth={strokeThin} />
+                  </g>
+                ))}
+                <line x1={0} y1={-padT * 0.38} x2={pw / 2} y2={-padT * 0.38} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <line x1={0} y1={-padT * 0.50} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <line x1={pw / 2} y1={-padT * 0.50} x2={pw / 2} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <text x={pw / 4} y={-padT * 0.38 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(pw / 2)}</text>
+              </>
             ) : (
-              // PIEZA ANCHA (Piso, Techo, Repisa pw > 280mm): Ensamble frontal y trasero
-              isMinifix ? (
-                <>
-                  {[halfThickness, pl - halfThickness].map((yPos, i) => (
-                    <g key={i}>
-                      <circle cx={34} cy={yPos} r={Math.max(6, Math.round(vMax * 0.016))} fill="none" stroke={COLOR_MINIFIX} strokeWidth={strokeMed} strokeDasharray="3,2" />
-                      <circle cx={34} cy={yPos} r={Math.max(3, Math.round(vMax * 0.008))} fill={COLOR_MINIFIX} />
-                      <circle cx={66} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_TARUGO} stroke="#991b1b" strokeWidth={strokeThin} />
-                      <circle cx={pw - 50} cy={yPos} r={Math.max(6, Math.round(vMax * 0.016))} fill="none" stroke={COLOR_MINIFIX} strokeWidth={strokeMed} strokeDasharray="3,2" />
-                      <circle cx={pw - 50} cy={yPos} r={Math.max(3, Math.round(vMax * 0.008))} fill={COLOR_MINIFIX} />
-                      <circle cx={pw - 82} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_TARUGO} stroke="#991b1b" strokeWidth={strokeThin} />
-                    </g>
-                  ))}
-                  {/* Frontal: 34 y 32 */}
-                  <line x1={0} y1={-padT * 0.36} x2={34} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={0} y1={-padT * 0.48} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={34} y1={-padT * 0.48} x2={34} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={17} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">34</text>
+              <>
+                {[halfThickness, pl - halfThickness].map((yPos, i) => (
+                  <g key={i}>
+                    <circle cx={50} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_SPAX} stroke="#1e40af" strokeWidth={strokeThin} />
+                    <circle cx={pw - 50} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_SPAX} stroke="#1e40af" strokeWidth={strokeThin} />
+                  </g>
+                ))}
+                <line x1={0} y1={-padT * 0.38} x2={50} y2={-padT * 0.38} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <line x1={0} y1={-padT * 0.50} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <line x1={50} y1={-padT * 0.50} x2={50} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <text x={25} y={-padT * 0.38 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">50</text>
 
-                  <line x1={34} y1={-padT * 0.72} x2={66} y2={-padT * 0.72} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={34} y1={-padT * 0.84} x2={34} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={66} y1={-padT * 0.84} x2={66} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={50} y={-padT * 0.72 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">32</text>
-
-                  {/* Trasero: 50 y 32 */}
-                  <line x1={pw - 50} y1={-padT * 0.36} x2={pw} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={pw - 50} y1={-padT * 0.48} x2={pw - 50} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={pw} y1={-padT * 0.48} x2={pw} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={pw - 25} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">50</text>
-
-                  {/* Cota vertical 9.5mm a centro Minifix */}
-                  <line x1={-padL * 0.38} y1={0} x2={-padL * 0.38} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={-padL * 0.50} y1={0} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={-padL * 0.50} y1={halfThickness} x2={34} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={-padL * 0.62} y={halfThickness / 2 + fSizeSm * 0.35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{halfThickness}</text>
-                  <text x={46} y={halfThickness + fSizeSm * 0.38} fontSize={Math.round(fSizeSm * 0.9)} fill={COLOR_MINIFIX} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">Ø15</text>
-                </>
-              ) : (
-                <>
-                  {[halfThickness, pl - halfThickness].map((yPos, i) => (
-                    <g key={i}>
-                      <circle cx={50} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_SPAX} stroke="#1e40af" strokeWidth={strokeThin} />
-                      <circle cx={pw - 50} cy={yPos} r={Math.max(4.5, Math.round(vMax * 0.012))} fill={COLOR_SPAX} stroke="#1e40af" strokeWidth={strokeThin} />
-                    </g>
-                  ))}
-                  <line x1={0} y1={-padT * 0.38} x2={50} y2={-padT * 0.38} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={0} y1={-padT * 0.50} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={50} y1={-padT * 0.50} x2={50} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={25} y={-padT * 0.38 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">50</text>
-
-                  <line x1={pw - 50} y1={-padT * 0.38} x2={pw} y2={-padT * 0.38} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={pw - 50} y1={-padT * 0.50} x2={pw - 50} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <line x1={pw} y1={-padT * 0.50} x2={pw} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-                  <text x={pw - 25} y={-padT * 0.38 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">50</text>
-                </>
-              )
+                <line x1={pw - 50} y1={-padT * 0.38} x2={pw} y2={-padT * 0.38} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <line x1={pw - 50} y1={-padT * 0.50} x2={pw - 50} y2={halfThickness} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <line x1={pw} y1={-padT * 0.50} x2={pw} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                <text x={pw - 25} y={-padT * 0.38 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">50</text>
+              </>
             )}
           </g>
         )}
+
+        {/* Perforaciones Häfele Minifix + Tarugos en Fondo Trasera de Melamina 15/18mm */}
+        {isMelamineFondoTrasera && isMinifix && (() => {
+          const mfBoxR = Math.min(16, Math.max(7, Math.round(vMax * 0.014)));
+          const mfCoreR = Math.min(6, Math.max(2.8, Math.round(vMax * 0.006)));
+          const dowelDotR = Math.min(9.5, Math.max(4, Math.round(vMax * 0.009)));
+          const dowelTickLen = Math.min(18, boxOffsetB * 0.75);
+
+          const vertLayout = computeEdgeMinifixLayout(pw, 'minifix_outer');
+          const horizLayout = computeEdgeMinifixLayout(pl, 'dowel_outer');
+          const firstVertX = vertLayout.points[0]?.positionMm ?? 64;
+          const secondVertX = vertLayout.points[1]?.positionMm;
+          const lastVertX = vertLayout.points[vertLayout.points.length - 1]?.positionMm;
+
+          const horizEdges: Array<{ edgeX: number; boxX: number; tag: string }> = [
+            { edgeX: 0, boxX: boxOffsetB, tag: 'piso' },
+            ...(hasFullTop ? [{ edgeX: pw, boxX: pw - boxOffsetB, tag: 'techo' }] : []),
+          ];
+
+          return (
+            <g key="machining-fondo-trasera-melamina">
+              {/* Bordes laterales de la trasera (y=0 Lateral Izq, y=pl Lateral Der) */}
+              {[
+                { edgeY: 0, boxY: boxOffsetB, tag: 'lat-izq' },
+                { edgeY: pl, boxY: pl - boxOffsetB, tag: 'lat-der' },
+              ].map(({ edgeY, boxY, tag }) => (
+                <g key={tag}>
+                  {vertLayout.points.map((pt, idx) =>
+                    pt.kind === 'minifix' ? (
+                      <g key={`${tag}-mf-${idx}`}>
+                        <line x1={pt.positionMm} y1={edgeY} x2={pt.positionMm} y2={boxY} stroke={COLOR_MINIFIX} strokeWidth={strokeThin} />
+                        <circle cx={pt.positionMm} cy={boxY} r={mfBoxR} fill="none" stroke={COLOR_MINIFIX} strokeWidth={strokeMed} strokeDasharray="3,2" />
+                        <circle cx={pt.positionMm} cy={boxY} r={mfCoreR} fill={COLOR_MINIFIX} />
+                      </g>
+                    ) : (
+                      <g key={`${tag}-dw-${idx}`}>
+                        <line
+                          x1={pt.positionMm}
+                          y1={edgeY}
+                          x2={pt.positionMm}
+                          y2={edgeY === 0 ? dowelTickLen : pl - dowelTickLen}
+                          stroke={COLOR_TARUGO}
+                          strokeWidth={strokeThin}
+                        />
+                        <circle
+                          cx={pt.positionMm}
+                          cy={edgeY === 0 ? dowelDotR * 1.1 : pl - dowelDotR * 1.1}
+                          r={dowelDotR}
+                          fill={COLOR_TARUGO}
+                          stroke="#991b1b"
+                          strokeWidth={strokeThin}
+                        />
+                      </g>
+                    )
+                  )}
+                </g>
+              ))}
+
+              {/* Bordes horizontales de la trasera (x=0 Piso, y x=pw Techo si tiene techo completo) */}
+              {horizEdges.map(({ edgeX, boxX, tag }) => (
+                <g key={tag}>
+                  {horizLayout.points.map((pt, idx) =>
+                    pt.kind === 'minifix' ? (
+                      <g key={`${tag}-mf-${idx}`}>
+                        <line x1={edgeX} y1={pt.positionMm} x2={boxX} y2={pt.positionMm} stroke={COLOR_MINIFIX} strokeWidth={strokeThin} />
+                        <circle cx={boxX} cy={pt.positionMm} r={mfBoxR} fill="none" stroke={COLOR_MINIFIX} strokeWidth={strokeMed} strokeDasharray="3,2" />
+                        <circle cx={boxX} cy={pt.positionMm} r={mfCoreR} fill={COLOR_MINIFIX} />
+                      </g>
+                    ) : (
+                      <g key={`${tag}-dw-${idx}`}>
+                        <line
+                          x1={edgeX}
+                          y1={pt.positionMm}
+                          x2={edgeX === 0 ? dowelTickLen : pw - dowelTickLen}
+                          y2={pt.positionMm}
+                          stroke={COLOR_TARUGO}
+                          strokeWidth={strokeThin}
+                        />
+                        <circle
+                          cx={edgeX === 0 ? dowelDotR * 1.1 : pw - dowelDotR * 1.1}
+                          cy={pt.positionMm}
+                          r={dowelDotR}
+                          fill={COLOR_TARUGO}
+                          stroke="#991b1b"
+                          strokeWidth={strokeThin}
+                        />
+                      </g>
+                    )
+                  )}
+                </g>
+              ))}
+
+              {/* Cotas superiores: distancia desde borde al primer Minifix y paso 32mm al tarugo */}
+              <line x1={0} y1={-padT * 0.36} x2={firstVertX} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <line x1={0} y1={-padT * 0.48} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <line x1={firstVertX} y1={-padT * 0.48} x2={firstVertX} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <text x={firstVertX / 2} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(firstVertX)}</text>
+
+              {secondVertX !== undefined && (
+                <>
+                  <line x1={firstVertX} y1={-padT * 0.72} x2={secondVertX} y2={-padT * 0.72} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={firstVertX} y1={-padT * 0.84} x2={firstVertX} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={secondVertX} y1={-padT * 0.84} x2={secondVertX} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <text x={(firstVertX + secondVertX) / 2} y={-padT * 0.72 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(secondVertX - firstVertX)}</text>
+                </>
+              )}
+
+              {lastVertX !== undefined && lastVertX !== secondVertX && (
+                <>
+                  <line x1={lastVertX} y1={-padT * 0.36} x2={pw} y2={-padT * 0.36} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={lastVertX} y1={-padT * 0.48} x2={lastVertX} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <line x1={pw} y1={-padT * 0.48} x2={pw} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+                  <text x={(lastVertX + pw) / 2} y={-padT * 0.36 - 6} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{Math.round(pw - lastVertX)}</text>
+                </>
+              )}
+
+              {/* Cota izquierda vertical B=24mm (cajas en cantos laterales) */}
+              <line x1={-padL * 0.38} y1={0} x2={-padL * 0.38} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <line x1={-padL * 0.50} y1={0} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <line x1={-padL * 0.50} y1={boxOffsetB} x2={firstVertX} y2={boxOffsetB} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <text x={-padL * 0.62} y={boxOffsetB / 2 + fSizeSm * 0.35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{boxOffsetB}</text>
+
+              {/* Cota inferior izquierda B=24mm (cajas en canto Piso) */}
+              <line x1={0} y1={pl + 24} x2={boxOffsetB} y2={pl + 24} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <line x1={0} y1={pl + 3} x2={0} y2={pl + 30} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <line x1={boxOffsetB} y1={pl + 3} x2={boxOffsetB} y2={pl + 30} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <text x={boxOffsetB / 2} y={pl + 20} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">{boxOffsetB}</text>
+
+              <text x={Math.min(pw - 30, firstVertX + mfBoxR + 8)} y={boxOffsetB + fSizeSm * 0.35} fontSize={Math.round(fSizeSm * 0.82)} fill={COLOR_MINIFIX} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">Ø15</text>
+            </g>
+          );
+        })()}
 
         {/* Cazoletas de Bisagra en Puertas */}
         {isPuerta && (
@@ -2300,8 +2611,20 @@ export function KitchenBlueprint({
                 <g>
                   {/* Casco del mueble (Lateral de cuerpo) */}
                   <rect x={latX} y={0} width={bodyDMm} height={bodyH} fill="#ffffff" stroke="#0f172a" strokeWidth={strokeElev * 1.5} />
-                  <rect x={latX + 15} y={0} width={4} height={bodyH} fill="#9333ea" />
-                  <text x={latX + 17} y={bodyH / 2} fontSize={Math.max(14, fSizeElev * 0.45)} fill="#9333ea" fontWeight="bold" transform={`rotate(-90 ${latX + 17} ${bodyH / 2})`} textAnchor="middle">DUROLAC</text>
+                  {isCabinetDurolacBack(cab) ? (
+                    <>
+                      <rect x={latX + 15} y={0} width={4} height={bodyH} fill="#9333ea" />
+                      <text x={latX + 17} y={bodyH / 2} fontSize={Math.max(14, fSizeElev * 0.45)} fill="#9333ea" fontWeight="bold" transform={`rotate(-90 ${latX + 17} ${bodyH / 2})`} textAnchor="middle">DUROLAC</text>
+                    </>
+                  ) : (() => {
+                    const backThickLat = cab.backThickness || thicknessMm;
+                    return (
+                      <>
+                        <rect x={latX + thicknessMm} y={0} width={backThickLat} height={bodyH} fill="#dcfce7" stroke="#15803d" strokeWidth={strokeElev * 0.8} />
+                        <text x={latX + thicknessMm + backThickLat / 2} y={bodyH / 2} fontSize={Math.max(12, fSizeElev * 0.4)} fill="#15803d" fontWeight="bold" transform={`rotate(-90 ${latX + thicknessMm + backThickLat / 2} ${bodyH / 2})`} textAnchor="middle">TRASERA {backThickLat}MM</text>
+                      </>
+                    );
+                  })()}
 
                   {/* Destaje CNC y Perfil Gola L Superior en Lateral */}
                   {isBaseGola && (
@@ -2588,7 +2911,12 @@ export function KitchenBlueprint({
             ) : sheetType === 'bom' ? (
               <span>Lista Maestra: <strong>Consolidado de Producción</strong></span>
             ) : (
-              <span>Correderas: <strong>{state.drawerHardware}</strong> • Ranura durolac 4x7.5mm a 15mm</span>
+              <span>
+                Correderas: <strong>{state.drawerHardware}</strong> •{' '}
+                {cab && !isCabinetDurolacBack(cab)
+                  ? `Trasera Melamina ${cab.backThickness || thicknessMm}mm (Minifix B=24mm + Tarugo Ø8x30)`
+                  : 'Ranura durolac 4x7.5mm a 15mm'}
+              </span>
             )}
           </div>
         </div>
@@ -5120,7 +5448,7 @@ export function KitchenBlueprint({
                 <div className="flex gap-4 text-xs text-slate-600 mt-1 font-medium">
                   <span><strong>Estructura:</strong> {getColorName(cab.structureColor || state.structureColor)} {thicknessMm}mm</span>
                   <span><strong>Frentes:</strong> {isHplFinish(cab.doorColor || state.doorColor, cab.doorMaterial || state.doorMaterial) ? `${getColorName(cab.doorColor || state.doorColor)} (HPL 0.9mm + Sustrato MDF 18mm)` : `${getColorName(cab.doorColor || state.doorColor)} ${thicknessMm}mm`}</span>
-                  <span><strong>Trasera:</strong> Durolac 3.5mm</span>
+                  <span><strong>Trasera:</strong> {isCabinetDurolacBack(cab) ? 'Durolac 3mm' : `Melamina ${getColorName(cab.backColor || cab.structureColor || state.structureColor)} ${cab.backThickness || thicknessMm}mm`}</span>
                 </div>
               </div>
 
@@ -5194,24 +5522,45 @@ export function KitchenBlueprint({
 
                 {/* DETALLES TÉCNICOS AMPLIADOS (Callouts al pie según plano de referencia) */}
                 <div className="grid grid-cols-4 gap-3 bg-slate-50/95 p-3 rounded-lg border border-slate-200 mt-4">
-                  {/* Detalle 1: Canal Durolac */}
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-13 h-13 rounded-full border-2 border-purple-500 bg-white flex items-center justify-center shrink-0 shadow-xs p-1">
-                      <svg viewBox="0 0 50 50" className="w-full h-full">
-                        <rect x="5" y="10" width="40" height="30" fill="#f8fafc" stroke="#334155" strokeWidth="1.4"/>
-                        <rect x="26" y="10" width="8" height="18" fill="#f3e8ff" stroke="#9333ea" strokeWidth="1.4" strokeDasharray="1,1"/>
-                        <line x1="26" y1="34" x2="34" y2="34" stroke="#2563eb" strokeWidth="1.2"/>
-                      </svg>
-                    </div>
-                    <div className="text-xs text-slate-800 leading-tight">
-                      <div className="flex items-center gap-1.5 mb-0.5">
-                        <span className="font-black text-purple-700 uppercase">DETALLE 1</span>
-                        <span className="bg-purple-100 text-purple-800 font-mono font-bold text-[9px] px-1 rounded border border-purple-200">4mm</span>
+                  {/* Detalle 1: Canal Durolac o Trasera Melamina con Minifix */}
+                  {isCabinetDurolacBack(cab) ? (
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-13 h-13 rounded-full border-2 border-purple-500 bg-white flex items-center justify-center shrink-0 shadow-xs p-1">
+                        <svg viewBox="0 0 50 50" className="w-full h-full">
+                          <rect x="5" y="10" width="40" height="30" fill="#f8fafc" stroke="#334155" strokeWidth="1.4"/>
+                          <rect x="26" y="10" width="8" height="18" fill="#f3e8ff" stroke="#9333ea" strokeWidth="1.4" strokeDasharray="1,1"/>
+                          <line x1="26" y1="34" x2="34" y2="34" stroke="#2563eb" strokeWidth="1.2"/>
+                        </svg>
                       </div>
-                      <div className="font-bold text-xs text-slate-900">CANAL TRASERA</div>
-                      <div className="text-slate-600 font-medium text-[9.5px]">A 15mm • Prof. 7.5mm</div>
+                      <div className="text-xs text-slate-800 leading-tight">
+                        <div className="flex items-center gap-1.5 mb-0.5">
+                          <span className="font-black text-purple-700 uppercase">DETALLE 1</span>
+                          <span className="bg-purple-100 text-purple-800 font-mono font-bold text-[9px] px-1 rounded border border-purple-200">4mm</span>
+                        </div>
+                        <div className="font-bold text-xs text-slate-900">CANAL TRASERA</div>
+                        <div className="text-slate-600 font-medium text-[9.5px]">A 15mm • Prof. 7.5mm</div>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-13 h-13 rounded-full border-2 border-emerald-600 bg-white flex items-center justify-center shrink-0 shadow-xs p-1">
+                        <svg viewBox="0 0 50 50" className="w-full h-full">
+                          <rect x="8" y="8" width="12" height="34" fill="#f8fafc" stroke="#334155" strokeWidth="1.3"/>
+                          <rect x="20" y="16" width="22" height="18" fill="#dcfce7" stroke="#15803d" strokeWidth="1.3"/>
+                          <circle cx="33" cy="25" r="5" fill="#ffffff" stroke="#15803d" strokeWidth="1.3" strokeDasharray="1.5,1"/>
+                          <line x1="14" y1="25" x2="33" y2="25" stroke="#15803d" strokeWidth="1.3"/>
+                        </svg>
+                      </div>
+                      <div className="text-xs text-slate-800 leading-tight">
+                        <div className="flex items-center gap-1.5 mb-0.5">
+                          <span className="font-black text-emerald-700 uppercase">DETALLE 1</span>
+                          <span className="bg-emerald-100 text-emerald-800 font-mono font-bold text-[9px] px-1 rounded border border-emerald-200">{cab.backThickness || thicknessMm}mm</span>
+                        </div>
+                        <div className="font-bold text-xs text-slate-900">TRASERA MELAMINA</div>
+                        <div className="text-slate-600 font-medium text-[9.5px]">Retranqueo {thicknessMm}mm • Minifix + Tarugo</div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Detalle 2: Ensamble Minifix o Tornillo */}
                   <div className="flex items-center gap-2.5">
@@ -5241,7 +5590,7 @@ export function KitchenBlueprint({
                       </div>
                       <div className="font-bold text-xs text-slate-900">ENSAMBLE ESTRUCTURAL</div>
                       <div className="text-slate-600 font-medium text-[9.5px]">
-                        {state.assemblyType === 'minifix' ? 'Minifix 34mm + Tarugo' : 'Soberbio 5x50 a 50mm'}
+                        {state.assemblyType === 'minifix' ? 'Häfele Minifix B=24mm • A=7.5mm + Tarugo' : 'Soberbio 5x50 a 50mm'}
                       </div>
                     </div>
                   </div>

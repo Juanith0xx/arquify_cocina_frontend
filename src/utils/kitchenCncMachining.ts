@@ -127,7 +127,8 @@ export function calculateCncMachiningForPart(
   const isTecho = (partLabel.includes('techo') || isFullTopCover) && !isStructuralRail;
   const isDoor = part.name.toLowerCase().includes('puerta');
   const isRepisa = part.name.toLowerCase().includes('repisa') || part.name.toLowerCase().includes('estante');
-  const isBack = !isBackRail && (th <= 4 || partLabel.includes('trasera') || partLabel.includes('fondo'));
+  const isDrawerPart = partLabel.includes('cajón') || partLabel.includes('cajon');
+  const isBack = !isBackRail && !isDrawerPart && (th <= 4 || partLabel.includes('trasera') || partLabel.includes('fondo'));
 
   const isBaseOrIsland = cab ? (cab.type === 'base' || cab.type === 'island') : false;
   const isWall = cab ? cab.type === 'wall' : false;
@@ -254,7 +255,7 @@ export function calculateCncMachiningForPart(
       // 1.2.3 Unión con Trasera Melamina 15/18mm (conservando retranqueo = espesor de casco)
       if (isMelamineBackCabinet) {
         const backAxisX = computeMelamineBackBoltAxisXMm(th, resolvedBackThickMm);
-        const backInnerHeightMm = Math.max(0, pl - 2 * th);
+        const backInnerHeightMm = Math.max(0, hasFullTop ? pl - 2 * th : pl - th);
         const backVertLayout = computeEdgeMinifixLayout(backInnerHeightMm, 'minifix_outer');
         backVertLayout.points.forEach((pt, bIdx) => {
           const yPos = th + pt.positionMm;

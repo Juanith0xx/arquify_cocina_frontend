@@ -2793,10 +2793,10 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
             const isWineRack = cab.variant?.includes('wine_rack') || cab.variant === 'base_wine_rack' || cab.variant === 'wall_wine_rack' || cab.variant === 'tall_wine_rack' || cab.variant === 'island_wine_rack';
             const effDepthMm = Math.round((cab.depth - (isWineRack ? 0 : thCm)) * 10);
             const innerWMm = Math.max(0, Math.round((cab.width - thCm * 2) * 10));
-            const innerHMm = Math.max(0, Math.round((cabBodyH - thCm * 2) * 10));
             const ctCfg = kState.countertopConfig;
             const selCtProd = kState.qstoneCatalog?.find(p => p.id === ctCfg?.selectedProductId);
             const cabHasFullTop = !isBaseOrIslandCab || Boolean(ctCfg?.enabled && selCtProd?.materialType === 'sinterizado');
+            const innerHMm = Math.max(0, Math.round((cabBodyH - thCm * (cabHasFullTop ? 2 : 1)) * 10));
 
             // 1) Piso a ambos laterales
             const floorEnd = computeEdgeMinifixLayout(effDepthMm, 'dowel_outer');
