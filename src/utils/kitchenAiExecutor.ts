@@ -2168,6 +2168,46 @@ function applyFinishesToStore(
   }
 }
 
+function snapNearOrthogonalSegment(
+  sx: number,
+  sy: number,
+  ex: number,
+  ey: number,
+  maxTiltDeg = 15
+): { sx: number; sy: number; ex: number; ey: number } {
+  const dx = ex - sx;
+  const dy = ey - sy;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-3) return { sx, sy, ex, ey };
+  const tanLimit = Math.tan((maxTiltDeg * Math.PI) / 180);
+  if (Math.abs(dy) <= Math.abs(dx) * tanLimit) {
+    const midY = Math.round(((sy + ey) / 2) * 10) / 10;
+    return { sx, sy: midY, ex, ey: midY };
+  }
+  if (Math.abs(dx) <= Math.abs(dy) * tanLimit) {
+    const midX = Math.round(((sx + ex) / 2) * 10) / 10;
+    return { sx: midX, sy, ex: midX, ey };
+  }
+  return { sx, sy, ex, ey };
+}
+
+function isNearOrthogonalPolygon(vertices: RoomVertex[], maxTiltDeg = 12): boolean {
+  const n = vertices.length;
+  if (n < 3) return false;
+  const tanLimit = Math.tan((maxTiltDeg * Math.PI) / 180);
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    const absDx = Math.abs(b.x - a.x);
+    const absDy = Math.abs(b.y - a.y);
+    if (absDx < 1 && absDy < 1) continue;
+    const isNearH = absDy <= absDx * tanLimit;
+    const isNearV = absDx <= absDy * tanLimit;
+    if (!isNearH && !isNearV) return false;
+  }
+  return true;
+}
+
 export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionReport {
   const appliedSummary: string[] = [];
   const warnings: string[] = [];
@@ -2182,11 +2222,34 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
   let shiftY = 0;
 
   if (Array.isArray(plan.vertices) && plan.vertices.length >= 3) {
-    const rawVertices = plan.vertices.map((v, idx) => ({
-      id: `v${idx + 1}`,
-      x: Math.round(Number(v.x) || 0),
-      y: Math.round(Number(v.y) || 0),
-    }));
+    // Eliminar únicamente vértices consecutivos duplicados (< 1 cm) para preservar el etiquetado A, B, C...
+    const dedupedRaw: RoomVertex[] = [];
+    for (const v of plan.vertices) {
+      const rx = Math.round((Number(v?.x) || 0) * 10) / 10;
+      const ry = Math.round((Number(v?.y) || 0) * 10) / 10;
+      const prev = dedupedRaw[dedupedRaw.length - 1];
+      if (prev && Math.hypot(rx - prev.x, ry - prev.y) < 1) continue;
+      dedupedRaw.push({ id: `v${dedupedRaw.length + 1}`, x: rx, y: ry });
+    }
+    if (
+      dedupedRaw.length > 3 &&
+      Math.hypot(
+        dedupedRaw[0].x - dedupedRaw[dedupedRaw.length - 1].x,
+        dedupedRaw[0].y - dedupedRaw[dedupedRaw.length - 1].y
+      ) < 1
+    ) {
+      dedupedRaw.pop();
+    }
+
+    const rawVertices =
+      dedupedRaw.length >= 3
+        ? dedupedRaw
+        : plan.vertices.map((v, idx) => ({
+            id: `v${idx + 1}`,
+            x: Math.round((Number(v?.x) || 0) * 10) / 10,
+            y: Math.round((Number(v?.y) || 0) * 10) / 10,
+          }));
+
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const rv of rawVertices) {
       if (rv.x < minX) minX = rv.x;
@@ -2198,8 +2261,31 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     shiftY = (minY + maxY) / 2;
 
     vertices = centerVertices(rawVertices);
-    if (plan.orthogonalize !== false && shapeType !== 'five_corners' && shapeType !== 'freeform') {
-      vertices = orthogonalizePolygon(vertices, 1);
+    if (plan.orthogonalize !== false && shapeType !== 'five_corners') {
+      if (shapeType !== 'freeform' || isNearOrthogonalPolygon(vertices, 12)) {
+        const ortho = orthogonalizePolygon(vertices, 1);
+        if (ortho.length >= 3 && calculatePolygonArea(ortho) >= 1.5) {
+          // Sincronizar shiftX/shiftY con cualquier corrección de centro producida por orthogonalizePolygon
+          let oMinX = Infinity, oMaxX = -Infinity, oMinY = Infinity, oMaxY = -Infinity;
+          for (const ov of ortho) {
+            if (ov.x < oMinX) oMinX = ov.x;
+            if (ov.x > oMaxX) oMaxX = ov.x;
+            if (ov.y < oMinY) oMinY = ov.y;
+            if (ov.y > oMaxY) oMaxY = ov.y;
+          }
+          const avgDeltaX =
+            ortho.reduce((acc, ov, idx) => acc + (rawVertices[idx] ? rawVertices[idx].x - ov.x : 0), 0) /
+            ortho.length;
+          const avgDeltaY =
+            ortho.reduce((acc, ov, idx) => acc + (rawVertices[idx] ? rawVertices[idx].y - ov.y : 0), 0) /
+            ortho.length;
+          if (Number.isFinite(avgDeltaX) && Number.isFinite(avgDeltaY)) {
+            shiftX = avgDeltaX + (oMinX + oMaxX) / 2;
+            shiftY = avgDeltaY + (oMinY + oMaxY) / 2;
+          }
+          vertices = ortho;
+        }
+      }
     }
   } else if (shapeType === 'rectangular' && (plan.widthCm || plan.depthCm)) {
     const w = clamp(Number(plan.widthCm) || 400, 160, 3000);
@@ -2221,6 +2307,15 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     shiftX = 0;
     shiftY = 0;
     warnings.push('Las dimensiones interpretadas resultaban demasiado pequeñas; se aplicó un recinto estándar de respaldo.');
+  }
+
+  const centeredFinalVertices = centerVertices(vertices);
+  let roomMinX = Infinity, roomMaxX = -Infinity, roomMinY = Infinity, roomMaxY = -Infinity;
+  for (const fv of centeredFinalVertices) {
+    if (fv.x < roomMinX) roomMinX = fv.x;
+    if (fv.x > roomMaxX) roomMaxX = fv.x;
+    if (fv.y < roomMinY) roomMinY = fv.y;
+    if (fv.y > roomMaxY) roomMaxY = fv.y;
   }
 
   // Patios interiores 100% encerrados (huecos reales del piso poligonal)
@@ -2245,7 +2340,7 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     type: shapeType,
     wallHeight,
     wallThickness,
-    vertices: centerVertices(vertices),
+    vertices: centeredFinalVertices,
     ...(courtyardPolys.length > 0 ? { courtyards: courtyardPolys } : {}),
   };
 
@@ -2265,38 +2360,6 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
       ? allPerimeterWalls.filter((_, idx) => !openWallSet.has(getWallLabel(idx).toUpperCase()))
       : allPerimeterWalls;
 
-  // Tabiques / muros divisorios interiores (para plantas completas de casa o departamentos)
-  const interiorWalls: WallType[] = [];
-  if (Array.isArray(plan.interiorWalls) && plan.interiorWalls.length > 0) {
-    const usedLabels = new Set<string>();
-    plan.interiorWalls.forEach((iw, idx) => {
-      if (!iw?.start || !iw?.end) return;
-      const sx = Math.round(((Number(iw.start.x) || 0) - shiftX) * 10) / 10;
-      const sy = Math.round(((Number(iw.start.y) || 0) - shiftY) * 10) / 10;
-      const ex = Math.round(((Number(iw.end.x) || 0) - shiftX) * 10) / 10;
-      const ey = Math.round(((Number(iw.end.y) || 0) - shiftY) * 10) / 10;
-      const segLen = Math.hypot(ex - sx, ey - sy);
-      if (segLen < 20) return;
-
-      const rawLabel = (iw.label || `T${idx + 1}`).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      let label = /^T\d+$/.test(rawLabel) ? rawLabel : `T${idx + 1}`;
-      while (usedLabels.has(label)) {
-        label = `T${interiorWalls.length + 1}`;
-      }
-      usedLabels.add(label);
-
-      interiorWalls.push({
-        id: `wall_interior_${label}`,
-        start: [sx, sy],
-        end: [ex, ey],
-        thickness: clamp(Number(iw.thicknessCm) || 12, 8, 30),
-        height: clamp(Number(iw.heightCm) || wallHeight, 100, wallHeight),
-        isInterior: true,
-      });
-    });
-  }
-
-  // Si un patio interior cerrado solicita muros de contorno y no existen aún en interiorWalls, agregarlos sin duplicar
   const hasOverlappingWall = (sx: number, sy: number, ex: number, ey: number, list: WallType[]) => {
     const midX = (sx + ex) / 2;
     const midY = (sy + ey) / 2;
@@ -2317,6 +2380,65 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     });
   };
 
+  // Tabiques / muros divisorios interiores (para plantas completas de casa o departamentos)
+  const interiorWalls: WallType[] = [];
+  if (Array.isArray(plan.interiorWalls) && plan.interiorWalls.length > 0) {
+    const usedLabels = new Set<string>();
+    plan.interiorWalls.forEach((iw, idx) => {
+      if (!iw?.start || !iw?.end) return;
+      let sx = Math.round(((Number(iw.start.x) || 0) - shiftX) * 10) / 10;
+      let sy = Math.round(((Number(iw.start.y) || 0) - shiftY) * 10) / 10;
+      let ex = Math.round(((Number(iw.end.x) || 0) - shiftX) * 10) / 10;
+      let ey = Math.round(((Number(iw.end.y) || 0) - shiftY) * 10) / 10;
+
+      // Enderezar tabiques casi ortogonales (evita muros levemente inclinados o diagonales accidentales)
+      if (plan.orthogonalize !== false) {
+        const snapped = snapNearOrthogonalSegment(sx, sy, ex, ey, 15);
+        sx = snapped.sx;
+        sy = snapped.sy;
+        ex = snapped.ex;
+        ey = snapped.ey;
+      }
+
+      const segLen = Math.hypot(ex - sx, ey - sy);
+      if (segLen < 20) return;
+
+      // Descartar tabiques cuyo punto medio caiga claramente fuera de la envolvente de la planta
+      const midX = (sx + ex) / 2;
+      const midY = (sy + ey) / 2;
+      if (
+        midX < roomMinX - 40 ||
+        midX > roomMaxX + 40 ||
+        midY < roomMinY - 40 ||
+        midY > roomMaxY + 40
+      ) {
+        return;
+      }
+
+      // Evitar duplicar exactamente un muro perimetral u otro tabique ya trazado
+      if (hasOverlappingWall(sx, sy, ex, ey, [...generatedWalls, ...interiorWalls])) {
+        return;
+      }
+
+      const rawLabel = (iw.label || `T${idx + 1}`).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      let label = /^T\d+$/.test(rawLabel) ? rawLabel : `T${idx + 1}`;
+      while (usedLabels.has(label)) {
+        label = `T${interiorWalls.length + 1}`;
+      }
+      usedLabels.add(label);
+
+      interiorWalls.push({
+        id: `wall_interior_${label}`,
+        start: [sx, sy],
+        end: [ex, ey],
+        thickness: clamp(Number(iw.thicknessCm) || 12, 8, 30),
+        height: clamp(Number(iw.heightCm) || wallHeight, 100, wallHeight),
+        isInterior: true,
+      });
+    });
+  }
+
+  // Si un patio interior cerrado solicita muros de contorno y no existen aún en interiorWalls, agregarlos sin duplicar
   if (Array.isArray(plan.courtyards) && courtyardPolys.length > 0) {
     let nextInteriorNum = interiorWalls.length + 1;
     courtyardPolys.forEach((poly, cIdx) => {

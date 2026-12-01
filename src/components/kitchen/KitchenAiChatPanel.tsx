@@ -70,9 +70,9 @@ function getContextualThinkingSteps(params: {
 
   if (hasPlanImage) {
     return [
-      'Analizando muros y medidas del plano...',
-      'Detectando puertas, ventanas y conexiones...',
-      'Adaptando la geometría al configurador...',
+      'Arquitecto IA leyendo ejes y cotas del plano...',
+      'Identificando muros reales, volúmenes y patios...',
+      'Auditando la geometría contra la lámina original...',
     ];
   }
   if (hasInspoImage) {
@@ -116,7 +116,30 @@ interface KitchenAiChatPanelProps {
   onExecuteUiActions?: (actions: AiUiAction[]) => Promise<{ applied: string[]; warnings: string[] }>;
 }
 
-async function compressImageToDataUrl(file: File, maxDim = 1280): Promise<string> {
+function encodeCanvasWithSizeCap(
+  canvas: HTMLCanvasElement,
+  initialQuality = 0.85,
+  maxDataUrlChars = 2_400_000
+): string {
+  const qualities = [initialQuality, 0.86, 0.8, 0.72].filter(
+    (q, idx, arr) => q <= initialQuality && arr.indexOf(q) === idx
+  );
+  let lastResult = canvas.toDataURL('image/jpeg', qualities[0] ?? 0.85);
+  for (const q of qualities) {
+    const candidate = canvas.toDataURL('image/jpeg', q);
+    lastResult = candidate;
+    if (candidate.length <= maxDataUrlChars) {
+      return candidate;
+    }
+  }
+  return lastResult;
+}
+
+async function compressImageToDataUrl(
+  file: File,
+  maxDim = 1280,
+  quality = 0.85
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
@@ -146,7 +169,7 @@ async function compressImageToDataUrl(file: File, maxDim = 1280): Promise<string
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
+        resolve(encodeCanvasWithSizeCap(canvas, quality));
       };
       img.src = reader.result as string;
     };
@@ -182,13 +205,13 @@ async function getPdfJsModule(): Promise<any> {
 async function renderPdfPageToDataUrl(
   pdfDoc: any,
   pageNum: number,
-  maxDim = 1800,
-  jpegQuality = 0.88
+  maxDim = 2400,
+  jpegQuality = 0.92
 ): Promise<string> {
   const page = await pdfDoc.getPage(pageNum);
   const baseViewport = page.getViewport({ scale: 1 });
   const longestSide = Math.max(baseViewport.width, baseViewport.height, 1);
-  const scale = Math.min(3.5, Math.max(0.4, maxDim / longestSide));
+  const scale = Math.min(4.0, Math.max(0.4, maxDim / longestSide));
   const viewport = page.getViewport({ scale });
 
   const canvas = document.createElement('canvas');
@@ -203,7 +226,7 @@ async function renderPdfPageToDataUrl(
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   await page.render({ canvasContext: ctx, viewport }).promise;
-  return canvas.toDataURL('image/jpeg', jpegQuality);
+  return encodeCanvasWithSizeCap(canvas, jpegQuality);
 }
 
 function isPdfFile(file: File): boolean {
@@ -274,6 +297,7 @@ export function KitchenAiChatPanel({
   const audioChunksRef = useRef<Blob[]>([]);
   const baseTextBeforeSpeechRef = useRef<string>('');
   const thinkingTimerRef = useRef<number | null>(null);
+  const activePlanImageRef = useRef<ChatAttachment | null>(null);
 
   const clearThinkingTimer = () => {
     if (thinkingTimerRef.current !== null) {
@@ -488,7 +512,7 @@ export function KitchenAiChatPanel({
     if (!pdfPicker || pdfPicker.isConfirming || !pdfPicker.pdfDoc) return;
     setPdfPicker((prev) => (prev ? { ...prev, isConfirming: true } : null));
     try {
-      const dataUrl = await renderPdfPageToDataUrl(pdfPicker.pdfDoc, pdfPicker.selectedPage, 1800, 0.88);
+      const dataUrl = await renderPdfPageToDataUrl(pdfPicker.pdfDoc, pdfPicker.selectedPage, 2400, 0.92);
       const baseName = pdfPicker.fileName.replace(/\.pdf$/i, '');
       const att: ChatAttachment = {
         id: `att_pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -516,7 +540,7 @@ export function KitchenAiChatPanel({
       const totalPages: number = pdfDoc.numPages || 1;
 
       if (totalPages === 1) {
-        const dataUrl = await renderPdfPageToDataUrl(pdfDoc, 1, 1800, 0.88);
+        const dataUrl = await renderPdfPageToDataUrl(pdfDoc, 1, 2400, 0.92);
         try {
           await pdfDoc.destroy();
         } catch {
@@ -586,7 +610,12 @@ export function KitchenAiChatPanel({
 
       for (const file of imageList) {
         try {
-          const dataUrl = await compressImageToDataUrl(file, 1280);
+          const isPlanUpload = defaultLabel === 'plano';
+          const dataUrl = await compressImageToDataUrl(
+            file,
+            isPlanUpload ? 2400 : 1280,
+            isPlanUpload ? 0.92 : 0.85
+          );
           loaded.push({
             id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             dataUrl,
@@ -630,6 +659,7 @@ export function KitchenAiChatPanel({
   };
 
   const handleConfirmPlan = () => {
+    activePlanImageRef.current = null;
     setPlanConfirmed(true);
     setViewMode('3d');
     setMessages((prev) => [
@@ -653,6 +683,7 @@ export function KitchenAiChatPanel({
     stopVoiceCapture();
     clearThinkingTimer();
     closePdfPicker();
+    activePlanImageRef.current = null;
     setMessages([INITIAL_WELCOME_MESSAGE]);
     setAttachments([]);
     setInputText('');
@@ -676,6 +707,42 @@ export function KitchenAiChatPanel({
 
     if (!textToSend && imagesToSend.length === 0 && !audioToSend) return;
 
+    // Retener el último plano cargado durante Etapa 1 para que las correcciones posteriores
+    // ("falta el patio interior", "sobra un muro", etc.) mantengan visibilidad de la lámina original
+    const newlyUploadedPlan = imagesToSend.find(
+      (img) => img.label === 'plano' || (!planConfirmed && img.label !== 'inspiracion')
+    );
+    if (newlyUploadedPlan) {
+      activePlanImageRef.current = newlyUploadedPlan;
+    }
+
+    const isPureUiReq =
+      /^\s*(abre|abrir|cierra|cerrar|muestra|mostrar|oculta|ocultar|cambia|cambiar|descarga|descargar|imprime|imprimir|deshaz|rehaz|volver|vuelve)\b.*(pdf|excel|cotizaci|bim|dxf|etiqueta|modo oscuro|modo claro|2d|3d|panel|sidebar|backoffice|inicio|cotas|configurador de área|cubierta|render)/i.test(
+        textToSend
+      );
+    const isFurnitureOnlyReq =
+      /\b(diseña|diseñar|disena|disenar|muebles|módulos|modulos|isla|cubierta|encimera|lavaplatos|tirador|gola|melamina|clóset|closet|vestidor|ropero|campana|colores|estilo moderno|minimalista|nórdic)\b/i.test(
+        textToSend
+      ) &&
+      !/\b(plano|planta|muro|muros|pared|tabique|patio|vacío|vacio|hueco|ala|volumen|puerta|ventana|ventanal|pilar|galería|terraza|cota|eje|medida|corregir|sobra|falta|inventó|recorta|diagonal)\b/i.test(
+        textToSend
+      );
+
+    const shouldReuseCachedPlan =
+      !planConfirmed &&
+      planLoadedFromChat &&
+      imagesToSend.length === 0 &&
+      Boolean(activePlanImageRef.current) &&
+      !isPureUiReq &&
+      !isFurnitureOnlyReq;
+
+    const requestImagesPayload =
+      imagesToSend.length > 0
+        ? imagesToSend.map((img) => ({ dataUrl: img.dataUrl, label: img.label }))
+        : shouldReuseCachedPlan && activePlanImageRef.current
+        ? [{ dataUrl: activePlanImageRef.current.dataUrl, label: 'plano' as const }]
+        : [];
+
     // Detectar confirmación explícita del usuario por texto cuando está en etapa 2
     const lowerText = textToSend.toLowerCase();
     const looksLikeSimpleOk =
@@ -698,7 +765,12 @@ export function KitchenAiChatPanel({
     setPendingAudioDataUrl(null);
 
     const thinkingSteps = getContextualThinkingSteps({
-      images: imagesToSend,
+      images:
+        imagesToSend.length > 0
+          ? imagesToSend
+          : shouldReuseCachedPlan && activePlanImageRef.current
+          ? [activePlanImageRef.current]
+          : [],
       hasAudio: Boolean(audioToSend),
       planConfirmed,
       cabinetsCount,
@@ -870,7 +942,8 @@ export function KitchenAiChatPanel({
           ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
           ...(effectiveTenantName ? { tenantName: effectiveTenantName } : {}),
           message: textToSend || (audioToSend ? '' : userMsg.text),
-          images: imagesToSend.map((img) => ({ dataUrl: img.dataUrl, label: img.label })),
+          images: requestImagesPayload,
+          ...(shouldReuseCachedPlan ? { hasCachedPlanImage: true } : {}),
           ...(audioToSend ? { audioDataUrl: audioToSend } : {}),
           history: messages.map((m) => ({ role: m.role, text: m.text })),
           planConfirmed,

@@ -2,6 +2,10 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import fs from 'fs';
+import {
+  runSeniorArchitectPlanAgent,
+  shouldUseArchitectPlanAgent,
+} from './_architectPlanAgent';
 
 try {
   if (fs.existsSync('.env.local')) {
@@ -34,6 +38,7 @@ interface KitchenAgentRequestBody {
   audioDataUrl?: string;
   history?: IncomingChatMessage[];
   planConfirmed?: boolean;
+  hasCachedPlanImage?: boolean;
   currentState: any;
   catalog: any;
   uiContext?: any;
@@ -877,6 +882,52 @@ export async function handleKitchenAgentRequest(body: KitchenAgentRequestBody) {
   const { ai, systemInstruction, userParts, candidateModels, complexTask, metaInput } =
     prepareKitchenAgentCall(body);
 
+  // Delegar lectura y corrección de planos arquitectónicos al Agente Arquitecto Senior especialista
+  const useArchitectAgent = shouldUseArchitectPlanAgent({
+    planConfirmed: Boolean(body?.planConfirmed),
+    images: body?.images || [],
+    message: body?.message || '',
+    currentState: body?.currentState,
+    hasCachedPlanImage: Boolean(body?.hasCachedPlanImage),
+  });
+
+  if (useArchitectAgent) {
+    const architectResult = await runSeniorArchitectPlanAgent({
+      ai,
+      candidateModels,
+      message: body?.message || '',
+      images: body?.images || [],
+      audioDataUrl: body?.audioDataUrl,
+      history: body?.history || [],
+      currentState: body?.currentState,
+      planConfirmed: Boolean(body?.planConfirmed),
+      hasCachedPlanImage: Boolean(body?.hasCachedPlanImage),
+      extractJsonFromText,
+      parseDataUrl,
+    });
+    const usagePayload = buildUsagePayload(
+      architectResult.usageMetadata,
+      architectResult.modelUsed,
+      architectResult.parsed,
+      metaInput
+    );
+    void recordEttoreUsageToGateway(usagePayload);
+    return {
+      ...architectResult.parsed,
+      modelUsed: architectResult.modelUsed,
+      usage: {
+        id: usagePayload.id,
+        modelUsed: architectResult.modelUsed,
+        promptTokens: usagePayload.promptTokens,
+        outputTokens: usagePayload.outputTokens,
+        thoughtsTokens: usagePayload.thoughtsTokens,
+        cachedTokens: usagePayload.cachedTokens,
+        totalTokens: usagePayload.totalTokens,
+        recordedInCloud: true,
+      },
+    };
+  }
+
   let response: any = null;
   let lastError: any = null;
   let modelUsed = candidateModels[0];
@@ -952,6 +1003,71 @@ export async function handleKitchenAgentStreamRequest(body: KitchenAgentRequestB
   try {
     const { ai, systemInstruction, userParts, candidateModels, complexTask, metaInput } =
       prepareKitchenAgentCall(body);
+
+    const useArchitectAgent = shouldUseArchitectPlanAgent({
+      planConfirmed: Boolean(body?.planConfirmed),
+      images: body?.images || [],
+      message: body?.message || '',
+      currentState: body?.currentState,
+      hasCachedPlanImage: Boolean(body?.hasCachedPlanImage),
+    });
+
+    if (useArchitectAgent) {
+      const architectResult = await runSeniorArchitectPlanAgent({
+        ai,
+        candidateModels,
+        message: body?.message || '',
+        images: body?.images || [],
+        audioDataUrl: body?.audioDataUrl,
+        history: body?.history || [],
+        currentState: body?.currentState,
+        planConfirmed: Boolean(body?.planConfirmed),
+        hasCachedPlanImage: Boolean(body?.hasCachedPlanImage),
+        extractJsonFromText,
+        parseDataUrl,
+      });
+
+      const replyText =
+        typeof architectResult.parsed?.reply === 'string' ? architectResult.parsed.reply : '';
+      if (replyText) {
+        writeSseEvent(res, 'delta', { text: replyText });
+        writeSseEvent(res, 'reply_done', {});
+      }
+
+      const usagePayload = buildUsagePayload(
+        architectResult.usageMetadata,
+        architectResult.modelUsed,
+        architectResult.parsed,
+        metaInput
+      );
+
+      const finalPayload = {
+        ...architectResult.parsed,
+        modelUsed: architectResult.modelUsed,
+        usage: {
+          id: usagePayload.id,
+          modelUsed: architectResult.modelUsed,
+          promptTokens: usagePayload.promptTokens,
+          outputTokens: usagePayload.outputTokens,
+          thoughtsTokens: usagePayload.thoughtsTokens,
+          cachedTokens: usagePayload.cachedTokens,
+          totalTokens: usagePayload.totalTokens,
+          recordedInCloud: true,
+        },
+      };
+
+      writeSseEvent(res, 'done', finalPayload);
+
+      const recordedInCloud = await recordEttoreUsageToGateway(usagePayload);
+      if (!recordedInCloud) {
+        writeSseEvent(res, 'usage_fallback', {
+          ...finalPayload.usage,
+          actionType: usagePayload.actionType || null,
+          recordedInCloud: false,
+        });
+      }
+      return;
+    }
 
     let fullText = '';
     let lastUsageMetadata: any = null;
