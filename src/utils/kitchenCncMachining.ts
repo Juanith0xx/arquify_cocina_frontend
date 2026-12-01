@@ -1,6 +1,13 @@
 import { Part } from './manufacturing';
 import { CabinetType } from '../store/kitchenStore';
 import { KitchenHandleConfig } from '../types/handle';
+import {
+  HAFELE_MINIFIX_SPEC,
+  computeEdgeMinifixLayout,
+  computeMelamineBackBoltAxisXMm,
+  computeDurolacBackRailCenterYsMm,
+  isCabinetDurolacBack,
+} from './minifixSystemRules';
 
 export interface CncDrill {
   id: string;
@@ -105,68 +112,192 @@ export function calculateCncMachiningForPart(
   const isVeggieFront = isDrawerFront && (part.name.toLowerCase().includes('verdulero') || part.notes?.toLowerCase().includes('verdulero') || isVeggieCab);
   const isVeggieContrafrente = isContrafrente && (part.name.toLowerCase().includes('verdulero') || part.notes?.toLowerCase().includes('calado ovalado') || part.notes?.toLowerCase().includes('verdulero') || isVeggieCab);
 
-  const isLateral = part.name.toLowerCase().includes('lateral');
-  const isPiso = part.name.toLowerCase().includes('piso') || part.name.toLowerCase().includes('base');
-  const isTecho = part.name.toLowerCase().includes('techo') || part.name.toLowerCase().includes('barra amarre');
+  const isLateral = /\blateral\b/i.test(part.name) && !/\btapa\b/i.test(part.name);
+  const partLabel = part.name
+    .replace(/\s*\(Cab\b[^)]*\)\s*$/i, '')
+    .trim()
+    .toLowerCase();
+
+  const isBackRail = partLabel.includes('barra refuerzo trasera');
+  const isFrontTopRail = partLabel.includes('barra frontal superior') || partLabel.includes('barra amarre');
+  const isFullTopCover = partLabel.includes('tapa melamina completa');
+  const isStructuralRail = isBackRail || isFrontTopRail;
+
+  const isPiso = /\bpiso\b/.test(partLabel) || /^base(?:\s|$)/.test(partLabel);
+  const isTecho = (partLabel.includes('techo') || isFullTopCover) && !isStructuralRail;
   const isDoor = part.name.toLowerCase().includes('puerta');
   const isRepisa = part.name.toLowerCase().includes('repisa') || part.name.toLowerCase().includes('estante');
-  const isBack = th <= 4 || part.name.toLowerCase().includes('trasera') || part.name.toLowerCase().includes('fondo');
+  const isBack = !isBackRail && (th <= 4 || partLabel.includes('trasera') || partLabel.includes('fondo'));
 
   const isBaseOrIsland = cab ? (cab.type === 'base' || cab.type === 'island') : false;
   const isWall = cab ? cab.type === 'wall' : false;
   const isTall = cab ? cab.type === 'tall' : false;
 
+  const isMelamineBackCabinet = !isCabinetDurolacBack(cab);
+  const resolvedBackThickMm = cab?.backThickness || (isMelamineBackCabinet ? th : 3);
+  const hasFullTop = cab ? (cab.type !== 'base' && cab.type !== 'island') : true;
+
+  const mfHousingLabel = hardwareBrand === 'Hafele'
+    ? HAFELE_MINIFIX_SPEC.housing.name
+    : 'Caja Excéntrica Minifix Ø15';
+  const mfBoltLabel = hardwareBrand === 'Hafele'
+    ? HAFELE_MINIFIX_SPEC.bolt.name
+    : 'Perno Minifix C100 Ø8';
+  const mfEdgeBoltLabel = hardwareBrand === 'Hafele'
+    ? `Paso Perno Canto Häfele C100 Ø8 (${HAFELE_MINIFIX_SPEC.bolt.articleNo})`
+    : 'Paso Perno Canto Minifix Ø8';
+  const dowelLabel = HAFELE_MINIFIX_SPEC.dowel.name;
+
   // 1. LATERALES DE GABINETES
   if (isLateral && !isDrawerSide) {
-    // 1.1 Ranura posterior para fondo Durolac 4mm (Groove)
-    // Ubicación estándar: a 18 mm del canto posterior (x = pw - 18 o x = 18 según orientación)
-    // Profundidad de 8 mm, ancho 4 mm
-    grooves.push({
-      id: 'grv-back',
-      name: 'Ranura Fondo Durolac 4mm',
-      face: 'face_A',
-      x1: 18,
-      y1: 0,
-      x2: 18,
-      y2: pl,
-      width: 4,
-      depth: 8
-    });
+    // 1.1 Ranura posterior para fondo Durolac 4mm (Groove) - omitida cuando la trasera es melamina 15/18mm
+    if (!isMelamineBackCabinet) {
+      grooves.push({
+        id: 'grv-back',
+        name: 'Ranura Fondo Durolac 4mm',
+        face: 'face_A',
+        x1: 18,
+        y1: 0,
+        x2: 18,
+        y2: pl,
+        width: 4,
+        depth: 8
+      });
+    }
 
-    // 1.2 Ensamble con Piso y Techo (Sistema Minifix o Spax)
+    // 1.2 Ensamble con Piso y Techo / Barra Frontal Superior (Sistema Häfele Minifix C100 o Spax)
     if (assemblyType === 'minifix') {
-      // Perforaciones en cara para pernos de Minifix (Ø8mm x 11mm) y tarugos guía (Ø8mm x 11mm)
-      // En la base inferior (y = th / 2) y techo (y = pl - th / 2)
-      [Math.round(th / 2), Math.round(pl - th / 2)].forEach((yRef, idx) => {
-        // Minifix a 34 mm del borde posterior y frontal
-        const xOffsets = [34, pw - 34];
-        xOffsets.forEach((xPos, xIdx) => {
+      // Opción 2A: eje de perno a dim. A = 7.5 mm desde la cara de la caja (262.26.132 para 15 y 18 mm)
+      const axisOffsetA = HAFELE_MINIFIX_SPEC.housing.axisOffsetAMm;
+      const yBottom = axisOffsetA;
+      const yTop = Number((pl - axisOffsetA).toFixed(1));
+
+      // 1.2.1 Unión inferior con Piso (espejo 1:1 con cantos del Piso)
+      const pisoEdgeLayout = computeEdgeMinifixLayout(pw, 'dowel_outer');
+      pisoEdgeLayout.points.forEach((pt, xIdx) => {
+        if (pt.kind === 'minifix') {
           drills.push({
-            id: `dr-minifix-lat-${idx}-${xIdx}`,
+            id: `dr-minifix-lat-bot-${xIdx}`,
             type: 'minifix_bolt_8',
             face: 'face_A',
-            x: xPos,
-            y: yRef,
-            diameter: 8,
-            depth: 11,
-            label: hardwareBrand === 'Hafele' ? 'Perno Häfele Minifix Ø8' : 'Perno Minifix Ø8'
+            x: pt.positionMm,
+            y: yBottom,
+            diameter: HAFELE_MINIFIX_SPEC.bolt.diameterMm,
+            depth: HAFELE_MINIFIX_SPEC.bolt.faceDrillDepthMm,
+            label: mfBoltLabel
           });
-          // Tarugo guía adyacente a paso 32mm
-          const dowelX = xIdx === 0 ? xPos + 32 : xPos - 32;
-          if (dowelX > 0 && dowelX < pw) {
+        } else {
+          drills.push({
+            id: `dr-dowel-lat-bot-${xIdx}`,
+            type: 'dowel_8',
+            face: 'face_A',
+            x: pt.positionMm,
+            y: yBottom,
+            diameter: HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+            depth: HAFELE_MINIFIX_SPEC.dowel.faceDrillDepthMm,
+            label: pt.standalone ? `${dowelLabel} (Intermedio)` : dowelLabel
+          });
+        }
+      });
+
+      // 1.2.2 Unión superior con Techo completo o Barra Frontal Superior (100 mm)
+      if (hasFullTop) {
+        const techoEdgeLayout = computeEdgeMinifixLayout(pw, 'dowel_outer');
+        techoEdgeLayout.points.forEach((pt, xIdx) => {
+          if (pt.kind === 'minifix') {
             drills.push({
-              id: `dr-dowel-lat-${idx}-${xIdx}`,
+              id: `dr-minifix-lat-top-${xIdx}`,
+              type: 'minifix_bolt_8',
+              face: 'face_A',
+              x: pt.positionMm,
+              y: yTop,
+              diameter: HAFELE_MINIFIX_SPEC.bolt.diameterMm,
+              depth: HAFELE_MINIFIX_SPEC.bolt.faceDrillDepthMm,
+              label: mfBoltLabel
+            });
+          } else {
+            drills.push({
+              id: `dr-dowel-lat-top-${xIdx}`,
               type: 'dowel_8',
               face: 'face_A',
-              x: dowelX,
-              y: yRef,
-              diameter: 8,
-              depth: 11,
-              label: 'Tarugo Guía Ø8x30'
+              x: pt.positionMm,
+              y: yTop,
+              diameter: HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+              depth: HAFELE_MINIFIX_SPEC.dowel.faceDrillDepthMm,
+              label: pt.standalone ? `${dowelLabel} (Intermedio)` : dowelLabel
             });
           }
         });
-      });
+      } else {
+        // Barra Frontal Superior de 100 mm en módulos base/isla sin tapa completa
+        const frontRailWidthMm = 100;
+        const golaShiftMm = golaSystem !== 'none' ? 28 : 0;
+        const barRearX = Math.max(0, pw - golaShiftMm - frontRailWidthMm);
+        const frontRailLayout = computeEdgeMinifixLayout(frontRailWidthMm, 'dowel_outer');
+        frontRailLayout.points.forEach((pt, xIdx) => {
+          const xPos = barRearX + pt.positionMm;
+          if (xPos > 4 && xPos < pw - 4) {
+            drills.push({
+              id: `dr-${pt.kind === 'minifix' ? 'minifix' : 'dowel'}-lat-frontrail-${xIdx}`,
+              type: pt.kind === 'minifix' ? 'minifix_bolt_8' : 'dowel_8',
+              face: 'face_A',
+              x: xPos,
+              y: yTop,
+              diameter: pt.kind === 'minifix' ? HAFELE_MINIFIX_SPEC.bolt.diameterMm : HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+              depth: pt.kind === 'minifix' ? HAFELE_MINIFIX_SPEC.bolt.faceDrillDepthMm : HAFELE_MINIFIX_SPEC.dowel.faceDrillDepthMm,
+              label: pt.kind === 'minifix' ? `${mfBoltLabel} (Barra Frontal)` : `${dowelLabel} (Barra Frontal)`
+            });
+          }
+        });
+      }
+
+      // 1.2.3 Unión con Trasera Melamina 15/18mm (conservando retranqueo = espesor de casco)
+      if (isMelamineBackCabinet) {
+        const backAxisX = computeMelamineBackBoltAxisXMm(th, resolvedBackThickMm);
+        const backInnerHeightMm = Math.max(0, pl - 2 * th);
+        const backVertLayout = computeEdgeMinifixLayout(backInnerHeightMm, 'minifix_outer');
+        backVertLayout.points.forEach((pt, bIdx) => {
+          const yPos = th + pt.positionMm;
+          if (yPos > 4 && yPos < pl - 4 && backAxisX > 4 && backAxisX < pw - 4) {
+            drills.push({
+              id: `dr-${pt.kind === 'minifix' ? 'minifix' : 'dowel'}-lat-back-${bIdx}`,
+              type: pt.kind === 'minifix' ? 'minifix_bolt_8' : 'dowel_8',
+              face: 'face_A',
+              x: backAxisX,
+              y: yPos,
+              diameter: pt.kind === 'minifix' ? HAFELE_MINIFIX_SPEC.bolt.diameterMm : HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+              depth: pt.kind === 'minifix' ? HAFELE_MINIFIX_SPEC.bolt.faceDrillDepthMm : HAFELE_MINIFIX_SPEC.dowel.faceDrillDepthMm,
+              label: pt.kind === 'minifix'
+                ? `${mfBoltLabel} (Trasera ${resolvedBackThickMm}mm)`
+                : (pt.standalone ? `${dowelLabel} Intermedio (Trasera)` : `${dowelLabel} (Trasera)`)
+            });
+          }
+        });
+      } else if (cab) {
+        // 1.2.4 Unión con Barras de Refuerzo Traseras (cuando trasera es Durolac 3mm, ubicadas en el retranqueo 0..th)
+        const railAxisX = HAFELE_MINIFIX_SPEC.housing.axisOffsetAMm;
+        const railCenterYs = computeDurolacBackRailCenterYsMm(cab.type, cab.variant, pl, th);
+        const railEdgeLayout = computeEdgeMinifixLayout(100, 'minifix_outer');
+        railCenterYs.forEach((centerY, rIdx) => {
+          railEdgeLayout.points.forEach((pt, pIdx) => {
+            const yPos = centerY - 50 + pt.positionMm;
+            if (yPos > 4 && yPos < pl - 4 && railAxisX > 4 && railAxisX < pw - 4) {
+              drills.push({
+                id: `dr-${pt.kind === 'minifix' ? 'minifix' : 'dowel'}-lat-backrail-${rIdx}-${pIdx}`,
+                type: pt.kind === 'minifix' ? 'minifix_bolt_8' : 'dowel_8',
+                face: 'face_A',
+                x: railAxisX,
+                y: yPos,
+                diameter: pt.kind === 'minifix' ? HAFELE_MINIFIX_SPEC.bolt.diameterMm : HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+                depth: pt.kind === 'minifix' ? HAFELE_MINIFIX_SPEC.bolt.faceDrillDepthMm : HAFELE_MINIFIX_SPEC.dowel.faceDrillDepthMm,
+                label: pt.kind === 'minifix'
+                  ? `${mfBoltLabel} (Barra Refuerzo Trasera)`
+                  : `${dowelLabel} (Barra Refuerzo Trasera)`
+              });
+            }
+          });
+        });
+      }
     } else {
       // Spax pasante Ø5 mm
       [Math.round(th / 2), Math.round(pl - th / 2)].forEach((yRef, idx) => {
@@ -360,8 +491,8 @@ export function calculateCncMachiningForPart(
 
   // 3. PISOS, TECHOS Y BASES HORIZONTALES
   if (isPiso || isTecho || isRepisa) {
-    // Ranura posterior coincidente para el fondo
-    if (!isRepisa) {
+    // Ranura posterior coincidente para el fondo Durolac 3mm (omitida cuando la trasera es melamina 15/18mm)
+    if (!isRepisa && !isMelamineBackCabinet) {
       grooves.push({
         id: 'grv-back-horiz',
         name: 'Ranura Fondo Durolac 4mm',
@@ -376,22 +507,224 @@ export function calculateCncMachiningForPart(
     }
 
     if (assemblyType === 'minifix' && !isRepisa) {
-      // Cajas de excéntrica Minifix Ø15 mm x 12.5 mm a 34 mm de las cabezas (en los extremos de largo pl)
-      [34, pl - 34].forEach((yPos, yIdx) => {
-        [Math.round(pw * 0.2), Math.round(pw * 0.8)].forEach((xPos, xIdx) => {
-          drills.push({
-            id: `dr-minifix-box-${yIdx}-${xIdx}`,
-            type: 'minifix_15',
-            face: 'face_A',
-            x: xPos,
-            y: yPos,
-            diameter: 15,
-            depth: 12.5,
-            label: hardwareBrand === 'Hafele' ? 'Caja Excéntrica Häfele Minifix 15' : 'Caja Excéntrica Minifix Ø15'
-          });
+      // 3.1 Cajas excéntricas Häfele 262.26.132 (Ø15 x 12mm a B = 24mm) + paso perno canto Ø8 + tarugos canto Ø8
+      const endLayout = computeEdgeMinifixLayout(pw, 'dowel_outer');
+      const boxOffsetB = HAFELE_MINIFIX_SPEC.housing.drillingDistanceBMm;
+      const ends: Array<{ edge: 'edge_W2' | 'edge_W1'; edgeY: number; boxY: number; tag: string }> = [
+        { edge: 'edge_W2', edgeY: 0, boxY: boxOffsetB, tag: 'izq' },
+        { edge: 'edge_W1', edgeY: pl, boxY: pl - boxOffsetB, tag: 'der' },
+      ];
+
+      ends.forEach(({ edge, edgeY, boxY, tag }) => {
+        endLayout.points.forEach((pt, xIdx) => {
+          if (pt.kind === 'minifix') {
+            if (boxY > 7.5 && boxY < pl - 7.5 && pt.positionMm > 7.5 && pt.positionMm < pw - 7.5) {
+              drills.push({
+                id: `dr-minifix-box-${tag}-${xIdx}`,
+                type: 'minifix_15',
+                face: 'face_A',
+                x: pt.positionMm,
+                y: boxY,
+                diameter: HAFELE_MINIFIX_SPEC.housing.diameterMm,
+                depth: HAFELE_MINIFIX_SPEC.housing.depthMm,
+                label: mfHousingLabel
+              });
+            }
+            drills.push({
+              id: `dr-minifix-edge-${tag}-${xIdx}`,
+              type: 'minifix_bolt_8',
+              face: edge,
+              x: pt.positionMm,
+              y: edgeY,
+              diameter: HAFELE_MINIFIX_SPEC.housing.edgeBoltDiameterMm,
+              depth: HAFELE_MINIFIX_SPEC.housing.edgeBoltDepthMm,
+              label: mfEdgeBoltLabel
+            });
+          } else {
+            drills.push({
+              id: `dr-dowel-edge-${tag}-${xIdx}`,
+              type: 'dowel_8',
+              face: edge,
+              x: pt.positionMm,
+              y: edgeY,
+              diameter: HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+              depth: HAFELE_MINIFIX_SPEC.dowel.edgeDrillDepthMm,
+              label: pt.standalone ? `${dowelLabel} (Intermedio)` : dowelLabel
+            });
+          }
         });
       });
+
+      // 3.2 Perforaciones espejo en cara interior para Trasera Melamina 15/18mm (conservando retranqueo)
+      if (isMelamineBackCabinet) {
+        const backAxisX = computeMelamineBackBoltAxisXMm(th, resolvedBackThickMm);
+        const backHorizLayout = computeEdgeMinifixLayout(pl, 'dowel_outer');
+        backHorizLayout.points.forEach((pt, bIdx) => {
+          if (pt.positionMm > 4 && pt.positionMm < pl - 4 && backAxisX > 4 && backAxisX < pw - 4) {
+            drills.push({
+              id: `dr-${pt.kind === 'minifix' ? 'minifix' : 'dowel'}-horiz-back-${bIdx}`,
+              type: pt.kind === 'minifix' ? 'minifix_bolt_8' : 'dowel_8',
+              face: 'face_A',
+              x: backAxisX,
+              y: pt.positionMm,
+              diameter: pt.kind === 'minifix' ? HAFELE_MINIFIX_SPEC.bolt.diameterMm : HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+              depth: pt.kind === 'minifix' ? HAFELE_MINIFIX_SPEC.bolt.faceDrillDepthMm : HAFELE_MINIFIX_SPEC.dowel.faceDrillDepthMm,
+              label: pt.kind === 'minifix'
+                ? `${mfBoltLabel} (Trasera ${resolvedBackThickMm}mm)`
+                : (pt.standalone ? `${dowelLabel} Intermedio (Trasera)` : `${dowelLabel} (Trasera)`)
+            });
+          }
+        });
+      }
     }
+  }
+
+  // 3B. BARRAS DE REFUERZO TRASERAS (Durolac) Y BARRA FRONTAL SUPERIOR
+  if (isStructuralRail && assemblyType === 'minifix') {
+    const railOrder = isBackRail ? 'minifix_outer' : 'dowel_outer';
+    const railEndLayout = computeEdgeMinifixLayout(pw, railOrder);
+    const boxOffsetB = HAFELE_MINIFIX_SPEC.housing.drillingDistanceBMm;
+    const railEnds: Array<{ edge: 'edge_W2' | 'edge_W1'; edgeY: number; boxY: number; tag: string }> = [
+      { edge: 'edge_W2', edgeY: 0, boxY: boxOffsetB, tag: 'izq' },
+      { edge: 'edge_W1', edgeY: pl, boxY: pl - boxOffsetB, tag: 'der' },
+    ];
+
+    railEnds.forEach(({ edge, edgeY, boxY, tag }) => {
+      railEndLayout.points.forEach((pt, xIdx) => {
+        if (pt.kind === 'minifix') {
+          if (boxY > 7.5 && boxY < pl - 7.5 && pt.positionMm > 7.5 && pt.positionMm < pw - 7.5) {
+            drills.push({
+              id: `dr-minifix-rail-box-${tag}-${xIdx}`,
+              type: 'minifix_15',
+              face: 'face_A',
+              x: pt.positionMm,
+              y: boxY,
+              diameter: HAFELE_MINIFIX_SPEC.housing.diameterMm,
+              depth: HAFELE_MINIFIX_SPEC.housing.depthMm,
+              label: mfHousingLabel
+            });
+          }
+          drills.push({
+            id: `dr-minifix-rail-edge-${tag}-${xIdx}`,
+            type: 'minifix_bolt_8',
+            face: edge,
+            x: pt.positionMm,
+            y: edgeY,
+            diameter: HAFELE_MINIFIX_SPEC.housing.edgeBoltDiameterMm,
+            depth: HAFELE_MINIFIX_SPEC.housing.edgeBoltDepthMm,
+            label: mfEdgeBoltLabel
+          });
+        } else {
+          drills.push({
+            id: `dr-dowel-rail-edge-${tag}-${xIdx}`,
+            type: 'dowel_8',
+            face: edge,
+            x: pt.positionMm,
+            y: edgeY,
+            diameter: HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+            depth: HAFELE_MINIFIX_SPEC.dowel.edgeDrillDepthMm,
+            label: dowelLabel
+          });
+        }
+      });
+    });
+  }
+
+  // 3C. TRASERA DE MELAMINA 15 / 18mm (Matriz Minifix_-_tarugos.dxf + Häfele C100 B = 24mm)
+  if (isBack && th >= 12 && assemblyType === 'minifix') {
+    const boxOffsetB = HAFELE_MINIFIX_SPEC.housing.drillingDistanceBMm;
+
+    const verticalLayout = computeEdgeMinifixLayout(pw, 'minifix_outer');
+    const lateralEdges: Array<{ edge: 'edge_W2' | 'edge_W1'; edgeY: number; boxY: number; tag: string }> = [
+      { edge: 'edge_W2', edgeY: 0, boxY: boxOffsetB, tag: 'lat-izq' },
+      { edge: 'edge_W1', edgeY: pl, boxY: pl - boxOffsetB, tag: 'lat-der' },
+    ];
+    lateralEdges.forEach(({ edge, edgeY, boxY, tag }) => {
+      verticalLayout.points.forEach((pt, idx) => {
+        if (pt.kind === 'minifix') {
+          if (boxY > 7.5 && boxY < pl - 7.5 && pt.positionMm > 7.5 && pt.positionMm < pw - 7.5) {
+            drills.push({
+              id: `dr-minifix-back-box-${tag}-${idx}`,
+              type: 'minifix_15',
+              face: 'face_A',
+              x: pt.positionMm,
+              y: boxY,
+              diameter: HAFELE_MINIFIX_SPEC.housing.diameterMm,
+              depth: HAFELE_MINIFIX_SPEC.housing.depthMm,
+              label: mfHousingLabel
+            });
+          }
+          drills.push({
+            id: `dr-minifix-back-edge-${tag}-${idx}`,
+            type: 'minifix_bolt_8',
+            face: edge,
+            x: pt.positionMm,
+            y: edgeY,
+            diameter: HAFELE_MINIFIX_SPEC.housing.edgeBoltDiameterMm,
+            depth: HAFELE_MINIFIX_SPEC.housing.edgeBoltDepthMm,
+            label: mfEdgeBoltLabel
+          });
+        } else {
+          drills.push({
+            id: `dr-dowel-back-edge-${tag}-${idx}`,
+            type: 'dowel_8',
+            face: edge,
+            x: pt.positionMm,
+            y: edgeY,
+            diameter: HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+            depth: HAFELE_MINIFIX_SPEC.dowel.edgeDrillDepthMm,
+            label: pt.standalone ? `${dowelLabel} (Intermedio)` : dowelLabel
+          });
+        }
+      });
+    });
+
+    const horizontalLayout = computeEdgeMinifixLayout(pl, 'dowel_outer');
+    const horizEdges: Array<{ edge: 'edge_L1' | 'edge_L2'; edgeX: number; boxX: number; tag: string }> = [
+      { edge: 'edge_L1', edgeX: 0, boxX: boxOffsetB, tag: 'piso' },
+    ];
+    if (hasFullTop) {
+      horizEdges.push({ edge: 'edge_L2', edgeX: pw, boxX: pw - boxOffsetB, tag: 'techo' });
+    }
+    horizEdges.forEach(({ edge, edgeX, boxX, tag }) => {
+      horizontalLayout.points.forEach((pt, idx) => {
+        if (pt.kind === 'minifix') {
+          if (boxX > 7.5 && boxX < pw - 7.5 && pt.positionMm > 7.5 && pt.positionMm < pl - 7.5) {
+            drills.push({
+              id: `dr-minifix-back-box-${tag}-${idx}`,
+              type: 'minifix_15',
+              face: 'face_A',
+              x: boxX,
+              y: pt.positionMm,
+              diameter: HAFELE_MINIFIX_SPEC.housing.diameterMm,
+              depth: HAFELE_MINIFIX_SPEC.housing.depthMm,
+              label: mfHousingLabel
+            });
+          }
+          drills.push({
+            id: `dr-minifix-back-edge-${tag}-${idx}`,
+            type: 'minifix_bolt_8',
+            face: edge,
+            x: edgeX,
+            y: pt.positionMm,
+            diameter: HAFELE_MINIFIX_SPEC.housing.edgeBoltDiameterMm,
+            depth: HAFELE_MINIFIX_SPEC.housing.edgeBoltDepthMm,
+            label: mfEdgeBoltLabel
+          });
+        } else {
+          drills.push({
+            id: `dr-dowel-back-edge-${tag}-${idx}`,
+            type: 'dowel_8',
+            face: edge,
+            x: edgeX,
+            y: pt.positionMm,
+            diameter: HAFELE_MINIFIX_SPEC.dowel.diameterMm,
+            depth: HAFELE_MINIFIX_SPEC.dowel.edgeDrillDepthMm,
+            label: pt.standalone ? `${dowelLabel} (Intermedio)` : dowelLabel
+          });
+        }
+      });
+    });
   }
 
   // 4. FRENTES DE CAJÓN
