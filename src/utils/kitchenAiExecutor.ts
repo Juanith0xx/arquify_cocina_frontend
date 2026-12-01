@@ -2014,7 +2014,7 @@ export function executeFloorPlanAction(plan: AiFloorPlanAction): AiExecutionRepo
     }));
     vertices = centerVertices(vertices);
     if (plan.orthogonalize !== false && shapeType !== 'five_corners' && shapeType !== 'freeform') {
-      vertices = orthogonalizePolygon(vertices, 5);
+      vertices = orthogonalizePolygon(vertices, 1);
     }
   } else if (shapeType === 'rectangular' && (plan.widthCm || plan.depthCm)) {
     const w = clamp(Number(plan.widthCm) || 400, 160, 1400);
