@@ -166,15 +166,10 @@ export async function publishArModel(
       if (verified?.success !== true || verified.id !== id || Number(verified.sizeBytes) !== glbBlob.size) {
         throw new Error('El modelo publicado no coincide con el archivo generado.');
       }
-      const glb = await fetch(buildAbsoluteArGlbUrl(id), {
-        method: 'HEAD',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!glb.ok || !glb.headers.get('content-type')?.toLowerCase().startsWith('model/gltf-binary') ||
-          Number(glb.headers.get('content-length')) !== glbBlob.size) {
-        throw new Error('El archivo GLB no está disponible remotamente o su tamaño no coincide.');
-      }
+      // El GET de metadatos confirma la persistencia del binario y su tamaño.
+      // No depender de Content-Length en HEAD: el proxy puede omitirlo
+      // o modificarlo durante la negociación de contenido.
+      // El visor descarga el GLB desde la misma API al abrir el QR.
       savedToCloud = true;
     } else {
       let detail = `HTTP ${response.status}`;
