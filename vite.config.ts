@@ -88,12 +88,12 @@ export default defineConfig(({mode}) => {
                 const wantsStream = Boolean(body?.stream) || acceptHeader.includes('text/event-stream');
 
                 if (wantsStream) {
-                  const { handleKitchenAgentStreamRequest } = await import('./api/kitchen-ai-agent.ts');
+                  const { handleKitchenAgentStreamRequest } = await server.ssrLoadModule('/api/kitchen-ai-agent.ts');
                   await handleKitchenAgentStreamRequest(body, res);
                   return;
                 }
 
-                const { handleKitchenAgentRequest } = await import('./api/kitchen-ai-agent.ts');
+                const { handleKitchenAgentRequest } = await server.ssrLoadModule('/api/kitchen-ai-agent.ts');
                 const result = await handleKitchenAgentRequest(body);
                 res.statusCode = 200;
                 res.setHeader('Content-Type', 'application/json');

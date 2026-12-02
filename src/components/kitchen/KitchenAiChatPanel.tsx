@@ -1044,9 +1044,21 @@ export function KitchenAiChatPanel({
           throw new Error('La conexión con Ettore se cerró antes de completar la respuesta.');
         }
       } else {
-        const data = await res.json();
+        const rawText = await res.text();
+        let data: any = null;
+        try {
+          data = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          data = null;
+        }
         if (!res.ok) {
-          throw new Error(data?.error || 'Error al comunicarse con Ettore.');
+          throw new Error(
+            data?.error ||
+              `Error del servidor (${res.status}) al comunicarse con Ettore. Intenta nuevamente.`
+          );
+        }
+        if (!data) {
+          throw new Error('Respuesta inválida del servidor al comunicarse con Ettore.');
         }
         await finalizeStructuredResponse(data);
       }
