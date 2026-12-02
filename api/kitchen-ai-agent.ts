@@ -5,7 +5,7 @@ import fs from 'fs';
 import {
   runSeniorArchitectPlanAgent,
   shouldUseArchitectPlanAgent,
-} from './_architectPlanAgent';
+} from './_architectPlanAgent.js';
 
 try {
   if (fs.existsSync('.env.local')) {
