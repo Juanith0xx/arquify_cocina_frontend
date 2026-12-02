@@ -1466,12 +1466,6 @@ export function KitchenCountertop3D() {
                 0.1,
                 totalRunLengthCm + (totalExtLeftCm - trimLeftCm) + (totalExtRightCm - trimRightCm)
               );
-              const isWaterLeft = isIsland
-                ? (countertopConfig.islandWaterfallLeft ?? countertopConfig.waterfallLeft)
-                : (countertopConfig.baseWaterfallLeft ?? countertopConfig.waterfallLeft);
-              const isWaterRight = isIsland
-                ? (countertopConfig.islandWaterfallRight ?? countertopConfig.waterfallRight)
-                : (countertopConfig.baseWaterfallRight ?? countertopConfig.waterfallRight);
 
               return (
                 <group>
@@ -1480,7 +1474,7 @@ export function KitchenCountertop3D() {
                     position={[
                       apronShiftX,
                       cabTopY + stoneThicknessCm - regruesoCm / 2,
-                      run.cabinets[0].depth / 2 + frontOverhang - stoneThicknessCm / 2,
+                      localZShift + depthCm / 2 - stoneThicknessCm / 2,
                     ]}
                     castShadow={!isTransparent}
                     receiveShadow={!isTransparent}
@@ -1538,7 +1532,7 @@ export function KitchenCountertop3D() {
                       position={[
                         apronShiftX,
                         cabTopY + stoneThicknessCm - regruesoCm / 2,
-                        -run.cabinets[0].depth / 2 - rearOverhang + stoneThicknessCm / 2,
+                        localZShift - depthCm / 2 + stoneThicknessCm / 2,
                       ]}
                       castShadow={!isTransparent}
                       receiveShadow={!isTransparent}

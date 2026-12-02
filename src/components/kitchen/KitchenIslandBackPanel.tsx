@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useStore } from '../../store';
-import { detectContinuousCabinetRuns, computeIslandBackPanelEndTrimsMm } from '../../utils/countertopNesting';
+import { detectContinuousCabinetRuns, computeIslandBackPanelEndTrimsMm, computeLateralRegruesoDropCm } from '../../utils/countertopNesting';
 import { Board } from '../Board';
 import { Edges } from '@react-three/drei';
 
@@ -545,17 +545,25 @@ export function KitchenIslandBackPanel() {
               const sideDepthCm = islandBackConfig.sideDepthCm ?? maxCabDepthCm;
               const sideHeightMode = islandBackConfig.sideHeightMode || effectiveHeightMode;
 
-              let sideHeightCm: number;
-              let sideCenterY: number;
+              const leftRegruesoDropCm = computeLateralRegruesoDropCm(
+                run,
+                'left',
+                countertopConfig,
+                product
+              );
+              const rightRegruesoDropCm = computeLateralRegruesoDropCm(
+                run,
+                'right',
+                countertopConfig,
+                product
+              );
 
-              if (sideHeightMode === 'to_floor') {
-                sideHeightCm = cabTopY;
-                sideCenterY = sideHeightCm / 2;
-              } else {
-                const socleGapCm = socleHeight;
-                sideHeightCm = Math.max(10, cabTopY - socleGapCm);
-                sideCenterY = socleGapCm + sideHeightCm / 2;
-              }
+              const baseSideBottomY = sideHeightMode === 'to_floor' ? 0 : socleHeight;
+              const baseSideHeightCm = Math.max(10, cabTopY - baseSideBottomY);
+              const leftSideHeightCm = Math.max(10, baseSideHeightCm - leftRegruesoDropCm);
+              const leftSideCenterY = baseSideBottomY + leftSideHeightCm / 2;
+              const rightSideHeightCm = Math.max(10, baseSideHeightCm - rightRegruesoDropCm);
+              const rightSideCenterY = baseSideBottomY + rightSideHeightCm / 2;
 
               // Posición Z: El frente común de la isla está en +maxCabDepthCm/2 y el panel corre hacia el fondo
               const localSideZ = (maxCabDepthCm / 2) - (sideDepthCm / 2);
@@ -572,8 +580,8 @@ export function KitchenIslandBackPanel() {
                 <group name="islandDecorativeSidePanels">
                   {sideLeft && (
                     <Board
-                      position={[localLeftX, sideCenterY, localSideZ]}
-                      args={[thicknessCm, sideHeightCm, sideDepthCm]}
+                      position={[localLeftX, leftSideCenterY, localSideZ]}
+                      args={[thicknessCm, leftSideHeightCm, sideDepthCm]}
                       color={islandBackConfig.decorativeColor}
                       textureUrl={
                         islandBackConfig.decorativeColor.startsWith('#')
@@ -588,8 +596,8 @@ export function KitchenIslandBackPanel() {
 
                   {sideRight && (
                     <Board
-                      position={[localRightX, sideCenterY, localSideZ]}
-                      args={[thicknessCm, sideHeightCm, sideDepthCm]}
+                      position={[localRightX, rightSideCenterY, localSideZ]}
+                      args={[thicknessCm, rightSideHeightCm, sideDepthCm]}
                       color={islandBackConfig.decorativeColor}
                       textureUrl={
                         islandBackConfig.decorativeColor.startsWith('#')

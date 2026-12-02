@@ -13,6 +13,10 @@ import {
   computeDurolacBackRailCenterYsMm,
   isCabinetDurolacBack,
 } from './minifixSystemRules';
+import {
+  detectContinuousCabinetRuns,
+  computeLateralRegruesoDropCm,
+} from './countertopNesting';
 
 // Parámetros técnicos de herrajes según marca (igualados con el configurador de closets)
 export const HARDWARE_SPECS = {
@@ -448,6 +452,19 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
   const rawThick = state.thickness || 1.8;
   const thickness = rawThick >= 1.2 ? Number(rawThick.toFixed(2)) : 1.8; // thickness en cm (mínimo 12mm, estándar 15/18mm)
   const hwSpec = HARDWARE_SPECS[state.drawerHardware || 'Provelcar'] || HARDWARE_SPECS.Provelcar;
+  const activeCountertopProduct = kState.countertopConfig?.enabled
+    ? (kState.qstoneCatalog?.find((p) => p.id === kState.countertopConfig.selectedProductId) || kState.qstoneCatalog?.[0] || null)
+    : null;
+  const countertopRuns = kState.countertopConfig?.enabled
+    ? detectContinuousCabinetRuns(
+        cabinets,
+        kState.countertopConfig,
+        kState.walls,
+        kState.architecturalElements,
+        kState.roomConfig,
+        kState.islandBackConfig
+      )
+    : [];
   
   cabinets.forEach((cab, index) => {
     if (cab.type === 'decoration' || cab.variant?.startsWith('deco_')) return;
@@ -499,11 +516,20 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
     });
 
     // 1.1 Tapas Laterales Vistas (Costados Decorativos de Terminación)
+    const cabCountertopRun =
+      (cab.type === 'base' || cab.type === 'island') && countertopRuns.length > 0
+        ? countertopRuns.find((r) => r.cabinets.some((c) => c.id === cab.id)) || null
+        : null;
+
     if (cab.leftCoverPanel?.enabled) {
       const coverThick = cab.leftCoverPanel.thickness || thickness;
       const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island' || cab.type === 'closet';
       const coverExtend = cab.leftCoverPanel.extendToFloor && isBaseOrTall;
-      const coverH = coverExtend ? h : cabH;
+      const leftDropCm =
+        cabCountertopRun && cabCountertopRun.cabinets[0]?.id === cab.id
+          ? computeLateralRegruesoDropCm(cabCountertopRun, 'left', kState.countertopConfig, activeCountertopProduct)
+          : 0;
+      const coverH = Math.max(10, (coverExtend ? h : cabH) - leftDropCm);
       // La tapa lateral vista enrasa con los frentes en la profundidad total (o usa profundidad personalizada de isla)
       const coverDepth = cab.leftCoverPanel.depth || ((hasFronts || isWineRack) ? d : effectiveDepth);
       const coverMat = cab.leftCoverPanel.color || cab.doorColor || state.doorColor;
@@ -513,12 +539,12 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
         moduleId: cab.id,
         moduleIndex: index,
         qty: 1,
-        length: coverH * 10,
+        length: Number((coverH * 10).toFixed(1)),
         width: Number((coverDepth * 10).toFixed(1)),
         thickness: coverThick * 10,
         material: coverMat,
         edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-        notes: `Tapa lateral decorativa izquierda vista (${coverExtend ? 'al suelo' : 'al casco'}) enrasada con frentes`
+        notes: `Tapa lateral decorativa izquierda vista (${coverExtend ? 'al suelo' : 'al casco'}) enrasada con frentes${leftDropCm > 0 ? ` (descuento ${Math.round(leftDropCm * 10)}mm por regrueso lateral de cubierta)` : ''}`
       });
     }
 
@@ -526,7 +552,11 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
       const coverThick = cab.rightCoverPanel.thickness || thickness;
       const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island' || cab.type === 'closet';
       const coverExtend = cab.rightCoverPanel.extendToFloor && isBaseOrTall;
-      const coverH = coverExtend ? h : cabH;
+      const rightDropCm =
+        cabCountertopRun && cabCountertopRun.cabinets[cabCountertopRun.cabinets.length - 1]?.id === cab.id
+          ? computeLateralRegruesoDropCm(cabCountertopRun, 'right', kState.countertopConfig, activeCountertopProduct)
+          : 0;
+      const coverH = Math.max(10, (coverExtend ? h : cabH) - rightDropCm);
       const coverDepth = cab.rightCoverPanel.depth || ((hasFronts || isWineRack) ? d : effectiveDepth);
       const coverMat = cab.rightCoverPanel.color || cab.doorColor || state.doorColor;
 
@@ -535,12 +565,12 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
         moduleId: cab.id,
         moduleIndex: index,
         qty: 1,
-        length: coverH * 10,
+        length: Number((coverH * 10).toFixed(1)),
         width: Number((coverDepth * 10).toFixed(1)),
         thickness: coverThick * 10,
         material: coverMat,
         edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-        notes: `Tapa lateral decorativa derecha vista (${coverExtend ? 'al suelo' : 'al casco'}) enrasada con frentes`
+        notes: `Tapa lateral decorativa derecha vista (${coverExtend ? 'al suelo' : 'al casco'}) enrasada con frentes${rightDropCm > 0 ? ` (descuento ${Math.round(rightDropCm * 10)}mm por regrueso lateral de cubierta)` : ''}`
       });
     }
 

@@ -20,6 +20,11 @@ import { getResolvedCabinetShelfElevations, getDrawerBottomSpecs } from '../../u
 import { findPerpendicularCabinetForCorner } from '../../utils/kitchenCollision';
 import { AssemblyCabinetIdProvider, useAssemblyHighlight, useAssemblyBoardStyle } from './AssemblyHighlightContext';
 import { HAFELE_MINIFIX_SPEC, computeEdgeMinifixLayout } from '../../utils/minifixSystemRules';
+import {
+  detectContinuousCabinetRuns,
+  getRunEffectiveRegruesoCm,
+  computeLateralRegruesoDropCm,
+} from '../../utils/countertopNesting';
 
 /**
  * Lateral continuo con rebaje CNC para paso continuo del Riel Gola (pieza única extruida sin costuras).
@@ -1975,7 +1980,7 @@ interface CabinetProps extends CabinetType {
 
 function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, towerLowerType }: CabinetProps) {
    const assemblyHighlight = useAssemblyHighlight();
-   const { activeCabinetId, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
+   const { activeCabinetId, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
    const handleConfig = propHandleConfig || storeHandleConfig;
 
    // Sanitización estricta: Piedras y cuarzos Qstone aplican ÚNICAMENTE a la cubierta.
@@ -2013,11 +2018,36 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
       ? (qstoneCatalog?.find((p) => p.id === countertopConfig.selectedProductId) || qstoneCatalog?.[0])
       : null;
    const stoneThicknessCm = (activeProduct?.thicknessMm || 20) / 10;
-   const rawRegruesoCm = (countertopConfig?.enabled && isBaseOrIsland)
-      ? (type === 'island'
-          ? (countertopConfig.islandRegruesoCm ?? countertopConfig.regruesoCm ?? 0)
-          : (countertopConfig.baseRegruesoCm ?? countertopConfig.regruesoCm ?? 0))
+   const cabinetRun = useMemo(() => {
+      if (!countertopConfig?.enabled || !isBaseOrIsland) return null;
+      const runs = detectContinuousCabinetRuns(
+         cabinets,
+         countertopConfig,
+         walls,
+         architecturalElements,
+         roomConfig,
+         islandBackConfig
+      );
+      return runs.find((r) => r.cabinets.some((c) => c.id === id)) || null;
+   }, [countertopConfig, isBaseOrIsland, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, id]);
+   const isHpl8mmProduct = Boolean(
+      activeProduct && (activeProduct.thicknessMm === 8 || activeProduct.materialType === 'hpl_abet')
+   );
+   const rawRegruesoCm = (countertopConfig?.enabled && isBaseOrIsland && !isHpl8mmProduct)
+      ? (cabinetRun
+          ? getRunEffectiveRegruesoCm(cabinetRun, countertopConfig, activeProduct)
+          : (type === 'island'
+              ? (countertopConfig.islandRegruesoCm ?? countertopConfig.regruesoCm ?? 0)
+              : (countertopConfig.baseRegruesoCm ?? countertopConfig.regruesoCm ?? 0)))
       : 0;
+   const leftCoverRegruesoDropCm =
+      isBaseOrIsland && cabinetRun && cabinetRun.cabinets[0]?.id === id
+         ? computeLateralRegruesoDropCm(cabinetRun, 'left', countertopConfig, activeProduct)
+         : 0;
+   const rightCoverRegruesoDropCm =
+      isBaseOrIsland && cabinetRun && cabinetRun.cabinets[cabinetRun.cabinets.length - 1]?.id === id
+         ? computeLateralRegruesoDropCm(cabinetRun, 'right', countertopConfig, activeProduct)
+         : 0;
    const regruesoDeduct = isGolaActive
       ? Math.max(0, rawRegruesoCm - 3.5)
       : (rawRegruesoCm > 0 ? (Math.max(0, rawRegruesoCm - stoneThicknessCm) + (rawRegruesoCm > stoneThicknessCm ? 0.3 : 0)) : 0);
@@ -2190,8 +2220,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                {leftCoverPanel?.enabled && (() => {
                   const coverThick = leftCoverPanel.thickness || thickness;
                   const coverExtend = leftCoverPanel.extendToFloor && (isBaseOrTall || isCloset);
-                  const coverH = coverExtend ? height : cabH;
-                  const coverY = coverExtend ? height / 2 : legsHeight + cabH / 2;
+                  const baseCoverH = coverExtend ? height : cabH;
+                  const coverH = Math.max(10, baseCoverH - leftCoverRegruesoDropCm);
+                  const coverY = coverExtend ? coverH / 2 : legsHeight + coverH / 2;
                   const coverColor = leftCoverPanel.color || cDoors;
                   const coverMat = leftCoverPanel.material || doorMaterial;
                   const effectiveCoverDepth = leftCoverPanel.depth || coverDepth;
@@ -2212,8 +2243,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                {rightCoverPanel?.enabled && (() => {
                   const coverThick = rightCoverPanel.thickness || thickness;
                   const coverExtend = rightCoverPanel.extendToFloor && (isBaseOrTall || isCloset);
-                  const coverH = coverExtend ? height : cabH;
-                  const coverY = coverExtend ? height / 2 : legsHeight + cabH / 2;
+                  const baseCoverH = coverExtend ? height : cabH;
+                  const coverH = Math.max(10, baseCoverH - rightCoverRegruesoDropCm);
+                  const coverY = coverExtend ? coverH / 2 : legsHeight + coverH / 2;
                   const coverColor = rightCoverPanel.color || cDoors;
                   const coverMat = rightCoverPanel.material || doorMaterial;
                   const effectiveCoverDepth = rightCoverPanel.depth || coverDepth;

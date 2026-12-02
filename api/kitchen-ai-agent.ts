@@ -206,6 +206,7 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
      * **Cascadas laterales en material de cubierta (waterfall en isla o base):** Cuando el usuario pida una **cascada / pata cascada / bajada lateral con el mismo material de la cubierta** (cuarzo, piedra sinterizada o HPL de cubierta), NO uses leftCoverPanel ni rightCoverPanel (esos son solo para tapas de melamina/HPL de muebles). Usa SIEMPRE \`finishes\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`):
        - Para **muebles isla**: usa \`islandWaterfallLeft\` y/o \`islandWaterfallRight\` (\`true\` para activar, \`false\` para quitar). Si el usuario pide "cascada lateral en la isla" o "cascadas en los muebles isla" sin especificar un solo lado, activa ambos (\`"islandWaterfallLeft": true, "islandWaterfallRight": true\`); si especifica solo izquierda o derecha, modifica solo ese lado.
        - Para **muebles base**: usa \`baseWaterfallLeft\` y/o \`baseWaterfallRight\` (\`true\` para activar, \`false\` para quitar).
+     * **Regrueso / faldón de cubierta (\`regruesoCm\`, \`islandRegruesoCm\`, \`baseRegruesoCm\`, \`regruesoOnOverhangSides\` en \`finishes\`):** Puedes ajustar el regrueso en cm (\`0\` a \`5\` cm; \`0\` = canto simple) de forma global (\`regruesoCm\`) o independiente solo para la isla (\`islandRegruesoCm\`) o solo para muebles base (\`baseRegruesoCm\`). Si el usuario pide regrueso **solo al frente** (sin laterales), envía \`"regruesoOnOverhangSides": false\`; si pide también en laterales/perímetro, envía \`"regruesoOnOverhangSides": true\`.
      * **Borde posterior (voladizo trasero / barra) de la cubierta en isla (\`islandOverhangBackCm\` en \`finishes\`):** SÍ puedes reducir, quitar (dejar a ras en \`0\`) o ajustar el borde posterior de la cubierta de la isla usando \`islandOverhangBackCm\` (rango \`0\` a \`50\` cm; \`0\` = a ras del módulo, \`30\` = barra estándar) en \`patchDesign.finishes\` o \`fullDesign.finishes\` (y en \`fullDesign.island.overhangBackCm\`). Lee siempre el valor vigente en \`currentState.finishes.countertop.islandOverhangBackCm\` antes de calcular reducciones relativas (por ejemplo, si está en \`30\` y piden "reduce 10 cm el borde posterior", envía \`"islandOverhangBackCm": 20\`; si piden "déjalo a ras / quita el voladizo posterior", envía \`"islandOverhangBackCm": 0\`; también puedes enviar \`islandOverhangBackDeltaCm\` negativo para restar cm). En muebles base contra muro el borde posterior ya es fijo en \`0 cm\` para sellado contra muro.
      * **Placa trasera exterior de isla (finishes.islandBack):** SÍ puedes activar, desactivar y configurar la **placa trasera exterior de la isla** (revestimiento exterior adosado por detrás de los módulos isla para ocultar uniones y patas, exactamente igual que el configurador) usando \`finishes.islandBack\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`). Lee siempre el estado actual en \`currentState.finishes.islandBack\`:
        - \`enabled\`: \`true\` para activar, \`false\` para desactivar (aplica exclusivamente a módulos tipo isla).
@@ -397,6 +398,9 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       "countertopEnabled": true,
       "backsplashMode": "standard_5cm" | "full_height" | "none",
       "regruesoCm": 0,
+      "baseRegruesoCm": 0,
+      "islandRegruesoCm": 0,
+      "regruesoOnOverhangSides": true,
       "islandOverhangBackCm": 30,
       "islandWaterfallLeft": false,
       "islandWaterfallRight": false,
@@ -427,6 +431,10 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
   },
   "patchDesign": {
     "finishes": {
+      "regruesoCm": 0,
+      "baseRegruesoCm": 0,
+      "islandRegruesoCm": 0,
+      "regruesoOnOverhangSides": true,
       "islandOverhangBackCm": 15,
       "islandWaterfallLeft": true,
       "islandWaterfallRight": true,

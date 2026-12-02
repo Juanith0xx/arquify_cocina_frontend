@@ -188,6 +188,9 @@ export interface AiFinishesSpec {
   countertopEnabled?: boolean;
   backsplashMode?: BacksplashMode;
   regruesoCm?: number;
+  baseRegruesoCm?: number;
+  islandRegruesoCm?: number;
+  regruesoOnOverhangSides?: boolean;
   islandOverhangBackCm?: number;
   overhangBackCm?: number;
   islandOverhangBackDeltaCm?: number;
@@ -1682,11 +1685,17 @@ function applyFinishesToStore(
     (finishes.overhangBackCm !== undefined && Number.isFinite(Number(finishes.overhangBackCm))) ||
     (finishes.islandOverhangBackDeltaCm !== undefined && Number.isFinite(Number(finishes.islandOverhangBackDeltaCm)));
 
+  const hasRegruesoUpdate =
+    finishes.regruesoCm !== undefined ||
+    finishes.baseRegruesoCm !== undefined ||
+    finishes.islandRegruesoCm !== undefined ||
+    finishes.regruesoOnOverhangSides !== undefined;
+
   if (
     finishes.countertopProduct ||
     finishes.countertopEnabled !== undefined ||
     finishes.backsplashMode ||
-    finishes.regruesoCm !== undefined ||
+    hasRegruesoUpdate ||
     hasWaterfallUpdate ||
     hasOverhangBackUpdate
   ) {
@@ -1698,17 +1707,40 @@ function applyFinishesToStore(
     const currentProd =
       currentStore.qstoneCatalog.find((p) => p.id === currentStore.countertopConfig.selectedProductId) ||
       currentStore.qstoneCatalog[0];
-    const stoneThicknessCm = (resolvedStone?.thicknessMm || currentProd?.thicknessMm || 20) / 10;
+    const effectiveThicknessMm = resolvedStone?.thicknessMm || currentProd?.thicknessMm || 20;
+    const isEffectiveHpl8mm =
+      effectiveThicknessMm === 8 || (!resolvedStone && currentProd?.materialType === 'hpl_abet');
+    const stoneThicknessCm = effectiveThicknessMm / 10;
+    const activeGola = desiredGola ?? currentStore.golaSystem;
 
-    let safeRegrueso: number | undefined;
-    if (finishes.regruesoCm !== undefined) {
-      safeRegrueso = clamp(Number(finishes.regruesoCm), 0, 6);
-      const activeGola = desiredGola ?? currentStore.golaSystem;
-      if (activeGola !== 'none' && safeRegrueso > stoneThicknessCm + 2.0) {
-        safeRegrueso = 0;
-        warnings.push('Se ajustó el regrueso de cubierta a 0 cm para mantener compatibilidad con sistema Gola.');
+    let warnedGolaRegrueso = false;
+    let warnedHplRegrueso = false;
+    const sanitizeRegrueso = (rawVal: number | undefined): number | undefined => {
+      if (rawVal === undefined || !Number.isFinite(Number(rawVal))) return undefined;
+      let val = clamp(Number(rawVal), 0, 6);
+      if (isEffectiveHpl8mm && val > 0) {
+        val = 0;
+        if (!warnedHplRegrueso) {
+          warnings.push('Las cubiertas HPL de 8 mm no admiten regrueso; se mantuvo en 0 cm.');
+          warnedHplRegrueso = true;
+        }
+      } else if (activeGola !== 'none' && val > stoneThicknessCm + 2.0) {
+        val = 0;
+        if (!warnedGolaRegrueso) {
+          warnings.push('Se ajustó el regrueso de cubierta a 0 cm para mantener compatibilidad con sistema Gola.');
+          warnedGolaRegrueso = true;
+        }
       }
-    }
+      return val;
+    };
+
+    const safeRegrueso = sanitizeRegrueso(finishes.regruesoCm);
+    const safeBaseRegrueso = sanitizeRegrueso(finishes.baseRegruesoCm);
+    const safeIslandRegrueso = sanitizeRegrueso(finishes.islandRegruesoCm);
+    const safeRegruesoSides =
+      finishes.regruesoOnOverhangSides !== undefined
+        ? Boolean(finishes.regruesoOnOverhangSides)
+        : undefined;
 
     const backsplash: BacksplashMode | undefined =
       finishes.backsplashMode && ['none', 'standard_5cm', 'full_height'].includes(finishes.backsplashMode)
@@ -1796,6 +1828,11 @@ function applyFinishesToStore(
             nextOv.overhangBackCm = applyIslandOverhangBackCm;
             runChanged = true;
           }
+          const targetIslandRegrueso = safeIslandRegrueso ?? safeRegrueso;
+          if (targetIslandRegrueso !== undefined && nextOv.regruesoCm !== undefined) {
+            nextOv.regruesoCm = targetIslandRegrueso;
+            runChanged = true;
+          }
         } else if (runId.startsWith('BASE-')) {
           if (applyBaseLeft !== undefined && nextOv.waterfallLeft !== undefined) {
             nextOv.waterfallLeft = applyBaseLeft;
@@ -1805,6 +1842,11 @@ function applyFinishesToStore(
           if (applyBaseRight !== undefined && nextOv.waterfallRight !== undefined) {
             nextOv.waterfallRight = applyBaseRight;
             if (applyBaseRight) nextOv.overhangRightCm = 0;
+            runChanged = true;
+          }
+          const targetBaseRegrueso = safeBaseRegrueso ?? safeRegrueso;
+          if (targetBaseRegrueso !== undefined && nextOv.regruesoCm !== undefined) {
+            nextOv.regruesoCm = targetBaseRegrueso;
             runChanged = true;
           }
         }
@@ -1826,17 +1868,36 @@ function applyFinishesToStore(
             resolvedStone ||
               backsplash ||
               safeRegrueso !== undefined ||
+              safeBaseRegrueso !== undefined ||
+              safeIslandRegrueso !== undefined ||
+              safeRegruesoSides !== undefined ||
               anyWaterfallActivated ||
               applyIslandOverhangBackCm !== undefined
           )
         ? true
         : undefined;
 
+    const effectiveIslandRegruesoUpdate =
+      safeIslandRegrueso !== undefined
+        ? safeIslandRegrueso
+        : safeRegrueso !== undefined && currentStore.countertopConfig.islandRegruesoCm !== undefined
+          ? safeRegrueso
+          : undefined;
+    const effectiveBaseRegruesoUpdate =
+      safeBaseRegrueso !== undefined
+        ? safeBaseRegrueso
+        : safeRegrueso !== undefined && currentStore.countertopConfig.baseRegruesoCm !== undefined
+          ? safeRegrueso
+          : undefined;
+
     const countertopUpdates: Parameters<typeof currentStore.setCountertopConfig>[0] = {
       ...(shouldEnableCountertop !== undefined ? { enabled: shouldEnableCountertop } : {}),
       ...(resolvedStone ? { selectedProductId: resolvedStone.id } : {}),
       ...(backsplash ? { backsplashMode: backsplash } : {}),
       ...(safeRegrueso !== undefined ? { regruesoCm: safeRegrueso } : {}),
+      ...(effectiveBaseRegruesoUpdate !== undefined ? { baseRegruesoCm: effectiveBaseRegruesoUpdate } : {}),
+      ...(effectiveIslandRegruesoUpdate !== undefined ? { islandRegruesoCm: effectiveIslandRegruesoUpdate } : {}),
+      ...(safeRegruesoSides !== undefined ? { regruesoOnOverhangSides: safeRegruesoSides } : {}),
       ...(applyIslandOverhangBackCm !== undefined
         ? {
             islandOverhangBackCm: applyIslandOverhangBackCm,
@@ -1930,6 +1991,22 @@ function applyFinishesToStore(
         applyIslandOverhangBackCm === 0
           ? 'Borde posterior de cubierta en isla reducido a 0 cm (a ras del módulo)'
           : `Borde posterior de cubierta en isla ajustado a ${applyIslandOverhangBackCm} cm`
+      );
+    }
+    if (safeRegrueso !== undefined) {
+      appliedSummary.push(`Regrueso general de cubierta: ${safeRegrueso} cm`);
+    }
+    if (safeIslandRegrueso !== undefined) {
+      appliedSummary.push(`Regrueso de cubierta en isla: ${safeIslandRegrueso} cm`);
+    }
+    if (safeBaseRegrueso !== undefined) {
+      appliedSummary.push(`Regrueso de cubierta en muebles base: ${safeBaseRegrueso} cm`);
+    }
+    if (safeRegruesoSides !== undefined) {
+      appliedSummary.push(
+        safeRegruesoSides
+          ? 'Regrueso lateral/perimetral de cubierta activado'
+          : 'Regrueso limitado solo al frente (laterales desactivados)'
       );
     }
   }

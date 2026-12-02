@@ -757,6 +757,83 @@ export function computeIslandBackPanelEndTrimsMm(
 }
 
 /**
+ * Resuelve el regrueso efectivo (cm) para una corrida de cubierta considerando
+ * sobreescrituras independientes por tramo, tipo (isla/base) y restricción HPL 8mm.
+ */
+export function getRunEffectiveRegruesoCm(
+  run: ContinuousRunInfo,
+  config?: CountertopConfig,
+  product?: QstoneProductItem | null
+): number {
+  if (!config?.enabled) return 0;
+  const isHpl8mm = Boolean(
+    product && (product.thicknessMm === 8 || product.materialType === 'hpl_abet')
+  );
+  if (isHpl8mm) return 0;
+  const override = config.runOverrides?.[run.id];
+  const isIsland = run.type === 'island';
+  const raw =
+    override?.regruesoCm !== undefined
+      ? override.regruesoCm
+      : isIsland
+        ? (config.islandRegruesoCm ?? config.regruesoCm ?? 0)
+        : (config.baseRegruesoCm ?? config.regruesoCm ?? 0);
+  return Math.max(0, Number(raw) || 0);
+}
+
+/**
+ * Calcula cuánto baja (cm) el faldón lateral de cubierta por debajo del tope del mueble (cabTopY)
+ * cuando ese extremo libre lleva regrueso lateral que intersecta la tapa/placa lateral de melamina.
+ */
+export function computeLateralRegruesoDropCm(
+  run: ContinuousRunInfo,
+  side: 'left' | 'right',
+  config?: CountertopConfig,
+  product?: QstoneProductItem | null
+): number {
+  if (!config?.enabled || config.regruesoOnOverhangSides === false) return 0;
+  const regruesoCm = getRunEffectiveRegruesoCm(run, config, product);
+  const stoneThicknessCm = (product?.thicknessMm || 20) / 10;
+  if (regruesoCm <= stoneThicknessCm) return 0;
+
+  const isIsland = run.type === 'island';
+  const override = config.runOverrides?.[run.id];
+
+  const isWater =
+    side === 'left'
+      ? override?.waterfallLeft !== undefined
+        ? override.waterfallLeft
+        : isIsland
+          ? (config.islandWaterfallLeft ?? config.waterfallLeft ?? false)
+          : (config.baseWaterfallLeft ?? config.waterfallLeft ?? false)
+      : override?.waterfallRight !== undefined
+        ? override.waterfallRight
+        : isIsland
+          ? (config.islandWaterfallRight ?? config.waterfallRight ?? false)
+          : (config.baseWaterfallRight ?? config.waterfallRight ?? false);
+
+  const canLateralApron =
+    side === 'left'
+      ? !isWater &&
+        run.canWaterfallLeft &&
+        run.cornerExtensionLeftMm === 0 &&
+        (run.extensionToWallLeftMm || 0) === 0
+      : !isWater &&
+        run.canWaterfallRight &&
+        run.cornerExtensionRightMm === 0 &&
+        (run.extensionToWallRightMm || 0) === 0;
+
+  if (!canLateralApron) return 0;
+
+  // Si existe un voladizo lateral mayor o igual al espesor de la piedra, el faldón cae fuera de la tapa lateral
+  const sideOverhangCm =
+    (side === 'left' ? run.overhangLeftMm || 0 : run.overhangRightMm || 0) / 10;
+  if (sideOverhangCm >= stoneThicknessCm - 0.01) return 0;
+
+  return Math.max(0, Number((regruesoCm - stoneThicknessCm).toFixed(2)));
+}
+
+/**
  * Agrupa gabinetes adyacentes y alineados en corridas continuas (runs).
  */
 export function detectContinuousCabinetRuns(
