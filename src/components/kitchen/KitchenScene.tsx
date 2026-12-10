@@ -23,6 +23,13 @@ import { ArchitecturalElementsRenderer } from './ArchitecturalElementsRenderer';
 import { KitchenCountertop3D } from './KitchenCountertop3D';
 import { KitchenIslandBackPanel } from './KitchenIslandBackPanel';
 import { KitchenAuxiliaryCountertop3D } from './KitchenAuxiliaryCountertop3D';
+import {
+  getAvailableRunsForAuxCountertop,
+  getAuxCountertopMainSlabWorldCenter,
+  resolveAuxiliaryCountertopGeometry,
+  resolveAuxCountertopDragTarget,
+} from '../../utils/auxiliaryCountertopGeometry';
+import { ContinuousRunInfo } from '../../utils/countertopNesting';
 import { KitchenMepScene } from './KitchenMepScene';
 import { StudioCapturePipeline } from '../common/StudioCapturePipeline';
 import { NanoBananaCaptureBridge } from '../common/NanoBananaCaptureBridge';
@@ -57,7 +64,7 @@ function projectPointOntoWall(px: number, pz: number, walls: any[], maxDist: num
 }
 
 function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
-  const { viewMode, toolMode, walls, cabinets, addWall, drawingStart, setDrawingStart, addCabinet, setToolMode, setActiveCabinet, roomConfig, activeCabinetId, addArchitecturalElement, draggingArchElementId, draggingCabinetId, setDraggingCabinetId, updateCabinet, architecturalElements, activeArchElementId, setActiveArchElement, setActiveWall, activeWallId, draggingWallId, setDraggingWallId, updateWall } = useKitchenStore();
+  const { viewMode, toolMode, walls, cabinets, addWall, drawingStart, setDrawingStart, addCabinet, setToolMode, setActiveCabinet, roomConfig, activeCabinetId, addArchitecturalElement, draggingArchElementId, draggingCabinetId, setDraggingCabinetId, updateCabinet, architecturalElements, activeArchElementId, setActiveArchElement, setActiveWall, activeWallId, draggingWallId, setDraggingWallId, updateWall, draggingAuxCountertopId } = useKitchenStore();
   const [currentMousePos, setCurrentMousePos] = useState<[number, number] | null>(null);
   const lastMousePosRef = useRef<[number, number] | null>(null);
   const [isShiftDown, setIsShiftDown] = useState(false);
@@ -504,10 +511,27 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     startWallEnd: [number, number];
     hasMovedPastThreshold: boolean;
   } | null>(null);
+  const auxDragRef = useRef<{
+    id: string;
+    startPointer: { x: number; y: number };
+    lastPointer: { x: number; y: number } | null;
+    startFloorHit: [number, number];
+    startSlabCenter: [number, number];
+    dragY: number;
+    runs: ContinuousRunInfo[];
+    hasMovedPastThreshold: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const handleGlobalPointerUp = () => {
       const state = useKitchenStore.getState();
+      if (state.draggingAuxCountertopId) {
+        state.setDraggingAuxCountertopId(null);
+        if (document.body.style.cursor === 'grabbing') {
+          document.body.style.cursor = 'auto';
+        }
+      }
+      auxDragRef.current = null;
       if (state.draggingCabinetId) {
         const dragId = state.draggingCabinetId;
         const cab = state.cabinets.find((c) => c.id === dragId);
@@ -551,6 +575,107 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
   }, []);
 
   useFrame(() => {
+    const draggingAuxId = useKitchenStore.getState().draggingAuxCountertopId;
+    if (draggingAuxId) {
+      const state = useKitchenStore.getState();
+      const auxItem = (state.auxiliaryCountertops || []).find((a) => a.id === draggingAuxId);
+      if (auxItem) {
+        const cachedRuns =
+          auxDragRef.current && auxDragRef.current.id === draggingAuxId
+            ? auxDragRef.current.runs
+            : getAvailableRunsForAuxCountertop(
+                state.cabinets,
+                state.countertopConfig,
+                effectiveWalls,
+                state.architecturalElements,
+                state.roomConfig,
+                state.islandBackConfig
+              );
+
+        const dragY =
+          auxDragRef.current && auxDragRef.current.id === draggingAuxId
+            ? auxDragRef.current.dragY
+            : Math.max(40, auxItem.heightCm || 75);
+
+        raycaster.setFromCamera(pointer, camera);
+        dragPlaneMath.constant = -dragY;
+        const hit =
+          raycaster.ray.intersectPlane(dragPlaneMath, intersectPoint) ||
+          raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
+
+        if (hit && cachedRuns.length > 0) {
+          if (!auxDragRef.current || auxDragRef.current.id !== draggingAuxId) {
+            const resolved = resolveAuxiliaryCountertopGeometry(
+              auxItem,
+              cachedRuns,
+              state.islandBackConfig
+            );
+            const startCenter = resolved
+              ? getAuxCountertopMainSlabWorldCenter(resolved)
+              : ([intersectPoint.x, dragY, intersectPoint.z] as [number, number, number]);
+
+            auxDragRef.current = {
+              id: draggingAuxId,
+              startPointer: { x: pointer.x, y: pointer.y },
+              lastPointer: null,
+              startFloorHit: [intersectPoint.x, intersectPoint.z],
+              startSlabCenter: [startCenter[0], startCenter[2]],
+              dragY: startCenter[1],
+              runs: cachedRuns,
+              hasMovedPastThreshold: false,
+            };
+          }
+
+          const drag = auxDragRef.current;
+          const pointerDist = Math.hypot(
+            pointer.x - drag.startPointer.x,
+            pointer.y - drag.startPointer.y
+          );
+
+          if (!drag.hasMovedPastThreshold) {
+            if (pointerDist > 0.012) {
+              drag.hasMovedPastThreshold = true;
+            } else {
+              return;
+            }
+          }
+
+          if (
+            drag.lastPointer &&
+            Math.abs(pointer.x - drag.lastPointer.x) < 0.0004 &&
+            Math.abs(pointer.y - drag.lastPointer.y) < 0.0004
+          ) {
+            return;
+          }
+          drag.lastPointer = { x: pointer.x, y: pointer.y };
+
+          const targetX = drag.startSlabCenter[0] + (intersectPoint.x - drag.startFloorHit[0]);
+          const targetZ = drag.startSlabCenter[1] + (intersectPoint.z - drag.startFloorHit[1]);
+
+          const snap = resolveAuxCountertopDragTarget(
+            [targetX, targetZ],
+            auxItem,
+            drag.runs,
+            state.islandBackConfig
+          );
+
+          if (
+            snap &&
+            (snap.targetRunId !== auxItem.targetRunId ||
+              snap.attachSide !== auxItem.attachSide ||
+              snap.wrapFace !== auxItem.wrapFace ||
+              snap.alignMode !== auxItem.alignMode ||
+              snap.offsetAlongFaceCm !== auxItem.offsetAlongFaceCm)
+          ) {
+            state.updateAuxiliaryCountertop(draggingAuxId, snap);
+          }
+        }
+      }
+      return;
+    } else if (auxDragRef.current) {
+      auxDragRef.current = null;
+    }
+
     const draggingCabinetId = useKitchenStore.getState().draggingCabinetId;
     if (draggingCabinetId) {
        const currentCabinets = useKitchenStore.getState().cabinets;
@@ -1467,6 +1592,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
           draggingArchElementId ||
           draggingCabinetId ||
           draggingWallId ||
+          draggingAuxCountertopId ||
           (activeWallId && toolMode === 'move_active')
         );
         return is2D ? (

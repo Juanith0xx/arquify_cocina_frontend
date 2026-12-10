@@ -1,4 +1,6 @@
 import {
+  AuxiliaryAlignMode,
+  AuxiliaryAttachSide,
   AuxiliaryCountertopItem,
   AUX_MAX_CANTILEVER_WITHOUT_LEG_CM,
   AUX_MAX_PANEL_LENGTH_CM,
@@ -102,29 +104,94 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function generateBracketPositionsAlongSpan(
+const MIN_BRACKET_EDGE_INSET_CM = 5;
+const DEFAULT_BRACKET_WIDTH_CM = 22;
+const MIN_BRACKET_WIDTH_CM = 8;
+const MIN_BRACKET_GAP_CM = 6;
+
+/**
+ * Calcula posiciones y ancho efectivo de ángulos metálicos L garantizando que el borde
+ * exterior de cada ángulo quede siempre al menos 5 cm hacia adentro de ambos extremos
+ * de la zona real de contacto (nunca asomándose por fuera del mueble ni de la cubierta).
+ */
+function generateBracketLayoutAlongSpan(
   start: number,
   end: number,
   spacingCm = 55,
-  marginCm = 14
-): number[] {
-  const span = Math.abs(end - start);
+  minEdgeInsetCm = MIN_BRACKET_EDGE_INSET_CM,
+  preferredWidthCm = DEFAULT_BRACKET_WIDTH_CM
+): { positions: number[]; widthCm: number } {
   const lo = Math.min(start, end);
   const hi = Math.max(start, end);
-  if (span < 20) return [(lo + hi) / 2];
+  const span = hi - lo;
+  const availableInnerSpan = span - 2 * minEdgeInsetCm;
 
-  const effMargin = Math.min(marginCm, span * 0.22);
-  const usableStart = lo + effMargin;
-  const usableEnd = hi - effMargin;
+  if (availableInnerSpan < MIN_BRACKET_WIDTH_CM) {
+    return { positions: [], widthCm: preferredWidthCm };
+  }
+
+  const effWidth = Math.min(preferredWidthCm, availableInnerSpan);
+  const centerMargin = minEdgeInsetCm + effWidth / 2;
+  const usableStart = lo + centerMargin;
+  const usableEnd = hi - centerMargin;
   const usableSpan = usableEnd - usableStart;
-  const count = Math.max(2, Math.floor(usableSpan / spacingCm) + 1);
+
+  if (usableSpan < effWidth + MIN_BRACKET_GAP_CM) {
+    return {
+      positions: [(lo + hi) / 2],
+      widthCm: effWidth,
+    };
+  }
+
+  const maxNonOverlappingCount = Math.floor(usableSpan / (effWidth + MIN_BRACKET_GAP_CM)) + 1;
+  const desiredCount = Math.max(2, Math.floor(usableSpan / spacingCm) + 1);
+  const count = Math.max(2, Math.min(desiredCount, maxNonOverlappingCount));
 
   const positions: number[] = [];
   for (let i = 0; i < count; i++) {
-    const t = count === 1 ? 0.5 : i / (count - 1);
+    const t = i / (count - 1);
     positions.push(usableStart + t * usableSpan);
   }
-  return positions;
+  return { positions, widthCm: effWidth };
+}
+
+function getRunExteriorFaces(run: ContinuousRunInfo, islandBackConfig?: IslandBackConfig) {
+  const isIsland = run.type === 'island';
+  const runLenCm = run.totalLengthMm / 10;
+  const runDepthCm = run.depthMm / 10;
+  const halfRunX = runLenCm / 2;
+  const halfRunZ = runDepthCm / 2;
+
+  const leftCoverCm = (run.leftCoverThickMm || 0) / 10;
+  const rightCoverCm = (run.rightCoverThickMm || 0) / 10;
+  const backPanelThickCm = isIsland && islandBackConfig?.enabled ? (islandBackConfig.thicknessCm || 1.8) : 0;
+
+  return {
+    isIsland,
+    runLenCm,
+    runDepthCm,
+    leftCoverCm,
+    rightCoverCm,
+    leftFaceX: -halfRunX - leftCoverCm,
+    rightFaceX: halfRunX + rightCoverCm,
+    backFaceZ: -halfRunZ - backPanelThickCm,
+    frontFaceZ: halfRunZ,
+  };
+}
+
+function resolveStraightOffsetBounds(faceMin: number, faceMax: number, slabSpan: number) {
+  const mid = (faceMin + faceMax) / 2;
+  const flushMinCenter = faceMin + slabSpan / 2;
+  const flushMaxCenter = faceMax - slabSpan / 2;
+  const flushMinOffset = flushMinCenter - mid;
+  const flushMaxOffset = flushMaxCenter - mid;
+  return {
+    mid,
+    flushMinOffset,
+    flushMaxOffset,
+    minOffset: Math.min(flushMinOffset, flushMaxOffset),
+    maxOffset: Math.max(flushMinOffset, flushMaxOffset),
+  };
 }
 
 /**
@@ -144,21 +211,15 @@ export function resolveAuxiliaryCountertopGeometry(
 
   if (!run) return null;
 
-  const isIsland = run.type === 'island';
-  const runLenCm = run.totalLengthMm / 10;
-  const runDepthCm = run.depthMm / 10;
-  const halfRunX = runLenCm / 2;
-  const halfRunZ = runDepthCm / 2;
-
-  const leftCoverCm = (run.leftCoverThickMm || 0) / 10;
-  const rightCoverCm = (run.rightCoverThickMm || 0) / 10;
-  const backPanelThickCm = isIsland && islandBackConfig?.enabled ? (islandBackConfig.thicknessCm || 1.8) : 0;
-
-  // Caras exteriores exactas del mueble en coordenadas locales de la corrida
-  const leftFaceX = -halfRunX - leftCoverCm;
-  const rightFaceX = halfRunX + rightCoverCm;
-  const backFaceZ = -halfRunZ - backPanelThickCm;
-  const frontFaceZ = halfRunZ;
+  const {
+    runLenCm,
+    leftCoverCm,
+    rightCoverCm,
+    leftFaceX,
+    rightFaceX,
+    backFaceZ,
+    frontFaceZ,
+  } = getRunExteriorFaces(run, islandBackConfig);
 
   // Espesor real del tablero en cm (3.2 cm = 32 mm Ignis Terra)
   const thicknessCm = Math.max(1.8, (item.thicknessMm || 32) / 10);
@@ -189,8 +250,11 @@ export function resolveAuxiliaryCountertopGeometry(
       // Adherida a la cara trasera (-Z) proyectándose hacia -Z
       const effectiveWidthX = clamp(widthCm, 40, AUX_MAX_PANEL_LENGTH_CM);
       const effectiveProjZ = clamp(lengthCm, 30, AUX_MAX_PANEL_WIDTH_CM);
-      let cx = 0;
-      if (item.alignMode === 'flush_back') {
+      const boundsX = resolveStraightOffsetBounds(leftFaceX, rightFaceX, effectiveWidthX);
+      let cx = boundsX.mid;
+      if (typeof item.offsetAlongFaceCm === 'number' && Number.isFinite(item.offsetAlongFaceCm)) {
+        cx = boundsX.mid + clamp(item.offsetAlongFaceCm, boundsX.minOffset, boundsX.maxOffset);
+      } else if (item.alignMode === 'flush_back') {
         cx = leftFaceX + effectiveWidthX / 2;
       } else if (item.alignMode === 'flush_front') {
         cx = rightFaceX - effectiveWidthX / 2;
@@ -205,16 +269,16 @@ export function resolveAuxiliaryCountertopGeometry(
         grainAxis: 'x',
       });
 
-      // Zona de contacto real con la corrida en X
+      // Zona de contacto real con la corrida en X (respetando >= 5 cm desde borde exterior hacia adentro)
       const contactMinX = Math.max(leftFaceX, cx - effectiveWidthX / 2);
       const contactMaxX = Math.min(rightFaceX, cx + effectiveWidthX / 2);
-      const bPositions = generateBracketPositionsAlongSpan(contactMinX, contactMaxX);
-      bPositions.forEach((bx, idx) => {
+      const bLayout = generateBracketLayoutAlongSpan(contactMinX, contactMaxX, 55, MIN_BRACKET_EDGE_INSET_CM);
+      bLayout.positions.forEach((bx, idx) => {
         brackets.push({
           id: `${item.id}-brk-back-${idx}`,
           position: [bx, bottomY, backFaceZ - eps],
           rotationY: Math.PI, // Ala horizontal hacia -Z, vertical contra +Z (backFaceZ)
-          widthCm: 22,
+          widthCm: bLayout.widthCm,
           horizontalLegCm: Math.min(24, effectiveProjZ * 0.6),
           verticalLegCm: 6.5,
         });
@@ -237,8 +301,11 @@ export function resolveAuxiliaryCountertopGeometry(
       const contactX = isLeft ? leftFaceX - eps : rightFaceX + eps;
       const cx = contactX + dirX * (lengthCm / 2);
 
-      let cz = 0;
-      if (item.alignMode === 'flush_back') {
+      const boundsZ = resolveStraightOffsetBounds(backFaceZ, frontFaceZ, widthCm);
+      let cz = boundsZ.mid;
+      if (typeof item.offsetAlongFaceCm === 'number' && Number.isFinite(item.offsetAlongFaceCm)) {
+        cz = boundsZ.mid + clamp(item.offsetAlongFaceCm, boundsZ.minOffset, boundsZ.maxOffset);
+      } else if (item.alignMode === 'flush_back') {
         cz = backFaceZ + widthCm / 2;
       } else if (item.alignMode === 'flush_front') {
         cz = frontFaceZ - widthCm / 2;
@@ -252,24 +319,22 @@ export function resolveAuxiliaryCountertopGeometry(
         grainAxis: 'x',
       });
 
-      // Zona de contacto real con el costado del mueble en Z
+      // Zona de contacto real con el costado del mueble en Z (respetando >= 5 cm desde borde exterior hacia adentro)
       const contactMinZ = Math.max(backFaceZ, cz - widthCm / 2);
       const contactMaxZ = Math.min(frontFaceZ, cz + widthCm / 2);
-      if (contactMaxZ - contactMinZ >= 12) {
-        const bPositions = generateBracketPositionsAlongSpan(contactMinZ, contactMaxZ, 45, 10);
-        bPositions.forEach((bz, idx) => {
-          brackets.push({
-            id: `${item.id}-brk-side-${idx}`,
-            position: [contactX, bottomY, bz],
-            // Local bracket geometry: vertical flange at z=0, horizontal flange extends along +Z
-            // To extend along -X (isLeft): rotY = -Math.PI/2. Along +X (!isLeft): rotY = Math.PI/2
-            rotationY: isLeft ? -Math.PI / 2 : Math.PI / 2,
-            widthCm: 22,
-            horizontalLegCm: Math.min(24, lengthCm * 0.45),
-            verticalLegCm: 6.5,
-          });
+      const bLayout = generateBracketLayoutAlongSpan(contactMinZ, contactMaxZ, 45, MIN_BRACKET_EDGE_INSET_CM);
+      bLayout.positions.forEach((bz, idx) => {
+        brackets.push({
+          id: `${item.id}-brk-side-${idx}`,
+          position: [contactX, bottomY, bz],
+          // Local bracket geometry: vertical flange at z=0, horizontal flange extends along +Z
+          // To extend along -X (isLeft): rotY = -Math.PI/2. Along +X (!isLeft): rotY = Math.PI/2
+          rotationY: isLeft ? -Math.PI / 2 : Math.PI / 2,
+          widthCm: bLayout.widthCm,
+          horizontalLegCm: Math.min(24, lengthCm * 0.45),
+          verticalLegCm: 6.5,
         });
-      }
+      });
 
       if (effectiveSupportType !== 'none' && lengthCm > 35) {
         const legH = Math.max(10, bottomY);
@@ -283,14 +348,15 @@ export function resolveAuxiliaryCountertopGeometry(
       }
     }
   } else {
-    // MODO EN L: Borde/Ala a lo largo de wrapFace ('back' o 'front') + Mesa comedor proyectándose desde 'left' o 'right'
+    // MODO EN L: Borde/Ala SIEMPRE en cara trasera (-Z) para nunca tapar puertas ni frentes de cajón,
+    // más Mesa comedor proyectándose desde costado 'left' o 'right'.
     const isLeft = item.attachSide !== 'right';
     const dirX = isLeft ? -1 : 1;
-    const isWrapBack = item.wrapFace !== 'front';
-    const dirZ = isWrapBack ? -1 : 1;
+    const isWrapBack = true;
+    const dirZ = -1;
 
     const sideContactX = isLeft ? leftFaceX - eps : rightFaceX + eps;
-    const faceContactZ = isWrapBack ? backFaceZ - eps : frontFaceZ + eps;
+    const faceContactZ = backFaceZ - eps;
 
     // 1. Tramo B (Mesa principal en costado): nace en sideContactX hacia dirX * lengthCm.
     // Su borde exterior en Z queda AL RAS con el borde exterior del ala lateral (faceContactZ + dirZ * wingDepthCm).
@@ -306,8 +372,8 @@ export function resolveAuxiliaryCountertopGeometry(
       grainAxis: 'x',
     });
 
-    // 2. Tramo A (Ala/Borde sobre la otra cara): nace exactamente en sideContactX (sin solaparse con Tramo B)
-    // y recorre la cara de la corrida hacia -dirX (a lo largo de la isla/base).
+    // 2. Tramo A (Ala/Borde sobre la cara trasera): nace exactamente en sideContactX (sin solaparse con Tramo B)
+    // y recorre la cara trasera de la corrida hacia -dirX (a lo largo de la isla/base).
     const maxWingLen = Math.min(AUX_MAX_PANEL_LENGTH_CM, Math.max(40, runLenCm + leftCoverCm + rightCoverCm));
     const wingLen =
       item.wingLengthCm && item.wingLengthCm > 0
@@ -325,44 +391,50 @@ export function resolveAuxiliaryCountertopGeometry(
       grainAxis: 'x',
     });
 
-    // 3. Ángulos metálicos L debajo de AMBAS caras de encuentro contra el mueble:
-    // 3a. Bajo Tramo A contra la cara trasera/frontal del mueble
+    // 3. Ángulos metálicos L debajo de AMBAS caras de encuentro contra el mueble (siempre >= 5 cm desde borde exterior):
+    // 3a. Bajo Tramo A contra la cara trasera del mueble
     const wingMinX = Math.min(sideContactX, sideContactX - dirX * wingLen);
     const wingMaxX = Math.max(sideContactX, sideContactX - dirX * wingLen);
     const wingContactMinX = Math.max(leftFaceX, wingMinX);
     const wingContactMaxX = Math.min(rightFaceX, wingMaxX);
-    if (wingContactMaxX - wingContactMinX >= 15) {
-      const bWingPos = generateBracketPositionsAlongSpan(wingContactMinX, wingContactMaxX, 55, 15);
-      bWingPos.forEach((bx, idx) => {
-        brackets.push({
-          id: `${item.id}-brk-wing-${idx}`,
-          position: [bx, bottomY, faceContactZ],
-          rotationY: isWrapBack ? Math.PI : 0, // +Z si front, -Z si back
-          widthCm: 22,
-          horizontalLegCm: Math.min(24, wingDepthCm * 0.68),
-          verticalLegCm: 6.5,
-        });
+    const wingBrkLayout = generateBracketLayoutAlongSpan(
+      wingContactMinX,
+      wingContactMaxX,
+      55,
+      MIN_BRACKET_EDGE_INSET_CM
+    );
+    wingBrkLayout.positions.forEach((bx, idx) => {
+      brackets.push({
+        id: `${item.id}-brk-wing-${idx}`,
+        position: [bx, bottomY, faceContactZ],
+        rotationY: isWrapBack ? Math.PI : 0, // -Z (cara trasera)
+        widthCm: wingBrkLayout.widthCm,
+        horizontalLegCm: Math.min(24, wingDepthCm * 0.68),
+        verticalLegCm: 6.5,
       });
-    }
+    });
 
     // 3b. Bajo Tramo B contra el costado del mueble
     const mainMinZ = mainCenterZ - widthCm / 2;
     const mainMaxZ = mainCenterZ + widthCm / 2;
     const sideContactMinZ = Math.max(backFaceZ, mainMinZ);
     const sideContactMaxZ = Math.min(frontFaceZ, mainMaxZ);
-    if (sideContactMaxZ - sideContactMinZ >= 12) {
-      const bSidePos = generateBracketPositionsAlongSpan(sideContactMinZ, sideContactMaxZ, 45, 10);
-      bSidePos.forEach((bz, idx) => {
-        brackets.push({
-          id: `${item.id}-brk-side-${idx}`,
-          position: [sideContactX, bottomY, bz],
-          rotationY: isLeft ? -Math.PI / 2 : Math.PI / 2,
-          widthCm: 22,
-          horizontalLegCm: Math.min(24, lengthCm * 0.45),
-          verticalLegCm: 6.5,
-        });
+    const sideBrkLayout = generateBracketLayoutAlongSpan(
+      sideContactMinZ,
+      sideContactMaxZ,
+      45,
+      MIN_BRACKET_EDGE_INSET_CM
+    );
+    sideBrkLayout.positions.forEach((bz, idx) => {
+      brackets.push({
+        id: `${item.id}-brk-side-${idx}`,
+        position: [sideContactX, bottomY, bz],
+        rotationY: isLeft ? -Math.PI / 2 : Math.PI / 2,
+        widthCm: sideBrkLayout.widthCm,
+        horizontalLegCm: Math.min(24, lengthCm * 0.45),
+        verticalLegCm: 6.5,
       });
-    }
+    });
 
     // 4. Apoyo en el extremo libre de la mesa (Tramo B)
     if (effectiveSupportType !== 'none' && lengthCm > 35) {
@@ -438,5 +510,243 @@ export function resolveAuxiliaryCountertopGeometry(
       estimatedPanelsCount > 1
         ? `Requiere ${estimatedPanelsCount} paneles Ignis Terra (1000×2400 mm) por suma de piezas.`
         : undefined,
+  };
+}
+
+/**
+ * Convierte un punto local [lx, lz] de una corrida a coordenadas mundiales [wx, wz].
+ */
+function runLocalToWorldXZ(
+  run: ContinuousRunInfo,
+  lx: number,
+  lz: number
+): [number, number] {
+  const rot = run.rotation || 0;
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  return [
+    run.centerWorld[0] + lx * cos + lz * sin,
+    run.centerWorld[2] - lx * sin + lz * cos,
+  ];
+}
+
+/**
+ * Convierte un punto mundial [wx, wz] a coordenadas locales [lx, lz] de una corrida.
+ */
+function worldToRunLocalXZ(
+  run: ContinuousRunInfo,
+  wx: number,
+  wz: number
+): [number, number] {
+  const rot = run.rotation || 0;
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const dx = wx - run.centerWorld[0];
+  const dz = wz - run.centerWorld[2];
+  return [dx * cos - dz * sin, dx * sin + dz * cos];
+}
+
+/**
+ * Obtiene el centro mundial [wx, wy, wz] del tablero principal de una cubierta auxiliar resuelta.
+ */
+export function getAuxCountertopMainSlabWorldCenter(
+  resolved: ResolvedAuxiliaryCountertop
+): [number, number, number] {
+  const mainSlab = resolved.slabs[0];
+  if (!mainSlab) {
+    return [resolved.groupPosition[0], resolved.item.heightCm || 75, resolved.groupPosition[2]];
+  }
+  const [wx, wz] = runLocalToWorldXZ(resolved.run, mainSlab.center[0], mainSlab.center[2]);
+  return [wx, mainSlab.center[1], wz];
+}
+
+export interface AuxCountertopDragSnapResult {
+  targetRunId: string;
+  attachSide: AuxiliaryAttachSide;
+  wrapFace: 'back';
+  alignMode: AuxiliaryAlignMode;
+  offsetAlongFaceCm: number;
+}
+
+function pointToSegmentDist(
+  px: number,
+  pz: number,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number
+): number {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-6) return Math.hypot(px - x1, pz - z1);
+  const t = clamp(((px - x1) * dx + (pz - z1) * dz) / lenSq, 0, 1);
+  return Math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz));
+}
+
+/**
+ * Resuelve el anclaje (corrida, costado y desplazamiento continuo a lo largo de la cara)
+ * al arrastrar una cubierta auxiliar en el visor 3D.
+ * - Nunca adhiere sobre la cara frontal (+Z) para no tapar puertas ni frentes de cajón.
+ * - En modo 'straight': permite deslizar a lo largo del costado/respaldo con imán al centro exacto (0).
+ * - En modo 'l_shape': acopla a esquina izquierda o derecha envolviendo siempre la cara trasera.
+ */
+export function resolveAuxCountertopDragTarget(
+  targetWorldXZ: [number, number],
+  item: AuxiliaryCountertopItem,
+  runs: ContinuousRunInfo[],
+  islandBackConfig?: IslandBackConfig
+): AuxCountertopDragSnapResult | null {
+  if (!runs || runs.length === 0) return null;
+
+  const [wx, wz] = targetWorldXZ;
+  const widthCm = clamp(item.widthCm || 90, 35, AUX_MAX_PANEL_WIDTH_CM);
+  const currentRunId =
+    (item.targetRunId && runs.some((r) => r.id === item.targetRunId)
+      ? item.targetRunId
+      : runs[0].id);
+
+  if (item.shape === 'l_shape') {
+    let bestRun = runs[0];
+    let bestSide: AuxiliaryAttachSide = item.attachSide === 'right' ? 'right' : 'left';
+    let bestScore = Infinity;
+
+    for (const run of runs) {
+      const faces = getRunExteriorFaces(run, islandBackConfig);
+      const [lx, lz] = worldToRunLocalXZ(run, wx, wz);
+
+      const distToBox = Math.hypot(
+        Math.max(0, faces.leftFaceX - lx, lx - faces.rightFaceX),
+        Math.max(0, faces.backFaceZ - lz, lz - faces.frontFaceZ)
+      );
+
+      let side: AuxiliaryAttachSide = lx < 0 ? 'left' : 'right';
+      if (run.id === currentRunId && Math.abs(lx) < 6) {
+        side = item.attachSide === 'right' ? 'right' : 'left';
+      }
+
+      const hysteresis = run.id === currentRunId ? -6 : 0;
+      const score = distToBox + hysteresis;
+      if (score < bestScore) {
+        bestScore = score;
+        bestRun = run;
+        bestSide = side;
+      }
+    }
+
+    return {
+      targetRunId: bestRun.id,
+      attachSide: bestSide,
+      wrapFace: 'back',
+      alignMode: 'center',
+      offsetAlongFaceCm: 0,
+    };
+  }
+
+  // Modo 'straight': evaluar costados izquierdo, derecho y cara trasera (jamás cara frontal +Z)
+  let bestCandidate: {
+    run: ContinuousRunInfo;
+    side: AuxiliaryAttachSide;
+    lx: number;
+    lz: number;
+    faces: ReturnType<typeof getRunExteriorFaces>;
+    score: number;
+  } | null = null;
+
+  for (const run of runs) {
+    const faces = getRunExteriorFaces(run, islandBackConfig);
+    const [lx, lz] = worldToRunLocalXZ(run, wx, wz);
+
+    const sides: AuxiliaryAttachSide[] = ['left', 'right'];
+    // Cara trasera siempre habilitada en islas; en muebles base solo si el puntero está claramente detrás
+    if (faces.isIsland || lz < faces.backFaceZ - 14) {
+      sides.push('back');
+    }
+
+    for (const side of sides) {
+      let segDist = Infinity;
+      let outsideHalfSpace = false;
+
+      if (side === 'left') {
+        segDist = pointToSegmentDist(
+          lx,
+          lz,
+          faces.leftFaceX,
+          faces.backFaceZ,
+          faces.leftFaceX,
+          faces.frontFaceZ
+        );
+        outsideHalfSpace = lx <= faces.leftFaceX;
+      } else if (side === 'right') {
+        segDist = pointToSegmentDist(
+          lx,
+          lz,
+          faces.rightFaceX,
+          faces.backFaceZ,
+          faces.rightFaceX,
+          faces.frontFaceZ
+        );
+        outsideHalfSpace = lx >= faces.rightFaceX;
+      } else {
+        segDist = pointToSegmentDist(
+          lx,
+          lz,
+          faces.leftFaceX,
+          faces.backFaceZ,
+          faces.rightFaceX,
+          faces.backFaceZ
+        );
+        outsideHalfSpace = lz <= faces.backFaceZ;
+      }
+
+      const halfSpacePenalty = outsideHalfSpace ? 0 : 14;
+      const currentBonus =
+        run.id === currentRunId && side === item.attachSide ? -8 : run.id === currentRunId ? -2 : 0;
+      const score = segDist + halfSpacePenalty + currentBonus;
+
+      if (!bestCandidate || score < bestCandidate.score) {
+        bestCandidate = { run, side, lx, lz, faces, score };
+      }
+    }
+  }
+
+  if (!bestCandidate) return null;
+
+  const { run, side, lx, lz, faces } = bestCandidate;
+  const centerSnapThreshold = 6;
+  const edgeSnapThreshold = 4;
+
+  const bounds =
+    side === 'back'
+      ? resolveStraightOffsetBounds(
+          faces.leftFaceX,
+          faces.rightFaceX,
+          clamp(widthCm, 40, AUX_MAX_PANEL_LENGTH_CM)
+        )
+      : resolveStraightOffsetBounds(faces.backFaceZ, faces.frontFaceZ, widthCm);
+
+  const rawCoord = side === 'back' ? lx : lz;
+  const rawOffset = clamp(rawCoord - bounds.mid, bounds.minOffset, bounds.maxOffset);
+
+  let finalOffset = Math.round(rawOffset);
+  let alignMode: AuxiliaryAlignMode = 'center';
+
+  if (Math.abs(rawOffset) <= centerSnapThreshold) {
+    finalOffset = 0;
+    alignMode = 'center';
+  } else if (Math.abs(rawOffset - bounds.flushMinOffset) <= edgeSnapThreshold) {
+    finalOffset = Math.round(bounds.flushMinOffset * 10) / 10;
+    alignMode = 'flush_back';
+  } else if (Math.abs(rawOffset - bounds.flushMaxOffset) <= edgeSnapThreshold) {
+    finalOffset = Math.round(bounds.flushMaxOffset * 10) / 10;
+    alignMode = 'flush_front';
+  }
+
+  return {
+    targetRunId: run.id,
+    attachSide: side,
+    wrapFace: 'back',
+    alignMode,
+    offsetAlongFaceCm: finalOffset,
   };
 }

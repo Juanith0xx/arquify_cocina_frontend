@@ -9,6 +9,8 @@ import {
   Check,
   AlertTriangle,
   X,
+  Move,
+  AlignCenterHorizontal,
 } from 'lucide-react';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useAdminStore } from '../../store/adminStore';
@@ -16,11 +18,8 @@ import {
   AUX_MAX_CANTILEVER_WITHOUT_LEG_CM,
   AUX_MAX_PANEL_LENGTH_CM,
   AUX_MAX_PANEL_WIDTH_CM,
-  AuxiliaryAlignMode,
-  AuxiliaryAttachSide,
   AuxiliaryCountertopShape,
   AuxiliarySupportType,
-  AuxiliaryWrapFace,
   IGNIS_TERRA_LENGA_SPECS,
 } from '../../types/auxiliaryCountertop';
 import {
@@ -181,27 +180,82 @@ export function AuxiliaryCountertopPanel({ isLight = false }: AuxiliaryCounterto
         </div>
       ) : (
         <>
-          {/* 1. Mueble / Corrida de Anclaje */}
-          <div className="space-y-1.5">
-            <label className={subLabel}>Mueble / Isla de Anclaje</label>
-            <select
-              value={resolved?.run.id || activeItem.targetRunId || ''}
-              onChange={(e) =>
-                updateAuxiliaryCountertop(activeItem.id, { targetRunId: e.target.value })
-              }
-              className={`w-full p-2 rounded-xl border text-xs font-semibold outline-none focus:border-orange-500 ${
-                isLight
-                  ? 'bg-slate-50 border-slate-200 text-slate-800'
-                  : 'bg-zinc-950 border-white/10 text-zinc-100'
-              }`}
-            >
-              {runs.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.type === 'island' ? 'Isla' : 'Base'} · {r.name} (
-                  {Math.round(r.totalLengthMm / 10)}×{Math.round(r.depthMm / 10)} cm)
-                </option>
-              ))}
-            </select>
+          {/* 1. Ubicación por Arrastre Directo en 3D */}
+          <div
+            className={`p-3 rounded-xl border space-y-2 ${
+              isLight
+                ? 'bg-orange-50/70 border-orange-200/80 text-slate-700'
+                : 'bg-orange-500/10 border-orange-500/25 text-zinc-200'
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              <Move size={14} className="text-orange-500 shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-bold leading-snug">
+                  Arrastra la cubierta en el visor 3D para ubicarla
+                </p>
+                <p className={`text-[10px] mt-0.5 leading-relaxed ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                  Se acopla automáticamente al costado o respaldo del mueble sin tapar puertas ni cajones.
+                </p>
+              </div>
+            </div>
+
+            {resolved && (
+              <div
+                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[10px] ${
+                  isLight ? 'border-orange-200/70 text-slate-600' : 'border-white/10 text-zinc-300'
+                }`}
+              >
+                <span className="truncate font-semibold">
+                  Anclada a:{' '}
+                  <strong className={isLight ? 'text-slate-800' : 'text-white'}>
+                    {resolved.run.type === 'island' ? 'Isla' : 'Base'} · {resolved.run.name}
+                  </strong>
+                </span>
+                <span className="shrink-0 px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-500 font-bold">
+                  {activeItem.shape === 'l_shape'
+                    ? activeItem.attachSide === 'right'
+                      ? 'En L · Der.'
+                      : 'En L · Izq.'
+                    : activeItem.attachSide === 'back'
+                    ? 'Respaldo'
+                    : activeItem.attachSide === 'right'
+                    ? 'Costado Der.'
+                    : 'Costado Izq.'}
+                </span>
+              </div>
+            )}
+
+            {activeItem.shape === 'straight' && (() => {
+              const isCentered =
+                (typeof activeItem.offsetAlongFaceCm === 'number'
+                  ? Math.abs(activeItem.offsetAlongFaceCm) < 0.5
+                  : activeItem.alignMode === 'center');
+              return (
+                <button
+                  type="button"
+                  disabled={isCentered}
+                  onClick={() =>
+                    updateAuxiliaryCountertop(activeItem.id, {
+                      alignMode: 'center',
+                      offsetAlongFaceCm: 0,
+                    })
+                  }
+                  className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-bold border flex items-center justify-center gap-1.5 transition-all ${
+                    isCentered
+                      ? isLight
+                        ? 'bg-white/80 border-emerald-200 text-emerald-700 cursor-default'
+                        : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 cursor-default'
+                      : isLight
+                      ? 'bg-white border-orange-300 text-orange-600 hover:bg-orange-500 hover:text-black hover:border-orange-500 cursor-pointer'
+                      : 'bg-zinc-950 border-orange-500/40 text-orange-400 hover:bg-orange-500 hover:text-black hover:border-orange-500 cursor-pointer'
+                  }`}
+                >
+                  <AlignCenterHorizontal size={13} />
+                  {isCentered ? 'Centrada en el costado' : 'Centrar en el costado'}
+                </button>
+              );
+            })()}
           </div>
 
           {/* 2. Tipología (Recta vs En L) */}
@@ -213,6 +267,9 @@ export function AuxiliaryCountertopPanel({ isLight = false }: AuxiliaryCounterto
                 onClick={() =>
                   updateAuxiliaryCountertop(activeItem.id, {
                     shape: 'straight' as AuxiliaryCountertopShape,
+                    wrapFace: 'back',
+                    alignMode: 'center',
+                    offsetAlongFaceCm: 0,
                   })
                 }
                 className={segBtn(activeItem.shape === 'straight')}
@@ -228,6 +285,7 @@ export function AuxiliaryCountertopPanel({ isLight = false }: AuxiliaryCounterto
                     shape: 'l_shape' as AuxiliaryCountertopShape,
                     attachSide:
                       activeItem.attachSide === 'back' ? 'left' : activeItem.attachSide,
+                    wrapFace: 'back',
                   })
                 }
                 className={segBtn(activeItem.shape === 'l_shape')}
@@ -238,94 +296,6 @@ export function AuxiliaryCountertopPanel({ isLight = false }: AuxiliaryCounterto
               </button>
             </div>
           </div>
-
-          {/* 3. Lado / Esquina de Adherencia */}
-          <div className="space-y-1.5">
-            <label className={subLabel}>
-              {activeItem.shape === 'l_shape'
-                ? 'Costado de Prolongación de la Mesa'
-                : 'Cara de Adherencia al Mueble'}
-            </label>
-            <div
-              className={`grid gap-1.5 ${
-                activeItem.shape === 'straight' ? 'grid-cols-3' : 'grid-cols-2'
-              }`}
-            >
-              {(
-                (activeItem.shape === 'straight'
-                  ? [
-                      { id: 'left', label: 'Izquierdo' },
-                      { id: 'right', label: 'Derecho' },
-                      { id: 'back', label: 'Trasero' },
-                    ]
-                  : [
-                      { id: 'left', label: 'Esquina Izq.' },
-                      { id: 'right', label: 'Esquina Der.' },
-                    ]) as { id: AuxiliaryAttachSide; label: string }[]
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() =>
-                    updateAuxiliaryCountertop(activeItem.id, { attachSide: opt.id })
-                  }
-                  className={segBtn(activeItem.attachSide === opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* En L: cara del borde / En Recto: alineación */}
-          {activeItem.shape === 'l_shape' ? (
-            <div className="space-y-1.5">
-              <label className={subLabel}>Cara donde Envuelve el Borde (Ala)</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(
-                  [
-                    { id: 'back', label: 'Cara Trasera' },
-                    { id: 'front', label: 'Cara Frontal' },
-                  ] as { id: AuxiliaryWrapFace; label: string }[]
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      updateAuxiliaryCountertop(activeItem.id, { wrapFace: opt.id })
-                    }
-                    className={segBtn(activeItem.wrapFace === opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              <label className={subLabel}>Alineación Respecto al Mueble</label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: 'flush_back', label: 'Al Ras Atrás' },
-                    { id: 'center', label: 'Centrada' },
-                    { id: 'flush_front', label: 'Al Ras Frente' },
-                  ] as { id: AuxiliaryAlignMode; label: string }[]
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      updateAuxiliaryCountertop(activeItem.id, { alignMode: opt.id })
-                    }
-                    className={segBtn(activeItem.alignMode === opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* 4. Medidas Paramétricas (Límites reales panel 1000x2400 mm) */}
           <div className="space-y-3 pt-2 border-t border-white/10">

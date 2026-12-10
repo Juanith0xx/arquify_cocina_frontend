@@ -347,6 +347,7 @@ interface KitchenState {
   draggingArchElementId: string | null;
   draggingCabinetId: string | null;
   draggingWallId: string | null;
+  draggingAuxCountertopId: string | null;
   countertopConfig: CountertopConfig;
   islandBackConfig: IslandBackConfig;
   auxiliaryCountertops: AuxiliaryCountertopItem[];
@@ -406,6 +407,7 @@ interface KitchenState {
   updateAuxiliaryCountertop: (id: string, updates: Partial<AuxiliaryCountertopItem>) => void;
   removeAuxiliaryCountertop: (id: string) => void;
   setActiveAuxCountertopId: (id: string | null) => void;
+  setDraggingAuxCountertopId: (id: string | null) => void;
   setCountertopSink: (model: SinkModelId, cabinetId?: string | null) => { success: boolean; error?: string };
   setCountertopCooktop: (model: CooktopModelId, cabinetId?: string | null) => { success: boolean; error?: string };
   updateQstoneCatalogItemPrice: (id: string, priceM2Clp: number) => void;
@@ -929,6 +931,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   draggingArchElementId: null,
   draggingCabinetId: null,
   draggingWallId: null,
+  draggingAuxCountertopId: null,
   countertopConfig: DEFAULT_COUNTERTOP_CONFIG,
   islandBackConfig: DEFAULT_ISLAND_BACK_CONFIG,
   auxiliaryCountertops: [],
@@ -2614,6 +2617,11 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       activeCabinetId: id ? null : state.activeCabinetId,
       activeArchElementId: id ? null : state.activeArchElementId,
       activeWallId: id ? null : state.activeWallId,
+    })),
+  setDraggingAuxCountertopId: (id) =>
+    set((state) => ({
+      history: id && !state.draggingAuxCountertopId ? saveSnapshot(state) : state.history,
+      draggingAuxCountertopId: id,
     })),
 
   resetKitchen: () => {

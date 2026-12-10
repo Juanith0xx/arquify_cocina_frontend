@@ -21,6 +21,8 @@ export interface AuxiliaryCountertopItem {
   wrapFace: AuxiliaryWrapFace;
   /** En modo 'straight' en costado left/right, alineación respecto al ancho del mueble */
   alignMode: AuxiliaryAlignMode;
+  /** En modo 'straight': desplazamiento continuo (cm) desde el centro del costado o cara de anclaje (0 = centrada). */
+  offsetAlongFaceCm?: number;
   /** Altura desde el piso (NPT) a la cara superior de la cubierta en cm (default 75 cm = mesa comedor) */
   heightCm: number;
   /** Largo de proyección desde la cara de encuentro hacia afuera en cm (máx 240 cm formato panel Ignis Terra) */
@@ -81,7 +83,8 @@ export function createDefaultAuxiliaryCountertop(
     shape,
     attachSide: 'left',
     wrapFace: 'back',
-    alignMode: 'flush_back',
+    alignMode: 'center',
+    offsetAlongFaceCm: 0,
     heightCm: 75,
     lengthCm: shape === 'l_shape' ? 130 : 140,
     widthCm: 90,

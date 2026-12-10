@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { ThreeEvent } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useAdminStore } from '../../store/adminStore';
@@ -127,15 +128,16 @@ function ScaledWoodSlabMesh({
   texture,
   isSelected,
   isTransparent,
-  onSelect,
+  onStartDrag,
 }: {
   slab: AuxSlabBoxLocal;
   texture: THREE.Texture | null;
   isSelected: boolean;
   isTransparent: boolean;
-  onSelect: () => void;
+  onStartDrag: (e: ThreeEvent<PointerEvent>) => void;
 }) {
   const [sx, sy, sz] = slab.size;
+  const matKey = `${isTransparent ? 'transp' : 'solid'}-${texture ? texture.uuid : 'notex'}`;
 
   const geometry = useMemo(() => {
     const g = new THREE.BoxGeometry(sx, sy, sz);
@@ -186,12 +188,10 @@ function ScaledWoodSlabMesh({
       geometry={geometry}
       castShadow={!isTransparent}
       receiveShadow={!isTransparent}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelect();
-      }}
+      onPointerDown={onStartDrag}
     >
       <meshStandardMaterial
+        key={matKey}
         color={isTransparent ? '#e2c9a6' : texture ? '#ffffff' : '#cfa87e'}
         map={isTransparent ? null : texture}
         roughness={isTransparent ? 0.2 : 0.62}
@@ -202,6 +202,7 @@ function ScaledWoodSlabMesh({
       />
       {(isTransparent || isSelected) && (
         <Edges
+          key={`edges-${sx.toFixed(1)}-${sy.toFixed(1)}-${sz.toFixed(1)}`}
           scale={1.002}
           threshold={15}
           color={isSelected ? '#f97316' : '#555555'}
@@ -216,15 +217,16 @@ function SupportLeg3D({
   texture,
   isSelected,
   isTransparent,
-  onSelect,
+  onStartDrag,
 }: {
   leg: AuxSupportLegLocal;
   texture: THREE.Texture | null;
   isSelected: boolean;
   isTransparent: boolean;
-  onSelect: () => void;
+  onStartDrag: (e: ThreeEvent<PointerEvent>) => void;
 }) {
   const [sx, sy, sz] = leg.size;
+  const matKey = `${isTransparent ? 'transp' : 'solid'}-${texture ? texture.uuid : 'notex'}`;
 
   const woodGeometry = useMemo(() => {
     if (leg.kind !== 'wood_panel') return null;
@@ -266,12 +268,10 @@ function SupportLeg3D({
         geometry={woodGeometry}
         castShadow={!isTransparent}
         receiveShadow={!isTransparent}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect();
-        }}
+        onPointerDown={onStartDrag}
       >
         <meshStandardMaterial
+          key={matKey}
           color={isTransparent ? '#e2c9a6' : texture ? '#ffffff' : '#cfa87e'}
           map={isTransparent ? null : texture}
           roughness={isTransparent ? 0.2 : 0.62}
@@ -281,7 +281,12 @@ function SupportLeg3D({
           depthWrite={!isTransparent}
         />
         {(isTransparent || isSelected) && (
-          <Edges scale={1.002} threshold={15} color={isSelected ? '#f97316' : '#555555'} />
+          <Edges
+            key={`leg-edges-${sx.toFixed(1)}-${sy.toFixed(1)}-${sz.toFixed(1)}`}
+            scale={1.002}
+            threshold={15}
+            color={isSelected ? '#f97316' : '#555555'}
+          />
         )}
       </mesh>
     );
@@ -305,10 +310,7 @@ function SupportLeg3D({
     <group
       position={leg.center}
       rotation={[0, leg.plane === 'yz' ? Math.PI / 2 : 0, 0]}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelect();
-      }}
+      onPointerDown={onStartDrag}
     >
       {/* Dos pilares verticales */}
       <mesh position={[-halfSpan, 0, 0]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
@@ -341,6 +343,8 @@ export function KitchenAuxiliaryCountertop3D() {
     auxiliaryCountertops,
     activeAuxCountertopId,
     setActiveAuxCountertopId,
+    draggingAuxCountertopId,
+    setDraggingAuxCountertopId,
     cabinets,
     countertopConfig,
     islandBackConfig,
@@ -361,29 +365,34 @@ export function KitchenAuxiliaryCountertop3D() {
     return map;
   }, [adminTextures]);
 
-  // Cargar texturas Three.js activas (normalmente solo Ignis Terra Lenga)
+  // Cargar texturas Three.js activas con caché estable para evitar pérdidas ante re-renders
   const [loadedTextures, setLoadedTextures] = useState<Record<string, THREE.Texture>>({});
+  const loadedTexturesRef = useRef<Record<string, THREE.Texture>>({});
+  const loadingUrlsRef = useRef<Set<string>>(new Set());
 
-  const neededUrls = useMemo(() => {
+  const neededUrlsKey = useMemo(() => {
     const urls = new Set<string>();
     (auxiliaryCountertops || []).forEach((item) => {
       const url = woodTexturesMap.get(item.materialTextureId) || IGNIS_TERRA_LENGA_SPECS.textureUrl;
       if (url && !url.startsWith('#')) urls.add(url);
     });
-    return Array.from(urls);
+    return Array.from(urls).sort().join('|');
   }, [auxiliaryCountertops, woodTexturesMap]);
 
   useEffect(() => {
-    if (neededUrls.length === 0) return;
+    if (!neededUrlsKey) return;
+    const urls = neededUrlsKey.split('|').filter(Boolean);
     let active = true;
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
 
-    neededUrls.forEach((url) => {
-      if (loadedTextures[url]) return;
+    urls.forEach((url) => {
+      if (loadedTexturesRef.current[url] || loadingUrlsRef.current.has(url)) return;
+      loadingUrlsRef.current.add(url);
       loader.load(
         url,
         (tex) => {
+          loadingUrlsRef.current.delete(url);
           if (!active) {
             tex.dispose();
             return;
@@ -393,17 +402,28 @@ export function KitchenAuxiliaryCountertop3D() {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = 4;
           tex.needsUpdate = true;
+          loadedTexturesRef.current[url] = tex;
           setLoadedTextures((prev) => (prev[url] ? prev : { ...prev, [url]: tex }));
         },
         undefined,
-        () => {}
+        () => {
+          loadingUrlsRef.current.delete(url);
+        }
       );
     });
 
     return () => {
       active = false;
     };
-  }, [neededUrls]);
+  }, [neededUrlsKey]);
+
+  useEffect(() => {
+    return () => {
+      if (document.body.style.cursor === 'grab' || document.body.style.cursor === 'grabbing') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, []);
 
   const runs = useMemo(() => {
     if (!auxiliaryCountertops || auxiliaryCountertops.length === 0) return [];
@@ -426,20 +446,49 @@ export function KitchenAuxiliaryCountertop3D() {
 
   if (resolvedList.length === 0) return null;
 
+  const handleStartDrag = (itemId: string) => (e: ThreeEvent<PointerEvent>) => {
+    if (e.button !== 0) return;
+    const currentTool = useKitchenStore.getState().toolMode;
+    if (currentTool.startsWith('place_') || currentTool === 'move_active' || currentTool === 'draw_wall') {
+      return;
+    }
+    e.stopPropagation();
+    setActiveAuxCountertopId(itemId);
+    setDraggingAuxCountertopId(itemId);
+    document.body.style.cursor = 'grabbing';
+  };
+
   return (
     <group name="kitchen-auxiliary-countertops">
       {resolvedList.map((resolved) => {
         const { item } = resolved;
         const isSelected = activeAuxCountertopId === item.id;
+        const isDraggingThis = draggingAuxCountertopId === item.id;
         const texUrl =
           woodTexturesMap.get(item.materialTextureId) || IGNIS_TERRA_LENGA_SPECS.textureUrl;
-        const tex = loadedTextures[texUrl] || null;
+        const tex = loadedTextures[texUrl] || loadedTexturesRef.current[texUrl] || null;
+        const onStartDrag = handleStartDrag(item.id);
 
         return (
           <group
             key={item.id}
             position={resolved.groupPosition}
             rotation={[0, resolved.groupRotationY, 0]}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              document.body.style.cursor = isDraggingThis ? 'grabbing' : 'grab';
+            }}
+            onPointerOut={() => {
+              if (!useKitchenStore.getState().draggingAuxCountertopId) {
+                document.body.style.cursor = 'auto';
+              }
+            }}
+            onPointerUp={() => {
+              if (useKitchenStore.getState().draggingAuxCountertopId === item.id) {
+                setDraggingAuxCountertopId(null);
+                document.body.style.cursor = 'grab';
+              }
+            }}
           >
             {/* Tableros de madera maciza / finger-joint 32mm */}
             {resolved.slabs.map((slab) => (
@@ -449,7 +498,7 @@ export function KitchenAuxiliaryCountertop3D() {
                 texture={tex}
                 isSelected={isSelected}
                 isTransparent={isTransparent}
-                onSelect={() => setActiveAuxCountertopId(isSelected ? null : item.id)}
+                onStartDrag={onStartDrag}
               />
             ))}
 
@@ -469,7 +518,7 @@ export function KitchenAuxiliaryCountertop3D() {
                 texture={tex}
                 isSelected={isSelected}
                 isTransparent={isTransparent}
-                onSelect={() => setActiveAuxCountertopId(isSelected ? null : item.id)}
+                onStartDrag={onStartDrag}
               />
             )}
           </group>
