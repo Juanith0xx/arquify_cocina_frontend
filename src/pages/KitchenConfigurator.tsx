@@ -248,6 +248,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       hasHanger: specs.hasHanger,
       hasDoors: specs.hasDoors,
       innerDrawers: specs.innerDrawers,
+      ...(specs.blindWidth !== undefined ? { blindWidth: specs.blindWidth } : {}),
+      ...(specs.cornerFillerFront !== undefined ? { cornerFillerFront: specs.cornerFillerFront } : {}),
+      ...(specs.cornerFillerReturn !== undefined ? { cornerFillerReturn: specs.cornerFillerReturn } : {}),
       openAction: false,
     });
 

@@ -1180,6 +1180,9 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
          drawerInnerMaterial: gState.drawerInnerMaterial,
          shelfMaterial: gState.shelfMaterial,
          socleMaterial: gState.socleMaterial,
+         ...(specs.blindWidth !== undefined ? { blindWidth: specs.blindWidth } : {}),
+         ...(specs.cornerFillerFront !== undefined ? { cornerFillerFront: specs.cornerFillerFront } : {}),
+         ...(specs.cornerFillerReturn !== undefined ? { cornerFillerReturn: specs.cornerFillerReturn } : {}),
       });
       const isDeco = cabType === 'decoration' || cabVariant.startsWith('deco_');
       if (!isDeco) {

@@ -1,5 +1,32 @@
 import { CabinetType, ArchitecturalElement } from '../store/kitchenStore';
 
+export function isCornerBlindVariant(variant?: string): boolean {
+  if (!variant) return false;
+  return (
+    variant === 'corner_blind' ||
+    variant.startsWith('corner_blind_') ||
+    variant === 'wall_corner_blind' ||
+    variant.startsWith('wall_corner_blind_')
+  );
+}
+
+export function getCornerFillerDims(cab?: {
+  cornerFillerFront?: number;
+  cornerFillerReturn?: number;
+}): { frontCm: number; returnCm: number } {
+  const rawFront = cab?.cornerFillerFront;
+  const rawReturn = cab?.cornerFillerReturn;
+  const frontCm =
+    typeof rawFront === 'number' && Number.isFinite(rawFront) && rawFront >= 2
+      ? Math.min(20, Math.round(rawFront * 10) / 10)
+      : 5.0;
+  const returnCm =
+    typeof rawReturn === 'number' && Number.isFinite(rawReturn) && rawReturn >= 2
+      ? Math.min(20, Math.round(rawReturn * 10) / 10)
+      : 5.0;
+  return { frontCm, returnCm };
+}
+
 export interface Box2D {
   corners: [number, number][]; // 4 corners in XZ
   center: [number, number];
@@ -950,8 +977,8 @@ export function resolvePlacement({
 
   for (const cab of otherCabinets) {
     const rot = cab.rotation || 0;
-    const isCornerBlind = cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind';
-    const isRightBlind = cab.variant !== 'corner_blind_left';
+    const isCornerBlind = isCornerBlindVariant(cab.variant);
+    const isRightBlind = cab.variant !== 'corner_blind_left' && cab.variant !== 'wall_corner_blind_left';
 
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
@@ -1056,22 +1083,44 @@ export function resolvePlacement({
       }
     }
 
-    // Acople ortogonal en esquineros ciegos
+    // Acople ortogonal en esquineros ciegos (base y aéreo) respetando el retorno de la escuadra en L
     if (isCornerBlind) {
-      const blindW = cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (cab.width >= 100 ? 65 : Math.max(35, cab.width / 2));
-      const localBlindOffsetX = isRightBlind ? cab.width / 2 - blindW / 2 : -cab.width / 2 + blindW / 2;
-      const orthoRot = isRightBlind ? rot + Math.PI / 2 : rot - Math.PI / 2;
-      const dockLocalZ = cab.depth / 2 + cabWidth / 2;
+      const sameTierForCorner =
+        (cab.type === 'wall' && cabType === 'wall') ||
+        ((cab.type === 'base' || cab.type === 'island') && (cabType === 'base' || cabType === 'island'));
 
-      const dockWorldX = cab.position[0] + (localBlindOffsetX * cos + dockLocalZ * sin);
-      const dockWorldZ = cab.position[2] + (localBlindOffsetX * sin - dockLocalZ * cos);
-      const distDock = Math.hypot(mouseX - dockWorldX, mouseZ - dockWorldZ);
+      if (sameTierForCorner) {
+        const { returnCm } = getCornerFillerDims(cab);
+        // Trasera del mueble entrante a plomo contra el muro del lado ciego (±cab.width/2)
+        const localBlindOffsetX = isRightBlind
+          ? cab.width / 2 - cabDepth / 2
+          : -cab.width / 2 + cabDepth / 2;
+        // Orientación mirando hacia el centro de la cocina (Three.js: nFront = [sin, cos])
+        // Si ciego derecho (+uX): mirar hacia -uX => rot - PI/2; si ciego izquierdo (-uX): mirar hacia +uX => rot + PI/2
+        const orthoRot = isRightBlind ? rot - Math.PI / 2 : rot + Math.PI / 2;
+        // Separación real del ala retorno de la escuadra en L desde la cara frontal del esquinero
+        const dockLocalZ = cab.depth / 2 + returnCm + cabWidth / 2;
 
-      if (distDock < snapThreshold * 1.2) {
-        const dockPos: [number, number, number] = [dockWorldX, defaultY, dockWorldZ];
-        const constrained = constrainInsideRoomAndWalls(dockPos, orthoRot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
-        if (!bestSnap || distDock < bestSnap.dist) {
-          bestSnap = { pos: constrained, rot: orthoRot, dist: distDock };
+        // Transformación local -> mundo consistente con Three.js: P_w = P_c + lx * uX + lz * nFront
+        const dockWorldX = cab.position[0] + localBlindOffsetX * uX[0] + dockLocalZ * nFront[0];
+        const dockWorldZ = cab.position[2] + localBlindOffsetX * uX[1] + dockLocalZ * nFront[1];
+        const distDock = Math.hypot(mouseX - dockWorldX, mouseZ - dockWorldZ);
+
+        if (distDock < snapThreshold * 1.6) {
+          const dockPos: [number, number, number] = [dockWorldX, defaultY, dockWorldZ];
+          const constrained = constrainInsideRoomAndWalls(dockPos, orthoRot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
+          const isCandValid = isCandidateValid({
+            position: constrained,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cabHeight,
+            rotation: orthoRot,
+            type: cabType,
+          }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+
+          if (isCandValid && (!bestSnap || distDock < bestSnap.dist)) {
+            bestSnap = { pos: constrained, rot: orthoRot, dist: distDock };
+          }
         }
       }
     }
@@ -1576,6 +1625,8 @@ export interface CabinetToolSpecs {
   hasDoors?: boolean;
   innerDrawers?: boolean;
   blindWidth?: number;
+  cornerFillerFront?: number;
+  cornerFillerReturn?: number;
 }
 
 export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[] = []): CabinetToolSpecs {
@@ -1635,6 +1686,8 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
       height: 80, 
       depth: d, 
       blindWidth: v === 'corner_blind' ? 60 : undefined,
+      cornerFillerFront: v === 'corner_blind' ? 5 : undefined,
+      cornerFillerReturn: v === 'corner_blind' ? 5 : undefined,
       shelvesCount: (v === 'sink_2_doors' || v === 'base_sink_2_doors') ? 0 : undefined,
       drawersCount: (v === '3_drawers_veggie' || v === 'base_3_drawers_veggie' || v === 'cooktop_3_drawers' || v === 'base_cooktop_3_drawers' || v === '2_drawers_1_pot') ? 3 : (v === '4_drawers' ? 4 : (v === '2_pot_drawers' ? 2 : undefined))
     };
@@ -1676,7 +1729,17 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
     else if (v === 'wine_rack') { variant = 'wall_wine_rack'; w = 20; h = 70; name = 'Aéreo Botellero'; }
     else if (v === 'hood_new_flow' || v === 'hood_neu_flow') { variant = 'wall_hood_new_flow'; w = 60; h = 70; d = 35; name = 'New Flow 60'; }
     else if (v === 'door_shelf' || v === 'wall_door_shelf') { variant = 'wall_door_shelf'; w = 60; h = 80; d = 35; name = 'Aéreo Puerta + Repisa Inferior'; }
-    return { type: 'wall', variant, name, width: w, height: h, depth: d };
+    return {
+      type: 'wall',
+      variant,
+      name,
+      width: w,
+      height: h,
+      depth: d,
+      blindWidth: v === 'corner_blind' ? d : undefined,
+      cornerFillerFront: v === 'corner_blind' ? 5 : undefined,
+      cornerFillerReturn: v === 'corner_blind' ? 5 : undefined,
+    };
   }
 
   // Islas
@@ -2169,6 +2232,8 @@ export function findCornerSnapForCabinet(
     position: [number, number, number];
     rotation?: number;
     type?: string;
+    cornerFillerFront?: number;
+    cornerFillerReturn?: number;
   },
   allCabinets: any[],
   walls: any[],
@@ -2347,18 +2412,20 @@ export function findCornerSnapForCabinet(
       })
       .sort((a, b) => (a.sCurr - b.sCurr) * awayDir);
 
-    // Elegir únicamente el primer módulo perpendicular adosado al encuentro de esquina
+    const { returnCm } = getCornerFillerDims(cab);
+
+    // Elegir únicamente el primer módulo perpendicular adosado al encuentro de esquina (respetando escuadra en L)
     const firstMatch = perpWallSameTier.find(
       (item) =>
-        Math.abs(item.gapToFront) <= 35 &&
+        Math.abs(item.gapToFront - returnCm) <= 35 &&
         Math.hypot(item.other.position[0] - cab.position[0], item.other.position[2] - cab.position[2]) <
-          (cabWidth + item.other.width + item.other.depth) / 2 + 30
+          (cabWidth + item.other.width + item.other.depth) / 2 + returnCm + 30
     );
 
     if (firstMatch) {
       syncedBlindWidth = firstMatch.other.depth;
 
-      const targetFirstCenterS = sPerpCornerFront + awayDir * (firstMatch.other.width / 2);
+      const targetFirstCenterS = sPerpCornerFront + awayDir * (returnCm + firstMatch.other.width / 2);
       const rawDeltaS = targetFirstCenterS - firstMatch.sCurr;
 
       if (Math.abs(rawDeltaS) > 0.2) {
@@ -2429,6 +2496,8 @@ export function findPerpendicularCabinetForCorner(
     height: number;
     position: [number, number, number];
     rotation?: number;
+    cornerFillerFront?: number;
+    cornerFillerReturn?: number;
   },
   allCabinets: any[]
 ): any | null {
@@ -2474,12 +2543,13 @@ export function findPerpendicularCabinetForCorner(
     // Debe extenderse hacia el frente del mueble esquinero (zLocal > -10)
     if (zLocal < -10) continue;
 
-    // Distancia al vértice de encuentro de la esquina ciega
+    // Distancia al vértice de encuentro de la esquina ciega (considerando ala retorno de escuadra en L)
+    const { returnCm } = getCornerFillerDims(cornerCab as any);
     const blindCornerX = isRight ? cornerCab.width / 2 : -cornerCab.width / 2;
-    const blindCornerZ = cornerCab.depth / 2;
+    const blindCornerZ = cornerCab.depth / 2 + returnCm;
     const distToBlindMeeting = Math.hypot(xLocal - blindCornerX, zLocal - blindCornerZ);
 
-    const maxReach = (cornerCab.depth + other.width + other.depth) / 2 + 35;
+    const maxReach = (cornerCab.depth + other.width + other.depth) / 2 + returnCm + 35;
     if (distToBlindMeeting < maxReach && distToBlindMeeting < minDistance) {
       minDistance = distToBlindMeeting;
       bestCandidate = other;
@@ -2502,6 +2572,8 @@ export function findCornerCabinetForPerpendicular(
     height: number;
     position: [number, number, number];
     rotation?: number;
+    cornerFillerFront?: number;
+    cornerFillerReturn?: number;
   },
   allCabinets: any[]
 ): any | null {

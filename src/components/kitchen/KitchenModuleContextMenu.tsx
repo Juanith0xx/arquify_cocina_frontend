@@ -7,7 +7,7 @@ import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw,
 import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish, KitchenHandleConfig } from '../../types/handle';
 import { IslandBackPanelConfigSection } from './IslandBackPanelConfigSection';
 import { DottedDepthSlider } from './DottedDepthSlider';
-import { findCornerSnapForCabinet, findPerpendicularCabinetForCorner } from '../../utils/kitchenCollision';
+import { findCornerSnapForCabinet, findPerpendicularCabinetForCorner, getCornerFillerDims } from '../../utils/kitchenCollision';
 import { detectContinuousCabinetRuns } from '../../utils/countertopNesting';
 
 interface AccordionSectionProps {
@@ -523,34 +523,56 @@ export function KitchenModuleContextMenu({
     }
   };
 
-  const handleUpdateCornerBlind = (updates: { newBlindWidth?: number; newDoorWidth?: number; newTotalWidth?: number }) => {
+  const handleUpdateCornerBlind = (updates: {
+    newBlindWidth?: number;
+    newDoorWidth?: number;
+    newTotalWidth?: number;
+    newFillerFront?: number;
+    newFillerReturn?: number;
+  }) => {
+    const isWallCorner = activeCabinet.variant?.startsWith('wall_corner_blind');
+    const defaultBlindW = isWallCorner ? activeCabinet.depth : 60;
     const currentBlindW = activeCabinet.blindWidth && activeCabinet.blindWidth > 0 
       ? activeCabinet.blindWidth 
-      : (activeCabinet.width >= 100 ? 60 : Math.round(activeCabinet.width / 2));
-    const currentDoorW = Math.max(20, activeCabinet.width - currentBlindW);
+      : defaultBlindW;
+    const { frontCm: currentFillerFront, returnCm: currentFillerReturn } = getCornerFillerDims(activeCabinet);
+    const currentDoorW = Math.max(15, activeCabinet.width - currentBlindW - currentFillerFront);
 
     let nextBlindW = currentBlindW;
+    let nextFillerFront = currentFillerFront;
+    let nextFillerReturn = currentFillerReturn;
     let nextDoorW = currentDoorW;
     let nextTotalW = activeCabinet.width;
 
     if (updates.newBlindWidth !== undefined) {
       nextBlindW = updates.newBlindWidth;
-      nextTotalW = Math.round((nextBlindW + currentDoorW) * 10) / 10;
+      nextTotalW = Math.round((nextBlindW + nextFillerFront + currentDoorW) * 10) / 10;
       // Sincronizar profundidad del mueble perpendicular adyacente si existe
       const perp = findPerpendicularCabinetForCorner(activeCabinet, cabinets);
       if (perp && perp.depth !== nextBlindW) {
         updateCabinet(perp.id, { depth: nextBlindW });
       }
+    } else if (updates.newFillerFront !== undefined) {
+      nextFillerFront = Math.max(2, Math.min(20, Math.round(updates.newFillerFront * 10) / 10));
+      // Mantener ancho total si la puerta queda >= 20cm; si no, ampliar el ancho total para conservar puerta mínima
+      const remainingDoor = activeCabinet.width - nextBlindW - nextFillerFront;
+      if (remainingDoor < 20) {
+        nextTotalW = Math.round((nextBlindW + nextFillerFront + 20) * 10) / 10;
+      }
+    } else if (updates.newFillerReturn !== undefined) {
+      nextFillerReturn = Math.max(2, Math.min(20, Math.round(updates.newFillerReturn * 10) / 10));
     } else if (updates.newDoorWidth !== undefined) {
       nextDoorW = updates.newDoorWidth;
-      nextTotalW = Math.round((currentBlindW + nextDoorW) * 10) / 10;
+      nextTotalW = Math.round((currentBlindW + nextFillerFront + nextDoorW) * 10) / 10;
     } else if (updates.newTotalWidth !== undefined) {
       nextTotalW = updates.newTotalWidth;
-      nextBlindW = Math.min(nextTotalW - 25, currentBlindW);
+      nextBlindW = Math.min(nextTotalW - nextFillerFront - 20, currentBlindW);
     }
 
     const patch: Partial<CabinetType> = {
       blindWidth: nextBlindW,
+      cornerFillerFront: nextFillerFront,
+      cornerFillerReturn: nextFillerReturn,
       width: nextTotalW,
     };
 
@@ -1300,43 +1322,89 @@ export function KitchenModuleContextMenu({
                 <span>Ajustar a Esquina de Muro (Tope a Fondo)</span>
               </button>
 
-              {/* Ajuste Independiente de Zona Ciega y Puerta */}
-              <div className={`mt-1 pt-2 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                <div className="flex items-center justify-between">
-                  <span className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-slate-800' : 'text-orange-400'}`}>
-                    Anchos Independientes (Ciego / Puerta)
-                  </span>
-                </div>
+              {/* Ajuste Independiente de Zona Ciega, Escuadra en L y Puerta */}
+              {(() => {
+                const isWallCorner = activeCabinet.variant?.startsWith('wall_corner_blind');
+                const resolvedBlindVal = activeCabinet.blindWidth && activeCabinet.blindWidth > 0
+                  ? activeCabinet.blindWidth
+                  : (isWallCorner ? activeCabinet.depth : 60);
+                const { frontCm: fillerFrontVal, returnCm: fillerReturnVal } = getCornerFillerDims(activeCabinet);
+                const resolvedDoorVal = Math.max(15, Math.round((activeCabinet.width - resolvedBlindVal - fillerFrontVal) * 10) / 10);
 
-                {/* 1. Ancho Zona Ciega */}
-                <DimensionMmControl
-                  isLight={isLight}
-                  label="Ancho Zona Ciega (Fondo a 90°)"
-                  valueCm={activeCabinet.blindWidth && activeCabinet.blindWidth > 0 ? activeCabinet.blindWidth : (activeCabinet.width >= 100 ? 60 : Math.round(activeCabinet.width / 2))}
-                  minCm={40}
-                  maxCm={90}
-                  stepMm={1}
-                  onChangeCm={(val) => {
-                    handleUpdateCornerBlind({ newBlindWidth: val });
-                  }}
-                />
-                <div className={`text-[9px] -mt-1.5 font-medium leading-tight ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                  💡 Se sincroniza automáticamente con la profundidad del mueble perpendicular para un encuentro Gola exacto a 90°.
-                </div>
+                return (
+                  <div className={`mt-1 pt-2 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-slate-800' : 'text-orange-400'}`}>
+                        Anchos Independientes (Ciego / Puerta)
+                      </span>
+                    </div>
 
-                {/* 2. Ancho Puerta Batiente */}
-                <DimensionMmControl
-                  isLight={isLight}
-                  label="Ancho Puerta Batiente (Frente Útil)"
-                  valueCm={Math.max(15, activeCabinet.width - (activeCabinet.blindWidth && activeCabinet.blindWidth > 0 ? activeCabinet.blindWidth : (activeCabinet.width >= 100 ? 60 : Math.round(activeCabinet.width / 2))))}
-                  minCm={25}
-                  maxCm={75}
-                  stepMm={1}
-                  onChangeCm={(val) => {
-                    handleUpdateCornerBlind({ newDoorWidth: val });
-                  }}
-                />
-              </div>
+                    {/* 1. Ancho Zona Ciega */}
+                    <DimensionMmControl
+                      isLight={isLight}
+                      label="Ancho Zona Ciega (Fondo a 90°)"
+                      valueCm={resolvedBlindVal}
+                      minCm={isWallCorner ? 25 : 40}
+                      maxCm={isWallCorner ? 60 : 90}
+                      stepMm={1}
+                      onChangeCm={(val) => {
+                        handleUpdateCornerBlind({ newBlindWidth: val });
+                      }}
+                    />
+                    <div className={`text-[9px] -mt-1.5 font-medium leading-tight ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                      💡 Se sincroniza automáticamente con la profundidad del mueble perpendicular para un encuentro exacto a 90°.
+                    </div>
+
+                    {/* 2. Escuadra Separadora en L (Editable, mismo material puerta) */}
+                    <div className={`pt-2 border-t flex flex-col gap-2 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                      <span className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-slate-800' : 'text-orange-400'}`}>
+                        Escuadra Separadora en L (Melamina Puerta)
+                      </span>
+
+                      <DimensionMmControl
+                        isLight={isLight}
+                        label="Ala Frontal (Holgura Puerta)"
+                        valueCm={fillerFrontVal}
+                        minCm={2}
+                        maxCm={20}
+                        stepMm={1}
+                        onChangeCm={(val) => {
+                          handleUpdateCornerBlind({ newFillerFront: val });
+                        }}
+                      />
+
+                      <DimensionMmControl
+                        isLight={isLight}
+                        label="Ala Retorno (Separación a 90°)"
+                        valueCm={fillerReturnVal}
+                        minCm={2}
+                        maxCm={20}
+                        stepMm={1}
+                        onChangeCm={(val) => {
+                          handleUpdateCornerBlind({ newFillerReturn: val });
+                        }}
+                      />
+
+                      <div className={`text-[9px] -mt-1 font-medium leading-tight ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                        Separa cajones y puertas del mueble perpendicular para evitar choques con tiradores.
+                      </div>
+                    </div>
+
+                    {/* 3. Ancho Puerta Batiente */}
+                    <DimensionMmControl
+                      isLight={isLight}
+                      label="Ancho Puerta Batiente (Frente Útil)"
+                      valueCm={resolvedDoorVal}
+                      minCm={20}
+                      maxCm={75}
+                      stepMm={1}
+                      onChangeCm={(val) => {
+                        handleUpdateCornerBlind({ newDoorWidth: val });
+                      }}
+                    />
+                  </div>
+                );
+              })()}
             </div>
           )}
 

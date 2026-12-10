@@ -17,7 +17,7 @@ import { DishwasherFDVActive12C } from './decoration/DishwasherFDVActive12C';
 import { KitchenHandle3D } from './KitchenHandle3D';
 import { GolaCornerJoint3D } from './GolaCornerJoint3D';
 import { getResolvedCabinetShelfElevations, getDrawerBottomSpecs } from '../../utils/kitchenManufacturing';
-import { findPerpendicularCabinetForCorner } from '../../utils/kitchenCollision';
+import { findPerpendicularCabinetForCorner, getCornerFillerDims, isCornerBlindVariant } from '../../utils/kitchenCollision';
 import { AssemblyCabinetIdProvider, useAssemblyHighlight, useAssemblyBoardStyle } from './AssemblyHighlightContext';
 import { HAFELE_MINIFIX_SPEC, computeEdgeMinifixLayout } from '../../utils/minifixSystemRules';
 import {
@@ -1978,7 +1978,7 @@ interface CabinetProps extends CabinetType {
   index?: number;
 }
 
-function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, towerLowerType }: CabinetProps) {
+function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, towerLowerType }: CabinetProps) {
    const assemblyHighlight = useAssemblyHighlight();
    const { activeCabinetId, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
    const handleConfig = propHandleConfig || storeHandleConfig;
@@ -2637,7 +2637,10 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
          // Parámetros geométricos para repisas interiores:
          // Se calculan las cotas límite para que las repisas queden retranqueadas 2mm por delante del Durolac
          // y retranqueadas 12mm por detrás de las puertas/frentes.
-         const shelfZ_front = (hasFronts ? (depth / 2 - thickness) : (depth / 2)) - 1.2;
+         const isCornerBlindShelf = isCornerBlindVariant(effectiveVariant);
+         const shelfZ_front = isCornerBlindShelf
+            ? (depth / 2 - thickness * 2 - 1.0)
+            : ((hasFronts ? (depth / 2 - thickness) : (depth / 2)) - 1.2);
          const shelfZ_rear = -depth / 2 + thickness + realBackThicknessCm + 0.2;
          const shelfDepth = Math.max(10, shelfZ_front - shelfZ_rear);
          const shelfZ = (shelfZ_front + shelfZ_rear) / 2;
@@ -3592,29 +3595,41 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
          if (effectiveVariant === 'corner_blind_right' || effectiveVariant === 'corner_blind_left' || effectiveVariant === 'corner_blind') {
             const isRight = effectiveVariant !== 'corner_blind_left';
             const perpCab = findPerpendicularCabinetForCorner(
-               { id, type, variant, width, height, depth, position, rotation } as CabinetType,
+               { id, type, variant, width, height, depth, position, rotation, cornerFillerFront, cornerFillerReturn } as CabinetType,
                cabinets
             );
             const resolvedBlindW = (perpCab && perpCab.depth > 0)
                ? perpCab.depth
-               : ((blindWidth && blindWidth > 0 && blindWidth !== 65) ? blindWidth : 60);
-            const blindClearance = 5.0; // 5 cm adicionales en la cara ciega para holgura libre con cajones/puertas perpendiculares
-            const blindFaceW = resolvedBlindW + blindClearance;
-            const stripW = blindClearance;
+               : ((blindWidth && blindWidth > 0) ? blindWidth : 60);
+            const { frontCm: fillerFrontW, returnCm: fillerReturnW } = getCornerFillerDims({ cornerFillerFront, cornerFillerReturn });
+            const blindFaceW = resolvedBlindW + fillerFrontW;
             const doorW = Math.max(15, width - blindFaceW - gap * 2);
             const topDeduct = isGolaActive ? 3.5 : (isBaseOrIsland ? regruesoDeduct : 0);
             const doorH = Math.max(10, cabH - topDeduct - gap * 2);
-            const doorY = isGolaActive ? (legsHeight + (cabH - topDeduct)/2) : (legsHeight + gap + doorH / 2);
-            const blindTopDeduct = isGolaActive ? 5.6 : topDeduct;
-            const blindH = Math.max(10, cabH - blindTopDeduct - gap * 2);
-            const blindY = isGolaActive ? (legsHeight + (cabH - blindTopDeduct) / 2) : doorY;
-            const blindZ = isGolaActive ? (depth / 2 - thickness - 2.8 - thickness / 2) : (frontZ - thickness);
-            
-            const blindX = isRight ? (width / 2 - resolvedBlindW / 2) : (-width / 2 + resolvedBlindW / 2);
-            const postX = isRight ? (width / 2 - blindFaceW + thickness / 2) : (-width / 2 + blindFaceW - thickness / 2);
+            const doorY = isGolaActive ? (legsHeight + (cabH - topDeduct) / 2) : (legsHeight + gap + doorH / 2);
+
+            // Alternativa 1A: Panel Ciego de estructura embutido entre piso, travesaño superior (o canal Gola) y lateral ciego (0 solapamientos)
+            const blindPanelW = Math.max(10, blindFaceW - thickness);
+            const blindPanelH = isGolaActive
+               ? Math.max(10, cabH - 5.6 - thickness)
+               : Math.max(10, cabH - thickness * 2);
+            const blindPanelY = legsHeight + thickness + blindPanelH / 2;
+            const blindPanelZ = depth / 2 - thickness - thickness / 2;
+            const blindPanelX = isRight
+               ? (width / 2 - thickness - blindPanelW / 2)
+               : (-width / 2 + thickness + blindPanelW / 2);
+
+            // Escuadra separadora en L (2 piezas en material/color de puerta, 0 colisión entre alas ni con el casco)
+            const fillerFrontX = isRight
+               ? (width / 2 - resolvedBlindW - fillerFrontW / 2)
+               : (-width / 2 + resolvedBlindW + fillerFrontW / 2);
+            const fillerReturnDepth = fillerReturnW + thickness;
+            const fillerReturnZ = depth / 2 - thickness + fillerReturnDepth / 2;
+            const fillerReturnX = isRight
+               ? (width / 2 - resolvedBlindW + thickness / 2)
+               : (-width / 2 + resolvedBlindW - thickness / 2);
+
             const doorX = isRight ? (-width / 2 + gap + doorW / 2) : (width / 2 - gap - doorW / 2);
-            // Franja frontal de 5 cm coplanar entre el frente del mueble perpendicular y la puerta del esquinero (sin traslape)
-            const stripX = isRight ? (width / 2 - resolvedBlindW - stripW / 2) : (-width / 2 + resolvedBlindW + stripW / 2);
             
             return (
                <>
@@ -3644,7 +3659,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                                  <meshStandardMaterial color={golaColor} metalness={golaMetalness} roughness={golaRoughness} side={THREE.DoubleSide} />
                               </mesh>
 
-                              {/* Pieza Esquinera Interior 90° Oficial para Perfil Gola L (Foto 4) */}
+                              {/* Pieza Esquinera Interior 90° Oficial para Perfil Gola L */}
                               <GolaCornerJoint3D 
                                  position={[
                                     cornerJointX,
@@ -3660,36 +3675,34 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         );
                      })()
                   )}
-                  {/* Panel Ciego Frontal Fijo */}
+                  {/* Panel Ciego Embutido de Estructura (1A: entre piso, travesaño/Gola y lateral, sin traslapes) */}
                   <Board
-                     position={[blindX, blindY, blindZ]}
-                     args={[resolvedBlindW, blindH, thickness]}
+                     position={[blindPanelX, blindPanelY, blindPanelZ]}
+                     args={[blindPanelW, blindPanelH, thickness]}
                      {...parseColor(cStructure, structureMaterial, 'blind')}
                      isFrontPanel={false}
-                     globalPosition={[position[0] + blindX, position[1] + blindY, position[2] + blindZ]}
+                     globalPosition={[position[0] + blindPanelX, position[1] + blindPanelY, position[2] + blindPanelZ]}
                      assemblyPartKey="blind_panel"
                   />
 
-                  {/* Franja de Holgura Frontal de 50 mm (coplanar con la puerta, sin traslape) */}
+                  {/* Escuadra en L - Ala Frontal (mismo material/color puerta, coplanar a la puerta del esquinero) */}
                   <Board
-                     position={[stripX, doorY, frontZ]}
-                     args={[stripW, doorH, thickness]}
+                     position={[fillerFrontX, doorY, frontZ]}
+                     args={[fillerFrontW, doorH, thickness]}
                      {...parseColor(cDoors, doorMaterial, 'adjustment_strip')}
                      isFrontPanel={true}
-                     globalPosition={[position[0] + stripX, position[1] + doorY, position[2] + frontZ]}
-                     assemblyPartKey="corner_filler"
+                     globalPosition={[position[0] + fillerFrontX, position[1] + doorY, position[2] + frontZ]}
+                     assemblyPartKey="corner_filler_front"
                   />
 
-                  {/* Poste / Regleta Vertical de Amarre Interior */}
+                  {/* Escuadra en L - Ala Retorno (mismo material/color puerta, separa mueble perpendicular en +Z) */}
                   <Board
-                     position={[
-                        postX,
-                        legsHeight + (isGolaActive ? (cabH - 5.6) / 2 : cabH / 2),
-                        isGolaActive ? depth / 2 - thickness - 2.8 - 5 : depth / 2 - thickness - 5
-                     ]}
-                     args={[thickness, isGolaActive ? cabH - 5.6 : cabH, 10]}
-                     {...parseColor(cStructure, structureMaterial)}
-                     assemblyPartKey="corner_post"
+                     position={[fillerReturnX, doorY, fillerReturnZ]}
+                     args={[thickness, doorH, fillerReturnDepth]}
+                     {...parseColor(cDoors, doorMaterial, 'corner_return')}
+                     isFrontPanel={true}
+                     globalPosition={[position[0] + fillerReturnX, position[1] + doorY, position[2] + fillerReturnZ]}
+                     assemblyPartKey="corner_filler_return"
                   />
 
                   {/* Puerta Frontal Batiente Abrible con Bisagras de Cazoleta en el lado exterior */}
@@ -3707,7 +3720,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      assemblyPartKey="door_0"
                   />
 
-                  {/* Repisa Interior Transversal Paramétrica con Anti-Colisión */}
+                  {/* Repisa Interior Transversal Paramétrica Retranqueada (0 colisión con panel ciego) */}
                   {(() => {
                      const cabObj: CabinetType = { id, type, variant, width, height, depth, position, rotation, color, shelvesCount };
                      const shelfElevations = getResolvedCabinetShelfElevations(cabObj, thickness);
@@ -3723,34 +3736,70 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
 
          if (effectiveVariant === 'wall_corner_blind_right' || effectiveVariant === 'wall_corner_blind_left' || effectiveVariant === 'wall_corner_blind') {
             const isRight = effectiveVariant !== 'wall_corner_blind_left';
-            const stripW = 5.5; // 55 mm según detalle técnico del PDF
-            const doorW = width - stripW - gap * 3;
-            const doorH = cabH - gap * 2;
+            const perpCab = findPerpendicularCabinetForCorner(
+               { id, type, variant, width, height, depth, position, rotation, cornerFillerFront, cornerFillerReturn } as CabinetType,
+               cabinets
+            );
+            const resolvedBlindW = (perpCab && perpCab.depth > 0)
+               ? perpCab.depth
+               : ((blindWidth && blindWidth > 0) ? blindWidth : depth);
+            const { frontCm: fillerFrontW, returnCm: fillerReturnW } = getCornerFillerDims({ cornerFillerFront, cornerFillerReturn });
+            const blindFaceW = resolvedBlindW + fillerFrontW;
+            const doorW = Math.max(15, width - blindFaceW - gap * 2);
+            const doorH = Math.max(10, cabH - gap * 2);
             const doorY = legsHeight + gap + doorH / 2;
 
-            const stripX = isRight ? (width / 2 - stripW / 2 - gap) : (-width / 2 + stripW / 2 + gap);
-            const returnX = isRight ? (width / 2 - stripW + thickness / 2) : (-width / 2 + stripW - thickness / 2);
+            // Alternativa 1A: Panel Ciego de estructura embutido entre piso, techo y lateral ciego (0 solapamientos)
+            const blindPanelW = Math.max(10, blindFaceW - thickness);
+            const blindPanelH = Math.max(10, cabH - thickness * 2);
+            const blindPanelY = legsHeight + thickness + blindPanelH / 2;
+            const blindPanelZ = depth / 2 - thickness - thickness / 2;
+            const blindPanelX = isRight
+               ? (width / 2 - thickness - blindPanelW / 2)
+               : (-width / 2 + thickness + blindPanelW / 2);
+
+            // Escuadra separadora en L (2 piezas en material/color de puerta, 0 colisión)
+            const fillerFrontX = isRight
+               ? (width / 2 - resolvedBlindW - fillerFrontW / 2)
+               : (-width / 2 + resolvedBlindW + fillerFrontW / 2);
+            const fillerReturnDepth = fillerReturnW + thickness;
+            const fillerReturnZ = depth / 2 - thickness + fillerReturnDepth / 2;
+            const fillerReturnX = isRight
+               ? (width / 2 - resolvedBlindW + thickness / 2)
+               : (-width / 2 + resolvedBlindW - thickness / 2);
+
             const doorX = isRight ? (-width / 2 + gap + doorW / 2) : (width / 2 - gap - doorW / 2);
 
             return (
                <>
-                  {/* Tapa Esquinero Frontal (Regleta exterior de esquina) */}
+                  {/* Panel Ciego Embutido de Estructura (1A: entre piso, techo y lateral, sin traslapes) */}
                   <Board
-                     position={[stripX, doorY, frontZ]}
-                     args={[stripW, doorH, thickness]}
-                     {...parseColor(cStructure, structureMaterial, 'corner_strip')}
+                     position={[blindPanelX, blindPanelY, blindPanelZ]}
+                     args={[blindPanelW, blindPanelH, thickness]}
+                     {...parseColor(cStructure, structureMaterial, 'blind')}
                      isFrontPanel={false}
-                     globalPosition={[position[0] + stripX, position[1] + doorY, position[2] + frontZ]}
+                     globalPosition={[position[0] + blindPanelX, position[1] + blindPanelY, position[2] + blindPanelZ]}
                      assemblyPartKey="blind_panel"
                   />
 
-                  {/* Regleta Retorno / Pieza de Unión L Interior según lámina técnica PDF */}
+                  {/* Escuadra en L - Ala Frontal (mismo material/color puerta) */}
                   <Board
-                     position={[returnX, doorY, frontZ - stripW / 2 - thickness / 2]}
-                     args={[thickness, doorH, stripW]}
-                     {...parseColor(cStructure, structureMaterial, 'corner_return')}
-                     isFrontPanel={false}
-                     assemblyPartKey="corner_filler"
+                     position={[fillerFrontX, doorY, frontZ]}
+                     args={[fillerFrontW, doorH, thickness]}
+                     {...parseColor(cDoors, doorMaterial, 'corner_strip')}
+                     isFrontPanel={true}
+                     globalPosition={[position[0] + fillerFrontX, position[1] + doorY, position[2] + frontZ]}
+                     assemblyPartKey="corner_filler_front"
+                  />
+
+                  {/* Escuadra en L - Ala Retorno (mismo material/color puerta, separa aéreo perpendicular en +Z) */}
+                  <Board
+                     position={[fillerReturnX, doorY, fillerReturnZ]}
+                     args={[thickness, doorH, fillerReturnDepth]}
+                     {...parseColor(cDoors, doorMaterial, 'corner_return')}
+                     isFrontPanel={true}
+                     globalPosition={[position[0] + fillerReturnX, position[1] + doorY, position[2] + fillerReturnZ]}
+                     assemblyPartKey="corner_filler_return"
                   />
 
                   {/* Puerta Batiente con bisagras en el extremo exterior opuesto */}
@@ -3768,7 +3817,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      assemblyPartKey="door_0"
                   />
 
-                  {/* Repisas Interiores Regulables con Anti-Colisión */}
+                  {/* Repisas Interiores Regulables Retranqueadas (0 colisión con panel ciego) */}
                   {(() => {
                      const cabObj: CabinetType = { id, type, variant, width, height, depth, position, rotation, color, shelvesCount };
                      const shelfElevations = getResolvedCabinetShelfElevations(cabObj, thickness);
@@ -5170,21 +5219,22 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
    const renderDimensions = () => {
       if (!showDimensions) return null;
 
-      const isCornerBlind = variant?.startsWith('corner_blind') || variant === 'corner_blind' || variant?.startsWith('wall_corner_blind');
+      const isCornerBlind = isCornerBlindVariant(variant);
       const isWineRack = variant?.includes('wine_rack');
       const doorCount = (variant === '2_doors' || variant === 'base_sink_2_doors' || variant === 'sink_2_doors') ? 2 : (variant === '1_door' || variant === 'spice_rack' || isCornerBlind ? 1 : 0);
       const perpCab = findPerpendicularCabinetForCorner(
-         { id, type, variant, width, height, depth, position, rotation } as CabinetType,
+         { id, type, variant, width, height, depth, position, rotation, cornerFillerFront, cornerFillerReturn } as CabinetType,
          cabinets
       );
+      const defaultBlindFallback = variant?.startsWith('wall_corner_blind') ? depth : 60;
       const resolvedBlindW = (perpCab && perpCab.depth > 0)
          ? perpCab.depth
-         : ((blindWidth && blindWidth > 0 && blindWidth !== 65) ? blindWidth : 60);
+         : ((blindWidth && blindWidth > 0) ? blindWidth : defaultBlindFallback);
+      const { frontCm: fillerFrontW } = getCornerFillerDims({ cornerFillerFront, cornerFillerReturn });
+      const resolvedBlindFaceW = resolvedBlindW + fillerFrontW;
       const doorW = doorCount === 2 
          ? (width - gap*3) / 2 
-         : (variant?.startsWith('wall_corner_blind')
-            ? (width - 5.5 - gap*3)
-            : (isCornerBlind ? (width - (resolvedBlindW + 5) - gap*2) : (width - gap*2)));
+         : (isCornerBlind ? Math.max(15, width - resolvedBlindFaceW - gap*2) : (width - gap*2));
       const drawerH_1d1dr = isGolaActive
          ? Math.max(8, (Math.max(20, cabH - 3.5 - 4.0 - gap * 5 - Math.max(0, rawRegruesoCm - 3.5))) / 4)
          : Math.max(8, ((cabH - gap * 5) / 4) - (isBaseOrIsland ? regruesoDeduct : 0));
@@ -5300,9 +5350,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                <>
                   {isCornerBlind ? (
                      (() => {
-                        const isRight = variant !== 'corner_blind_left';
-                        const cDoorW = Math.max(15, width - resolvedBlindW - gap * 2);
-                        const blindX = isRight ? (width / 2 - resolvedBlindW / 2) : (-width / 2 + resolvedBlindW / 2);
+                        const isRight = variant !== 'corner_blind_left' && variant !== 'wall_corner_blind_left';
+                        const cDoorW = Math.max(15, width - resolvedBlindFaceW - gap * 2);
+                        const blindX = isRight ? (width / 2 - resolvedBlindFaceW / 2) : (-width / 2 + resolvedBlindFaceW / 2);
                         const doorX = isRight ? (-width / 2 + gap + cDoorW / 2) : (width / 2 - gap - cDoorW / 2);
                         return (
                            <>
@@ -5313,12 +5363,12 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                                  <Line points={[[cDoorW / 2, -2, 0], [cDoorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
                                  <Text position={[0, 3, 0]} fontSize={4.5} color="#ec4899" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>Pta {cDoorW.toFixed(1)}</Text>
                               </group>
-                              {/* Cota Panel Ciego */}
+                              {/* Cota Zona Ciega + Escuadra */}
                               <group position={[blindX, -height/2 + legsHeight + cabH/2 + doorH/2 + 5, frontZ + 2]}>
-                                 <Line points={[[-resolvedBlindW / 2, 0, 0], [resolvedBlindW / 2, 0, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Line points={[[-resolvedBlindW / 2, -2, 0], [-resolvedBlindW / 2, 2, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Line points={[[resolvedBlindW / 2, -2, 0], [resolvedBlindW / 2, 2, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Text position={[0, 3, 0]} fontSize={4.5} color="#94a3b8" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>Ciego {resolvedBlindW.toFixed(1)}</Text>
+                                 <Line points={[[-resolvedBlindFaceW / 2, 0, 0], [resolvedBlindFaceW / 2, 0, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
+                                 <Line points={[[-resolvedBlindFaceW / 2, -2, 0], [-resolvedBlindFaceW / 2, 2, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
+                                 <Line points={[[resolvedBlindFaceW / 2, -2, 0], [resolvedBlindFaceW / 2, 2, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
+                                 <Text position={[0, 3, 0]} fontSize={4.5} color="#94a3b8" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>Ciego {resolvedBlindW.toFixed(0)}+{fillerFrontW.toFixed(0)}</Text>
                               </group>
                            </>
                         );

@@ -1,5 +1,5 @@
 import { CabinetType, WallType } from '../store/kitchenStore';
-import { getClosestPointOnSegment } from './kitchenCollision';
+import { getClosestPointOnSegment, getCornerFillerDims, isCornerBlindVariant } from './kitchenCollision';
 
 export interface SocleWorldPiece {
   id: string;
@@ -204,9 +204,39 @@ export function calculateSocleSystem(
     const rightEdgeProjX =
       rightmostCab.position[0] * uX[0] + rightmostCab.position[2] * uX[1] + rightmostCab.width / 2;
 
+    // Detectar si el extremo izquierdo o derecho de la corrida se acopla al lado ciego de un esquinero (escuadra en L)
+    // para extender el zócalo frontal hasta la línea del zócalo del esquinero sin dejar hueco bajo el retorno de la escuadra.
+    const findBlindCornerExtension = (flankX: number, flankZ: number, dirSign: -1 | 1): number => {
+      for (const other of floorCabinets) {
+        if (component.some((c) => c.id === other.id)) continue;
+        if (!isCornerBlindVariant(other.variant)) continue;
+        const oGeo = getCabGeo(other);
+        const dotPerp = Math.abs(uX[0] * oGeo.uX[0] + uX[1] * oGeo.uX[1]);
+        if (dotPerp > 0.25) continue; // Debe ser perpendicular (~90°)
+
+        const { returnCm } = getCornerFillerDims(other);
+        const dx = (flankX - oGeo.cx) * oGeo.uX[0] + (flankZ - oGeo.cz) * oGeo.uX[1];
+        const dz = (flankX - oGeo.cx) * oGeo.uZ[0] + (flankZ - oGeo.cz) * oGeo.uZ[1];
+
+        // El flanco del tramo perpendicular queda frente a la zona ciega del esquinero a distancia ~returnCm del frente (depth/2)
+        if (Math.abs(dx) <= other.width / 2 + 5 && dz >= other.depth / 2 - 4 && dz <= other.depth / 2 + returnCm + 6) {
+          // Verificar que extender en dirSign acerque el flanco hacia la cara delantera del zócalo del esquinero
+          const targetSocleLineZ = other.depth / 2 - 2; // línea de zócalo del esquinero (retranqueado 2cm)
+          const moveDot = (dirSign * uX[0]) * (-oGeo.uZ[0]) + (dirSign * uX[1]) * (-oGeo.uZ[1]);
+          if (moveDot > 0.7) {
+            return Math.max(0, Math.min(returnCm + 2.5, dz - targetSocleLineZ));
+          }
+        }
+      }
+      return 0;
+    };
+
+    const leftBlindCornerExt = leftTerminal ? 0 : findBlindCornerExtension(leftX, leftZ, -1);
+    const rightBlindCornerExt = rightTerminal ? 0 : findBlindCornerExtension(rightX, rightZ, 1);
+
     // Physical start (left) and end (right) of this continuous front run along uX
-    const runStartProjX = leftTerminal ? leftEdgeProjX - leftTerminal.depth : leftEdgeProjX;
-    const runEndProjX = rightTerminal ? rightEdgeProjX + rightTerminal.depth : rightEdgeProjX;
+    const runStartProjX = leftTerminal ? leftEdgeProjX - leftTerminal.depth : (leftEdgeProjX - leftBlindCornerExt);
+    const runEndProjX = rightTerminal ? rightEdgeProjX + rightTerminal.depth : (rightEdgeProjX + rightBlindCornerExt);
 
     const totalRunWidth = Math.max(0, runEndProjX - runStartProjX);
 
@@ -289,12 +319,13 @@ export function calculateSocleSystem(
       }
     } else {
       const isLeftNearWall = isPointNearWall(leftX, leftZ, 12);
-      const hasPerpLeftNeighbor = floorCabinets.some((other) => {
+      const hasPerpLeftNeighbor = leftBlindCornerExt > 0 || floorCabinets.some((other) => {
         if (component.some((c) => c.id === other.id)) return false;
         const oGeo = getCabGeo(other);
+        const extraFiller = isCornerBlindVariant(other.variant) ? getCornerFillerDims(other).returnCm : 0;
         const dx = (leftX - oGeo.cx) * oGeo.uX[0] + (leftZ - oGeo.cz) * oGeo.uX[1];
         const dz = (leftX - oGeo.cx) * oGeo.uZ[0] + (leftZ - oGeo.cz) * oGeo.uZ[1];
-        return Math.abs(dx) <= other.width / 2 + 5 && Math.abs(dz) <= other.depth / 2 + 5;
+        return Math.abs(dx) <= other.width / 2 + 5 && Math.abs(dz) <= other.depth / 2 + extraFiller + 5;
       });
 
       if (!isLeftNearWall && !hasPerpLeftNeighbor) {
@@ -359,12 +390,13 @@ export function calculateSocleSystem(
       }
     } else {
       const isRightNearWall = isPointNearWall(rightX, rightZ, 12);
-      const hasPerpRightNeighbor = floorCabinets.some((other) => {
+      const hasPerpRightNeighbor = rightBlindCornerExt > 0 || floorCabinets.some((other) => {
         if (component.some((c) => c.id === other.id)) return false;
         const oGeo = getCabGeo(other);
+        const extraFiller = isCornerBlindVariant(other.variant) ? getCornerFillerDims(other).returnCm : 0;
         const dx = (rightX - oGeo.cx) * oGeo.uX[0] + (rightZ - oGeo.cz) * oGeo.uX[1];
         const dz = (rightX - oGeo.cx) * oGeo.uZ[0] + (rightZ - oGeo.cz) * oGeo.uZ[1];
-        return Math.abs(dx) <= other.width / 2 + 5 && Math.abs(dz) <= other.depth / 2 + 5;
+        return Math.abs(dx) <= other.width / 2 + 5 && Math.abs(dz) <= other.depth / 2 + extraFiller + 5;
       });
 
       if (!isRightNearWall && !hasPerpRightNeighbor) {

@@ -805,7 +805,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
     // 5. Repisas (Shelves) y Divisores si corresponde
     const stdShelfDepthMm = cab.type === 'wall' ? Math.round((effectiveDepth - 2.2) * 10) : Math.round((effectiveDepth - 4.2) * 10);
 
-    if (cab.variant === '2_doors' || cab.variant === '1_door' || cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind' || ((cab.type === 'wall' || cab.type === 'base' || cab.type === 'island') && (!cab.variant || cab.variant?.includes('door')))) {
+    if (cab.variant === '2_doors' || cab.variant === '1_door' || ((cab.type === 'wall' || cab.type === 'base' || cab.type === 'island') && (!cab.variant || cab.variant?.includes('door')))) {
         const shelfQty = cab.shelvesCount !== undefined ? cab.shelvesCount : getDefaultShelvesCount(cab);
         if (shelfQty > 0) {
             parts.push({
@@ -1078,126 +1078,98 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
                 notes: `Repisa horizontal separadora de ${rows} niveles`
             });
         }
-    } else if (cab.variant?.startsWith('wall_corner_blind')) {
-        parts.push({
-            name: `Repisa Interior ${cabName}`,
-            moduleId: cab.id,
-            moduleIndex: index,
-            qty: 1,
-            length: (innerW - 0.2) * 10,
-            width: stdShelfDepthMm,
-            thickness: thickness * 10,
-            material: cab.shelfColor || state.structureColor,
-            edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: 'Repisa interior módulo aéreo esquinero'
-        });
+    } else if (cab.variant?.startsWith('wall_corner_blind') || cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind') {
+        const shelfQty = cab.shelvesCount !== undefined ? cab.shelvesCount : getDefaultShelvesCount(cab);
+        if (shelfQty > 0) {
+            const cornerShelfDepthMm = Math.round(
+                Math.max(10, (d / 2 - thickness * 2 - 1.0) - (-d / 2 + thickness + (backThickMm / 10) + 0.2)) * 10
+            );
+            parts.push({
+                name: `Repisa Interior ${cabName}`,
+                moduleId: cab.id,
+                moduleIndex: index,
+                qty: shelfQty,
+                length: (innerW - 0.2) * 10,
+                width: cornerShelfDepthMm,
+                thickness: thickness * 10,
+                material: cab.shelfColor || state.structureColor,
+                edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
+                notes: `${shelfQty} repisa(s) interior(es) retranqueada(s) 10mm detrás del panel ciego embutido (0 colisión)`
+            });
+        }
     }
 
     // 6. Frentes (Doors/Drawers)
     const gap = 0.3; // 3mm gap
     const frontMat = cab.doorColor || state.doorColor;
-    if (cab.variant?.startsWith('wall_corner_blind')) {
-        const stripW = 5.5; // 55 mm según lámina técnica PDF
-        const doorW = w - stripW - gap * 3;
-        parts.push({
-            name: `Tapa Esquinero Frontal ${cabName}`,
-            moduleId: cab.id,
-            moduleIndex: index,
-            qty: 1,
-            length: (cabH - gap * 2) * 10,
-            width: stripW * 10,
-            thickness: thickness * 10,
-            material: cab.structureColor || state.structureColor,
-            edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-            notes: 'Regleta frontal tapa esquinero 55mm según lámina 3 PDF'
-        });
-        parts.push({
-            name: `Regleta Retorno Esquina Interior ${cabName}`,
-            moduleId: cab.id,
-            moduleIndex: index,
-            qty: 1,
-            length: (cabH - gap * 2) * 10,
-            width: stripW * 10,
-            thickness: thickness * 10,
-            material: cab.structureColor || state.structureColor,
-            edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-            notes: 'Regleta perpendicular interior escuadra unión esquinero'
-        });
-        parts.push({
-            name: `Puerta Frontal Batiente ${cabName}`,
-            moduleId: cab.id,
-            moduleIndex: index,
-            qty: 1,
-            length: (cabH - gap * 2) * 10,
-            width: doorW * 10,
-            thickness: thickness * 10,
-            material: frontMat,
-            edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-            notes: 'Puerta batiente para mueble aéreo esquinero'
-        });
-    } else if (cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind') {
-        const blindW = cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (w >= 100 ? 65 : Math.max(35, w / 2));
-        const stripW = 6.5; // Regleta de ajuste frontal traslapada de 65 mm (evita colisiones con tiradores a 90°)
-        const doorW = Math.max(15, w - blindW - gap * 2);
+    if (cab.variant?.startsWith('wall_corner_blind') || cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind') {
+        const isWallCorner = Boolean(cab.variant?.startsWith('wall_corner_blind'));
+        const blindW = cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (isWallCorner ? d : 60);
+        const fillerFrontW = typeof cab.cornerFillerFront === 'number' && Number.isFinite(cab.cornerFillerFront) && cab.cornerFillerFront >= 2
+            ? Math.min(20, Math.round(cab.cornerFillerFront * 10) / 10)
+            : 5.0;
+        const fillerReturnW = typeof cab.cornerFillerReturn === 'number' && Number.isFinite(cab.cornerFillerReturn) && cab.cornerFillerReturn >= 2
+            ? Math.min(20, Math.round(cab.cornerFillerReturn * 10) / 10)
+            : 5.0;
+        const blindFaceW = blindW + fillerFrontW;
+        const doorW = Math.max(15, w - blindFaceW - gap * 2);
+        const doorH = (!isWallCorner && isBaseGola) ? Math.max(10, cabH - 3.5 - gap * 2) : Math.max(10, cabH - gap * 2);
+        const blindPanelW = Math.max(10, blindFaceW - thickness);
+        const blindPanelH = (!isWallCorner && isBaseGola)
+            ? Math.max(10, cabH - 5.6 - thickness)
+            : Math.max(10, cabH - thickness * 2);
+
         parts.push({
             name: `Panel Ciego ${cabName}`,
             moduleId: cab.id,
             moduleIndex: index,
             qty: 1,
-            length: (cabH - gap * 2) * 10,
-            width: blindW * 10,
+            length: Math.round(blindPanelH * 10),
+            width: Math.round(blindPanelW * 10),
             thickness: thickness * 10,
             material: cab.structureColor || state.structureColor,
-            edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-            notes: 'Panel ciego frontal esquinero (mismo tono estructura/paredes)'
+            edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
+            notes: isWallCorner
+                ? 'Panel ciego estructura embutido entre piso, techo y lateral (1A, 0 traslape)'
+                : (isBaseGola
+                    ? 'Panel ciego estructura embutido entre piso, canal Gola y lateral (1A, 0 traslape)'
+                    : 'Panel ciego estructura embutido entre piso, travesaño superior y lateral (1A, 0 traslape)')
         });
         parts.push({
-            name: `Regleta de Ajuste Frontal Traslapada ${cabName}`,
+            name: `Escuadra Esquinero - Ala Frontal ${cabName}`,
             moduleId: cab.id,
             moduleIndex: index,
             qty: 1,
-            length: (cabH - gap * 2) * 10,
-            width: stripW * 10,
+            length: Math.round(doorH * 10),
+            width: Math.round(fillerFrontW * 10),
             thickness: thickness * 10,
             material: frontMat,
             edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-            notes: 'Regleta de ajuste traslapada 65mm para evitar colisión de tiradores a 90°'
+            notes: `Ala frontal escuadra en L (${Math.round(fillerFrontW * 10)}mm, mismo material puerta, holgura de apertura)`
+        });
+        parts.push({
+            name: `Escuadra Esquinero - Ala Retorno ${cabName}`,
+            moduleId: cab.id,
+            moduleIndex: index,
+            qty: 1,
+            length: Math.round(doorH * 10),
+            width: Math.round((fillerReturnW + thickness) * 10),
+            thickness: thickness * 10,
+            material: frontMat,
+            edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
+            notes: `Ala retorno perpendicular escuadra en L (separa ${Math.round(fillerReturnW * 10)}mm el mueble adyacente a 90°)`
         });
         parts.push({
             name: `Puerta Frontal ${cabName}`,
             moduleId: cab.id,
             moduleIndex: index,
             qty: 1,
-            length: (cabH - gap * 2) * 10,
-            width: doorW * 10,
+            length: Math.round(doorH * 10),
+            width: Math.round(doorW * 10),
             thickness: thickness * 10,
             material: frontMat,
             edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-            notes: 'Puerta batiente esquinero'
-        });
-        parts.push({
-            name: `Poste Amarre Ciego ${cabName}`,
-            moduleId: cab.id,
-            moduleIndex: index,
-            qty: 1,
-            length: cabH * 10,
-            width: 10 * 10,
-            thickness: thickness * 10,
-            material: cab.structureColor || state.structureColor,
-            edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: 'Regleta vertical de fijación'
-        });
-        parts.push({
-            name: `Repisa Interior ${cabName}`,
-            moduleId: cab.id,
-            moduleIndex: index,
-            qty: 1,
-            length: (innerW - 0.2) * 10,
-            width: (d - 4) * 10,
-            thickness: thickness * 10,
-            material: cab.shelfColor || state.structureColor,
-            edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: 'Repisa interior de vano ciego'
+            notes: isWallCorner ? 'Puerta batiente para mueble aéreo esquinero ciego' : 'Puerta batiente esquinero ciego'
         });
     } else if (cab.variant === 'corner_l' || cab.variant === 'base_corner_l') {
         // Módulo esquinero en L articulado (900x900 mm)
@@ -2547,7 +2519,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
 
   parts.forEach(p => {
     const cab = cabinets.find(c => c.id === p.moduleId);
-    const isFront = (p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Panel Ciego')) &&
+    const isFront = (p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Escuadra Esquinero')) &&
                     !p.name.toLowerCase().includes('contrafrente') &&
                     !p.name.toLowerCase().includes('amarre') &&
                     !p.name.toLowerCase().includes('caja');

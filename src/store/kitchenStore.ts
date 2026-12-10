@@ -180,7 +180,9 @@ export interface CabinetType {
   rightCoverPanel?: CoverPanelConfig;
   closetSocleHeight?: number;
   closetSocleColorMode?: 'structure' | 'doors';
-  blindWidth?: number; // cm (ancho independiente de la zona ciega del esquinero, por defecto 65cm)
+  blindWidth?: number; // cm (ancho independiente de la zona ciega del esquinero, por defecto 60cm base / 35cm aéreo)
+  cornerFillerFront?: number; // cm (ala frontal de la escuadra en L del esquinero ciego, por defecto 5cm)
+  cornerFillerReturn?: number; // cm (ala retorno / separación hacia el mueble perpendicular, por defecto 5cm)
   towerLowerType?: 'door' | 'drawers';
 }
 
