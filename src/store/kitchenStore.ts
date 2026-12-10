@@ -5,6 +5,7 @@ import {
   repositionCabinetsOnRoomChange, 
   resolveCabinetsAgainstPillars, 
   getWallInwardNormal,
+  getWallInteriorSpan,
   findPerpendicularCabinetForCorner,
   findCornerCabinetForPerpendicular,
   findSmartWallPlacement,
@@ -1341,13 +1342,17 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       const history = saveSnapshot(state);
       const effectiveWalls = state.walls && state.walls.length > 0 ? state.walls : (state.roomConfig?.vertices && state.roomConfig.vertices.length >= 3 ? state.roomConfig.vertices.map((v, i, arr) => {
          const next = arr[(i + 1) % arr.length];
-         return { id: `wall_v_${i}`, start: [v.x, v.y], end: [next.x, next.y], thickness: 20, height: 240 };
+         return { id: `wall_v_${i}`, start: [v.x, v.y] as [number, number], end: [next.x, next.y] as [number, number], thickness: state.roomConfig?.wallThickness || 20, height: state.roomConfig?.wallHeight || 240 };
       }) : []);
 
+      const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
       const architecturalElements = state.architecturalElements.map((el) => {
         if (el.id !== id) return el;
         const merged = { ...el, ...updates };
-        const wall = effectiveWalls.find((w) => w.id === merged.wallId) || effectiveWalls[0];
+        const wall =
+          effectiveWalls.find(
+            (w) => w.id === merged.wallId || `wall_${w.id}` === merged.wallId || w.id === `wall_${merged.wallId}`
+          ) || effectiveWalls[0];
         const wallMaxH = wall?.height || 240;
 
         // Validar y limitar altura y elevación para que nunca sobresalga del muro
@@ -1358,7 +1363,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           merged.elevation = Math.max(0, wallMaxH - merged.height);
         }
 
-        if (updates.offset !== undefined && updates.position === undefined) {
+        if ((updates.offset !== undefined || updates.width !== undefined) && updates.position === undefined) {
           if (wall) {
              const [x1, z1] = wall.start;
              const [x2, z2] = wall.end;
@@ -1366,7 +1371,14 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
              if (wLen >= 10) {
                const uX = (x2 - x1) / wLen;
                const uZ = (z2 - z1) / wLen;
-               const sClamped = Math.max(merged.width / 2 + 2, Math.min(wLen - merged.width / 2 - 2, updates.offset + wLen / 2));
+               const span = getWallInteriorSpan(wall, effectiveWalls, roomPoly);
+               const sMin = span.sInnerStart + merged.width / 2;
+               const sMax = span.sInnerEnd - merged.width / 2;
+               const rawOffset = updates.offset !== undefined ? updates.offset : (merged.offset || 0);
+               const sClamped =
+                 sMin >= sMax
+                   ? (span.sInnerStart + span.sInnerEnd) / 2
+                   : Math.max(sMin, Math.min(sMax, rawOffset + wLen / 2));
                const pX = x1 + sClamped * uX;
                const pZ = z1 + sClamped * uZ;
                merged.offset = sClamped - wLen / 2;

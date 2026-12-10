@@ -10,7 +10,7 @@ import { ArchitecturalDoor } from './ArchitecturalDoor';
 import { ArchitecturalWindow } from './ArchitecturalWindow';
 import { getWallLabel } from '../../utils/roomGeometry';
 
-export function Wall({ id, start, end, thickness, height, isInterior, index }: WallType & { id?: string; index?: number }) {
+export function Wall({ id, start, end, thickness, height, isInterior, index, onPlacePointerDown }: WallType & { id?: string; index?: number; onPlacePointerDown?: (e: any) => void }) {
    const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
    const cx = (start[0] + end[0]) / 2;
    const cz = (start[1] + end[1]) / 2;
@@ -398,7 +398,18 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
          onPointerDown={(e) => {
            if (e.button === 0) {
              pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
-             if (isInteriorWall && id && (toolMode === 'select' || toolMode === 'move_active')) {
+             if (toolMode.startsWith('place_arch_') || (toolMode === 'move_active' && activeArchElementId)) {
+               if (onPlacePointerDown) {
+                 onPlacePointerDown(e);
+               }
+               return;
+             }
+             if (
+               isInteriorWall &&
+               id &&
+               (toolMode === 'select' ||
+                 (toolMode === 'move_active' && !activeArchElementId && !useKitchenStore.getState().activeCabinetId))
+             ) {
                e.stopPropagation();
                setActiveWall(id);
                setDraggingWallId(id);
@@ -465,18 +476,27 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
          const zLocal = el.offset !== undefined ? -el.offset : 0;
          const elDepth = el.type === 'pillar' ? (el.depth ?? thickness) : thickness;
          const inwardSign = (-(end[1] - start[1]) * inwardNormal[0] + (end[0] - start[0]) * inwardNormal[1]) >= 0 ? 1 : -1;
-         const pillarZ = el.type === 'pillar' ? (inwardSign * (elDepth - thickness) / 2) : 0;
+         // Anclar el pilar exactamente desde la cara interior del muro (thickness/2) hacia adentro (elDepth)
+         const pillarLocalX = el.type === 'pillar' ? (inwardSign * (thickness / 2 + elDepth / 2)) : 0;
 
          return (
            <group
              key={el.id}
-             position={[pillarZ, yLocal, zLocal]}
+             position={[pillarLocalX, yLocal, zLocal]}
              rotation={[0, Math.PI / 2, 0]}
              onClick={(e) => {
+               if (toolMode.startsWith('place_') || toolMode === 'move_active') return;
                e.stopPropagation();
                setActiveArchElement(el.id);
              }}
              onPointerDown={(e) => {
+               if (toolMode.startsWith('place_') || toolMode === 'move_active') {
+                 if (e.button === 0 && (toolMode.startsWith('place_arch_') || (toolMode === 'move_active' && activeArchElementId))) {
+                   onPlacePointerDown?.(e);
+                 }
+                 return;
+               }
+               if (e.button !== 0) return;
                e.stopPropagation();
                if (e.nativeEvent && e.nativeEvent.stopImmediatePropagation) {
                  e.nativeEvent.stopImmediatePropagation();
@@ -509,7 +529,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
 
              {el.type === 'pillar' && (
                <group name="archRealPillar">
-                 <mesh castShadow receiveShadow position={[0, 0, pillarZ]}>
+                 <mesh castShadow receiveShadow position={[0, 0, 0]}>
                    <boxGeometry args={[el.width, el.height, elDepth]} />
                    <meshStandardMaterial color={wallColor || '#cbd5e1'} roughness={0.7} metalness={0.05} />
                    <Edges scale={1} threshold={15} color={isSelected ? '#0284c7' : '#64748b'} />
@@ -517,7 +537,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
 
                   {/* Representacion 2D de Pilar: Aspa estructural en X */}
                   {viewMode === "2d" && (
-                    <group renderOrder={1005} position={[0, el.height / 2 + 2, pillarZ]}>
+                    <group renderOrder={1005} position={[0, el.height / 2 + 2, 0]}>
                       <Line points={[[-el.width / 2, 0, -elDepth / 2], [el.width / 2, 0, elDepth / 2]]} color="#64748b" lineWidth={1.5} depthTest={false} material-toneMapped={false} />
                       <Line points={[[-el.width / 2, 0, elDepth / 2], [el.width / 2, 0, -elDepth / 2]]} color="#64748b" lineWidth={1.5} depthTest={false} material-toneMapped={false} />
                     </group>
@@ -526,7 +546,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
              )}
 
              {isSelected && (
-               <group position={[0, -el.height / 2 + 0.5, pillarZ]}>
+               <group position={[0, -el.height / 2 + 0.5, 0]}>
                  <mesh position={[0, 0, (elDepth + 1.6) / 2]}>
                    <boxGeometry args={[el.width + 2, 0.4, 0.8]} />
                    <meshBasicMaterial color="#0284c7" />

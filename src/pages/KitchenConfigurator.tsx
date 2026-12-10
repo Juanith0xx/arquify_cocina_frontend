@@ -36,7 +36,7 @@ import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
 import { calculatePolygonArea } from '../utils/roomGeometry';
 import { KitchenMepPanel } from '../components/kitchen/KitchenMepPanel';
 import { detectMepClashes } from '../utils/mepClashDetection';
-import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement } from '../utils/kitchenCollision';
+import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan } from '../utils/kitchenCollision';
 import { ArrowLeft, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock } from 'lucide-react';
 import { HandlesSection } from '../components/kitchen/HandlesSection';
 import { useAdminStore } from '../store/adminStore';
@@ -2871,8 +2871,25 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   <div className="flex flex-col gap-3 pt-2">
                     {(() => {
                       const currentArchWall = effectiveWalls.find(w => w.id === activeArchElement.wallId || `wall_${w.id}` === activeArchElement.wallId || w.id === `wall_${activeArchElement.wallId}`) || effectiveWalls[0];
-                      const currentArchWallLen = currentArchWall ? Math.hypot(currentArchWall.end[0] - currentArchWall.start[0], currentArchWall.end[1] - currentArchWall.start[1]) : 300;
-                      const maxArchOffset = Math.max(20, Math.floor(currentArchWallLen / 2 - activeArchElement.width / 2 - 2));
+                      const roomPoly = roomConfig?.vertices?.map(v => [v.x, v.y] as [number, number]) || [];
+                      const archSpan = currentArchWall
+                        ? getWallInteriorSpan(currentArchWall, effectiveWalls, roomPoly)
+                        : { sInnerStart: 0, sInnerEnd: 300, innerLength: 300, wLen: 300, isStartOnLeft: true };
+                      const maxDistFromLeft = Math.max(0, Math.round((archSpan.innerLength - activeArchElement.width) * 10) / 10);
+                      const centerS = (activeArchElement.offset || 0) + archSpan.wLen / 2;
+                      const rawDistFromLeft = archSpan.isStartOnLeft
+                        ? centerS - activeArchElement.width / 2 - archSpan.sInnerStart
+                        : archSpan.sInnerEnd - (centerS + activeArchElement.width / 2);
+                      const distFromLeft = Math.max(0, Math.min(maxDistFromLeft, Math.round(rawDistFromLeft * 10) / 10));
+                      const distFromRight = Math.max(0, Math.round((maxDistFromLeft - distFromLeft) * 10) / 10);
+
+                      const distFromLeftToOffset = (leftCm: number) => {
+                        const clampedLeft = Math.max(0, Math.min(maxDistFromLeft, leftCm));
+                        const nextCenterS = archSpan.isStartOnLeft
+                          ? archSpan.sInnerStart + clampedLeft + activeArchElement.width / 2
+                          : archSpan.sInnerEnd - clampedLeft - activeArchElement.width / 2;
+                        return nextCenterS - archSpan.wLen / 2;
+                      };
 
                       return (
                         <>
@@ -2884,7 +2901,8 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                               <div className="grid grid-cols-2 gap-1.5">
                                 {effectiveWalls.map((w, idx) => {
                                   const isThisWall = currentArchWall?.id === w.id;
-                                  const wLength = Math.round(Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]));
+                                  const wSpan = getWallInteriorSpan(w, effectiveWalls, roomPoly);
+                                  const wLength = Math.round(wSpan.innerLength);
                                   return (
                                     <button
                                       key={w.id || idx}
@@ -2895,12 +2913,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                         const len = Math.hypot(x2 - x1, z2 - z1);
                                         const uX = (x2 - x1) / len;
                                         const uZ = (z2 - z1) / len;
-                                        const pX = x1 + (len / 2) * uX;
-                                        const pZ = z1 + (len / 2) * uZ;
+                                        const midInnerS = (wSpan.sInnerStart + wSpan.sInnerEnd) / 2;
+                                        const pX = x1 + midInnerS * uX;
+                                        const pZ = z1 + midInnerS * uZ;
                                         const rot = Math.atan2(x1 - x2, z1 - z2);
                                         updateArchitecturalElement(activeArchElement.id, {
                                           wallId: w.id,
-                                          offset: 0,
+                                          offset: midInnerS - len / 2,
                                           position: [pX, activeArchElement.elevation + activeArchElement.height / 2, pZ],
                                           rotation: rot,
                                         });
@@ -2957,16 +2976,58 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                             );
                           })()}
 
-                          {/* Ajuste milimétrico de posición en el muro */}
-                          <SliderControl
-                            isLight={isLight}
-                            label="Posición en Muro (Desplazamiento cm)"
-                            value={Math.round(activeArchElement.offset || 0)}
-                            min={-maxArchOffset}
-                            max={maxArchOffset}
-                            step={1}
-                            onChange={(val) => updateArchitecturalElement(activeArchElement.id, { offset: val })}
-                          />
+                          {/* Ajuste milimétrico medido desde la cara interior izquierda del muro */}
+                          <div className="flex flex-col gap-1.5">
+                            <SliderControl
+                              isLight={isLight}
+                              label="Desde Cara Interior Izq. (cm)"
+                              value={Math.round(distFromLeft)}
+                              min={0}
+                              max={Math.max(0, Math.round(maxDistFromLeft))}
+                              step={1}
+                              onChange={(val) => updateArchitecturalElement(activeArchElement.id, { offset: distFromLeftToOffset(val) })}
+                            />
+                            <div className={`flex items-center justify-between text-[10px] font-mono px-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                              <span>Izq: {Math.round(distFromLeft)} cm</span>
+                              <span>Der: {Math.round(distFromRight)} cm</span>
+                              <span>Luz int: {Math.round(archSpan.innerLength)} cm</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => updateArchitecturalElement(activeArchElement.id, { offset: distFromLeftToOffset(0) })}
+                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                                    : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/10'
+                                }`}
+                              >
+                                Esq. Izq (0)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateArchitecturalElement(activeArchElement.id, { offset: distFromLeftToOffset(maxDistFromLeft / 2) })}
+                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                                    : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/10'
+                                }`}
+                              >
+                                Centro
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateArchitecturalElement(activeArchElement.id, { offset: distFromLeftToOffset(maxDistFromLeft) })}
+                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                                    : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/10'
+                                }`}
+                              >
+                                Esq. Der (0)
+                              </button>
+                            </div>
+                          </div>
                         </>
                       );
                     })()}

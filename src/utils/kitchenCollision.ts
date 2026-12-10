@@ -197,6 +197,124 @@ export function getWallInwardNormal(
   return [nX, nZ];
 }
 
+export interface WallInteriorSpan {
+  sInnerStart: number;
+  sInnerEnd: number;
+  innerLength: number;
+  wLen: number;
+  isStartOnLeft: boolean;
+}
+
+/**
+ * Calcula el tramo útil interior [sInnerStart, sInnerEnd] de un muro
+ * medido entre las caras interiores de los muros contiguos en sus extremos,
+ * e indica si `start` corresponde al extremo izquierdo visto desde el interior.
+ */
+export function getWallInteriorSpan(
+  wall: { id?: string; start: [number, number]; end: [number, number]; thickness?: number; isInterior?: boolean },
+  allWalls: Array<{ id?: string; start: [number, number]; end: [number, number]; thickness?: number; isInterior?: boolean }> = [],
+  roomPoly: [number, number][] = []
+): WallInteriorSpan {
+  const [x1, z1] = wall.start;
+  const [x2, z2] = wall.end;
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const wLen = Math.hypot(dx, dz);
+  if (wLen < 1) {
+    return { sInnerStart: 0, sInnerEnd: wLen, innerLength: wLen, wLen, isStartOnLeft: true };
+  }
+
+  const uX = dx / wLen;
+  const uZ = dz / wLen;
+  const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+  const tSelf = wall.thickness || 20;
+
+  // Visto desde el interior hacia la cara interior del muro (-n), la derecha del observador es (nZ, -nX).
+  // Si coincide con +u (start -> end), entonces start está a la izquierda y end a la derecha.
+  const isStartOnLeft = nZ * uX - nX * uZ >= 0;
+
+  const computeEndpointInset = (pt: [number, number], uDirX: number, uDirZ: number): number => {
+    let bestInset = 0;
+
+    for (const other of allWalls) {
+      if (wall.id && other.id && other.id === wall.id) continue;
+      const [ox1, oz1] = other.start;
+      const [ox2, oz2] = other.end;
+      const oLen = Math.hypot(ox2 - ox1, oz2 - oz1);
+      if (oLen < 1) continue;
+
+      const sameSeg =
+        (Math.hypot(ox1 - x1, oz1 - z1) < 0.5 && Math.hypot(ox2 - x2, oz2 - z2) < 0.5) ||
+        (Math.hypot(ox1 - x2, oz1 - z2) < 0.5 && Math.hypot(ox2 - x1, oz2 - z1) < 0.5);
+      if (sameSeg) continue;
+
+      const tOther = other.thickness || 20;
+      const distStart = Math.hypot(ox1 - pt[0], oz1 - pt[1]);
+      const distEnd = Math.hypot(ox2 - pt[0], oz2 - pt[1]);
+
+      if (distStart < 1.0 || distEnd < 1.0) {
+        // Dirección del muro vecino saliendo desde el vértice compartido
+        const vX = distStart < 1.0 ? (ox2 - ox1) / oLen : (ox1 - ox2) / oLen;
+        const vZ = distStart < 1.0 ? (oz2 - oz1) / oLen : (oz1 - oz2) / oLen;
+
+        // Solo si el muro vecino entra hacia el lado interior de este muro (esquina interior)
+        const dotInward = vX * nX + vZ * nZ;
+        if (dotInward > 0.05) {
+          const [onX, onZ] = getWallInwardNormal(ox1, oz1, ox2, oz2, roomPoly);
+          // Asegurar que la normal del vecino apunta hacia el interior de este muro (+uDir)
+          const otherNormalSign = onX * uDirX + onZ * uDirZ >= 0 ? 1 : -1;
+          const effOnX = onX * otherNormalSign;
+          const effOnZ = onZ * otherNormalSign;
+
+          // Intersección de ambas caras interiores:
+          // pt + (tSelf/2)*n + t*uDir = pt + (tOther/2)*effOn + k*v
+          const denom = uDirX * vZ - uDirZ * vX;
+          if (Math.abs(denom) > 1e-4) {
+            const dX = (tOther / 2) * effOnX - (tSelf / 2) * nX;
+            const dZ = (tOther / 2) * effOnZ - (tSelf / 2) * nZ;
+            const tIntersect = (dX * vZ - dZ * vX) / denom;
+            if (tIntersect > bestInset && tIntersect < wLen / 3) {
+              bestInset = tIntersect;
+            }
+          }
+        }
+      } else {
+        // Caso tabique interior cuyo extremo topa en el tramo intermedio de otro muro
+        const ouX = (ox2 - ox1) / oLen;
+        const ouZ = (oz2 - oz1) / oLen;
+        const sOther = (pt[0] - ox1) * ouX + (pt[1] - oz1) * ouZ;
+        if (sOther >= -1 && sOther <= oLen + 1) {
+          const projX = ox1 + sOther * ouX;
+          const projZ = oz1 + sOther * ouZ;
+          const distToLine = Math.hypot(pt[0] - projX, pt[1] - projZ);
+          if (distToLine < 1.0 && Math.abs(uDirX * ouX + uDirZ * ouZ) < 0.3) {
+            const inset = tOther / 2;
+            if (inset > bestInset && inset < wLen / 3) {
+              bestInset = inset;
+            }
+          }
+        }
+      }
+    }
+
+    return Math.round(bestInset * 100) / 100;
+  };
+
+  const startInset = computeEndpointInset([x1, z1], uX, uZ);
+  const endInset = computeEndpointInset([x2, z2], -uX, -uZ);
+
+  const sInnerStart = startInset;
+  const sInnerEnd = Math.max(sInnerStart + 10, wLen - endInset);
+
+  return {
+    sInnerStart,
+    sInnerEnd,
+    innerLength: Math.max(0, sInnerEnd - sInnerStart),
+    wLen,
+    isStartOnLeft,
+  };
+}
+
 export function getPillarBox2D(
   el: ArchitecturalElement,
   walls: any[] = [],
@@ -216,7 +334,9 @@ export function getPillarBox2D(
   let nX = 0;
   let nZ = 1;
 
-  const wall = el.wallId ? walls.find((w) => w.id === el.wallId) : null;
+  const wall = el.wallId
+    ? walls.find((w) => w.id === el.wallId || `wall_${w.id}` === el.wallId || w.id === `wall_${el.wallId}`)
+    : null;
   if (wall) {
     const [x1, z1] = wall.start;
     const [x2, z2] = wall.end;
@@ -238,7 +358,8 @@ export function getPillarBox2D(
       const pWallZ = wMidZ + offset * uZ;
 
       const wallThick = wall.thickness || 20;
-      const shiftNormal = Math.max(0, (depth - wallThick) / 2);
+      // Anclado a la cara interior del muro: su cara trasera queda a ras de wallThick/2
+      const shiftNormal = wallThick / 2 + depth / 2;
 
       cx = pWallX + nX * shiftNormal;
       cz = pWallZ + nZ * shiftNormal;
