@@ -104,7 +104,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   }, [providers, currentProviderId, currentProviderName]);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCat, setSelectedCat] = useState<'all' | 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles'>('all');
+  const [selectedCat, setSelectedCat] = useState<'all' | 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [selectedProviderFilter, setSelectedProviderFilter] = useState<string>(
     matchedProvider?.id || currentProviderId || 'all'
@@ -121,7 +121,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   const [selectedProviderId, setSelectedProviderId] = useState<string>(
     matchedProvider?.id || currentProviderId || (providers[0]?.id ?? 'prov-masisa')
   );
-  const [category, setCategory] = useState<'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles'>('maderas');
+  const [category, setCategory] = useState<'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera'>('maderas');
   const [finish, setFinish] = useState('Poro Sincronizado');
   const [thicknessMm, setThicknessMm] = useState<number>(18);
   const [sheetWidthM, setSheetWidthM] = useState<number>(1.83);
@@ -321,7 +321,8 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
         // Sincronizar catálogo 3D activo si está aprobado
         const currentApprovalStatus = existingTex?.approvalStatus || 'approved';
-        if (currentApprovalStatus === 'approved') {
+        const isWoodCountertop = category === 'cubiertas_madera';
+        if (currentApprovalStatus === 'approved' && !isWoodCountertop) {
           if (!isStone) {
             const closetStore = useClosetStore.getState();
             if (closetStore.customTextures) {
@@ -405,8 +406,10 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
         currentSelectedProvider.name.toLowerCase().includes('sysprotec') ||
         name.toLowerCase().includes('qstone');
 
+      const isWoodCountertopNew = category === 'cubiertas_madera';
+
       if (initialApprovalStatus === 'approved') {
-        if (!isStoneNew) {
+        if (!isStoneNew && !isWoodCountertopNew) {
           const closetStore = useClosetStore.getState();
           if (closetStore.customTextures) {
             closetStore.setCustomTextures([
@@ -414,7 +417,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               { id: newId, name: name.trim(), url: resolvedUrl },
             ]);
           }
-        } else {
+        } else if (isStoneNew) {
           const isSintered = name.toLowerCase().includes('sinteriz') || category === 'piedras_marmoles';
           useKitchenStore.getState().addQstoneCatalogItem({
             id: newId,
@@ -474,9 +477,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
         target.providerName?.toLowerCase().includes('qstone') ||
         target.providerName?.toLowerCase().includes('sysprotec');
 
+      const isWoodCountertop =
+        target.category === 'cubiertas_madera' ||
+        target.brand?.toLowerCase().includes('ignis terra');
+
       const closetStore = useClosetStore.getState();
       if (closetStore.customTextures) {
-        if (!isStone) {
+        if (!isStone && !isWoodCountertop) {
           closetStore.setCustomTextures([
             ...closetStore.customTextures.filter((t) => t.id !== target.id),
             { id: target.id, name: target.name, url: target.url },
@@ -703,6 +710,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             { id: 'solidos', label: 'Sólidos & Soft' },
             { id: 'hpl_autor', label: 'HPL Abet Laminati' },
             { id: 'piedras_marmoles', label: 'Piedras & Mármol' },
+            { id: 'cubiertas_madera', label: 'Cubiertas Auxiliares Madera' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -842,6 +850,10 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                       setThicknessMm(20);
                       setSheetWidthM(1.60);
                       setSheetHeightM(3.20);
+                    } else if (newCat === 'cubiertas_madera') {
+                      setThicknessMm(32);
+                      setSheetWidthM(1.00);
+                      setSheetHeightM(2.40);
                     } else {
                       setThicknessMm(18);
                       setSheetWidthM(1.83);
@@ -854,6 +866,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                   <option value="solidos">Sólidos & Soft Unicolores</option>
                   <option value="hpl_autor">HPL De Autor / Abet Laminati</option>
                   <option value="piedras_marmoles">Piedras, Mármol & Cementos</option>
+                  <option value="cubiertas_madera">Cubiertas Auxiliares / Madera Maciza</option>
                 </select>
               </div>
 

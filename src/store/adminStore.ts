@@ -112,7 +112,7 @@ export interface CustomTextureItem {
   name: string;
   code: string;
   brand: string;
-  category: 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles';
+  category: 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera';
   finish: string;
   sheetFormat: string;
   priceM2Clp: number;
@@ -132,6 +132,11 @@ export interface CustomTextureItem {
   thicknessMm?: number;
   sheetWidthM?: number;
   sheetHeightM?: number;
+  // Metadatos técnicos adicionales (paneles de madera maciza / finger-joint)
+  weightKg?: number;
+  materialSpecies?: string;
+  style?: string;
+  characteristics?: string;
   // Stock disponible en inventario (planchas / unidades)
   stock?: number;
   // Campos de Ofertas Promocionales
@@ -1156,6 +1161,20 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     supplier: 'Sika Chile',
     stockRef: 180,
     notes: 'Barrera de agua y vapor en solera basal'
+  },
+
+  // --- FIJACIÓN CUBIERTA AUXILIAR DE MADERA ---
+  {
+    id: 'angulo-fijacion-cubierta-aux',
+    category: 'herrajes',
+    name: 'Ángulo Metálico de Fijación Cubierta Auxiliar (Acero Negro)',
+    code: 'HER-ANG-CAUX-NEG',
+    spec: 'Escuadra estructural en L acero negro mate perforado/ranurado para fijación inferior de cubierta 32mm a mueble base o isla',
+    unit: 'Unid.',
+    priceClp: 6900,
+    supplier: 'Herrajes Estructurales',
+    stockRef: 120,
+    notes: 'Instalación inferior oculta contra costado/respaldo del mueble con tornillos a tablero 32mm y mueble'
   },
 
   // --- TIRADORES Y MANILLAS DE CATÁLOGO ---
@@ -2447,6 +2466,35 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
 
 export const DEFAULT_CUSTOM_TEXTURES: CustomTextureItem[] = [
   {
+    id: 'tex-ignis-terra-lenga-32',
+    name: 'Panel Lenga Natural EGP Finger 32mm',
+    code: 'PANELFJD3210002400',
+    brand: 'Ignis Terra',
+    category: 'cubiertas_madera',
+    finish: 'Crudo · Lijado ambas caras grado 100 (corte sierra escuadradora doble)',
+    sheetFormat: '1.00 x 2.40 m (2.40 m²)',
+    thicknessMm: 32,
+    sheetWidthM: 1.0,
+    sheetHeightM: 2.4,
+    weightKg: 45,
+    materialSpecies: 'Lenga',
+    style: 'Natural EGP FINGER (Encolado de canto y de punta)',
+    characteristics:
+      'Panel que incorpora piezas con mayor presencia de tonalidades café, además, nudos cerrados, nudos abiertos retapados por una cara y otras naturalidades propias de la madera',
+    priceM2Clp: 116792,
+    priceSheetClp: 280300,
+    url: '/textures/ignis-terra-lenga-finger.jpg',
+    previewUrl: '/textures/ignis-terra-lenga-finger.jpg',
+    active: true,
+    createdAt: '2026-12-10',
+    approvalStatus: 'approved',
+    providerId: 'prov-ignis-terra',
+    providerName: 'Ignis Terra',
+    commissionPercentage: 15,
+    providerNetPriceClp: 238255,
+    stock: 20
+  },
+  {
     id: 'tex-abet-2831',
     name: 'Broccato 2831',
     code: 'SAP 2831',
@@ -2708,6 +2756,17 @@ export const DEFAULT_CUSTOM_TEXTURES: CustomTextureItem[] = [
 
 export const DEFAULT_PROVIDERS: ProviderItem[] = [
   {
+    id: 'prov-ignis-terra',
+    name: 'Ignis Terra',
+    rut: '',
+    email: 'contacto@ignisterra.cl',
+    phone: '',
+    address: 'Chile',
+    commissionPercentage: 15,
+    active: true,
+    createdAt: '2026-12-10'
+  },
+  {
     id: 'prov-masisa',
     name: 'Masisa Chile',
     rut: '96.540.120-K',
@@ -2774,7 +2833,8 @@ export function textureToSupplyItem(tex: CustomTextureItem): SupplyItem {
     tex.brand?.toLowerCase().includes('qstone') ||
     tex.brand?.toLowerCase().includes('sysprotec');
   const isHpl = tex.category === 'hpl_autor' || tex.brand?.toLowerCase().includes('abet');
-  const category: SupplyCategory = isStone ? 'cubiertas_qstone' : 'melamina';
+  const isWoodCountertop = tex.category === 'cubiertas_madera' || tex.brand?.toLowerCase().includes('ignis terra');
+  const category: SupplyCategory = isStone ? 'cubiertas_qstone' : isWoodCountertop ? 'madera' : 'melamina';
 
   const thicknessStr = tex.thicknessMm ? `${tex.thicknessMm}mm ` : '';
   const unit = isStone
@@ -3227,7 +3287,7 @@ function syncTexturesTo3DStores(textures: CustomTextureItem[]) {
     const closetStore = useClosetStore.getState();
     if (closetStore && typeof closetStore.setCustomTextures === 'function') {
       const approvedNonStone = textures
-        .filter((t) => t.active && (t.approvalStatus === 'approved' || !t.approvalStatus) && !isStoneTextureItem(t) && t.url)
+        .filter((t) => t.active && (t.approvalStatus === 'approved' || !t.approvalStatus) && !isStoneTextureItem(t) && t.category !== 'cubiertas_madera' && t.url)
         .map((t) => ({ id: t.id, name: t.name, url: t.url }));
       closetStore.setCustomTextures(approvedNonStone);
     }

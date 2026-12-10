@@ -34,8 +34,13 @@ import {
 import { MepPoint, MepClash, MepPresetType, MEP_PRESETS } from '../types/mep';
 import { generateDefaultMepPoints, calculateMepPositionOnWall } from '../utils/mepGeometry';
 import { KitchenHandleConfig, DEFAULT_HANDLE_CONFIG } from '../types/handle';
+import {
+  AuxiliaryCountertopItem,
+  AuxiliaryCountertopShape,
+  createDefaultAuxiliaryCountertop,
+} from '../types/auxiliaryCountertop';
 
-export type { IslandBackConfig, KitchenHandleConfig };
+export type { IslandBackConfig, KitchenHandleConfig, AuxiliaryCountertopItem };
 export { DEFAULT_ISLAND_BACK_CONFIG, DEFAULT_HANDLE_CONFIG };
 
 
@@ -344,6 +349,8 @@ interface KitchenState {
   draggingWallId: string | null;
   countertopConfig: CountertopConfig;
   islandBackConfig: IslandBackConfig;
+  auxiliaryCountertops: AuxiliaryCountertopItem[];
+  activeAuxCountertopId: string | null;
   qstoneCatalog: QstoneProductItem[];
   handleConfig: KitchenHandleConfig;
   activeDecoWallId: string | null;
@@ -395,6 +402,10 @@ interface KitchenState {
   applyGlobalTexture: (part: 'structure' | 'doors' | 'drawerFronts' | 'drawerInner' | 'shelves' | 'back' | 'socle' | 'islandBack' | 'coverPanels' | 'all', url: string, mat: 'melamina' | 'hpl' | 'durolac', thicknessMm?: number) => void;
   setCountertopConfig: (config: Partial<CountertopConfig>) => void;
   setIslandBackConfig: (updates: Partial<IslandBackConfig>) => void;
+  addAuxiliaryCountertop: (shape: AuxiliaryCountertopShape, targetRunId?: string | null) => string;
+  updateAuxiliaryCountertop: (id: string, updates: Partial<AuxiliaryCountertopItem>) => void;
+  removeAuxiliaryCountertop: (id: string) => void;
+  setActiveAuxCountertopId: (id: string | null) => void;
   setCountertopSink: (model: SinkModelId, cabinetId?: string | null) => { success: boolean; error?: string };
   setCountertopCooktop: (model: CooktopModelId, cabinetId?: string | null) => { success: boolean; error?: string };
   updateQstoneCatalogItemPrice: (id: string, priceM2Clp: number) => void;
@@ -920,6 +931,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   draggingWallId: null,
   countertopConfig: DEFAULT_COUNTERTOP_CONFIG,
   islandBackConfig: DEFAULT_ISLAND_BACK_CONFIG,
+  auxiliaryCountertops: [],
+  activeAuxCountertopId: null,
   qstoneCatalog: DEFAULT_QSTONE_CATALOG,
   handleConfig: DEFAULT_HANDLE_CONFIG,
   activeDecoWallId: null,
@@ -1319,11 +1332,12 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
     }),
   setActiveCabinet: (id) =>
     set((state) => {
-      if (state.activeCabinetId === id && (!id || (!state.activeArchElementId && !state.activeWallId))) return state;
+      if (state.activeCabinetId === id && (!id || (!state.activeArchElementId && !state.activeWallId && !state.activeAuxCountertopId))) return state;
       return {
         activeCabinetId: id,
         activeArchElementId: id ? null : state.activeArchElementId,
         activeWallId: id ? null : state.activeWallId,
+        activeAuxCountertopId: id ? null : state.activeAuxCountertopId,
       };
     }),
   addArchitecturalElement: (el) =>
@@ -1408,11 +1422,12 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   })),
   setActiveArchElement: (id) =>
     set((state) => {
-      if (state.activeArchElementId === id && (!id || (!state.activeCabinetId && !state.activeWallId))) return state;
+      if (state.activeArchElementId === id && (!id || (!state.activeCabinetId && !state.activeWallId && !state.activeAuxCountertopId))) return state;
       return {
         activeArchElementId: id,
         activeCabinetId: id ? null : state.activeCabinetId,
         activeWallId: id ? null : state.activeWallId,
+        activeAuxCountertopId: id ? null : state.activeAuxCountertopId,
       };
     }),
   moveArchElementTransient: (id, updates) =>
@@ -2569,6 +2584,38 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
     return {};
   }),
 
+  addAuxiliaryCountertop: (shape, targetRunId = null) => {
+    const existing = get().auxiliaryCountertops || [];
+    const created = createDefaultAuxiliaryCountertop(shape, targetRunId, existing.length);
+    set((state) => ({
+      auxiliaryCountertops: [...(state.auxiliaryCountertops || []), created],
+      activeAuxCountertopId: created.id,
+      activeCabinetId: null,
+      activeArchElementId: null,
+      activeWallId: null,
+      toolMode: 'select',
+    }));
+    return created.id;
+  },
+  updateAuxiliaryCountertop: (id, updates) =>
+    set((state) => ({
+      auxiliaryCountertops: (state.auxiliaryCountertops || []).map((item) =>
+        item.id === id ? { ...item, ...updates } : item
+      ),
+    })),
+  removeAuxiliaryCountertop: (id) =>
+    set((state) => ({
+      auxiliaryCountertops: (state.auxiliaryCountertops || []).filter((item) => item.id !== id),
+      activeAuxCountertopId: state.activeAuxCountertopId === id ? null : state.activeAuxCountertopId,
+    })),
+  setActiveAuxCountertopId: (id) =>
+    set((state) => ({
+      activeAuxCountertopId: id,
+      activeCabinetId: id ? null : state.activeCabinetId,
+      activeArchElementId: id ? null : state.activeArchElementId,
+      activeWallId: id ? null : state.activeWallId,
+    })),
+
   resetKitchen: () => {
     const defaultRoom: RoomConfig = {
       type: 'rectangular',
@@ -2595,6 +2642,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       drawingStart: null,
       countertopConfig: DEFAULT_COUNTERTOP_CONFIG,
       islandBackConfig: DEFAULT_ISLAND_BACK_CONFIG,
+      auxiliaryCountertops: [],
+      activeAuxCountertopId: null,
       handleConfig: DEFAULT_HANDLE_CONFIG,
       mepPoints: [],
       activeMepId: null,

@@ -17,6 +17,11 @@ import {
   detectContinuousCabinetRuns,
   computeLateralRegruesoDropCm,
 } from './countertopNesting';
+import {
+  getAvailableRunsForAuxCountertop,
+  resolveAuxiliaryCountertopGeometry,
+} from './auxiliaryCountertopGeometry';
+import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
 
 // Parámetros técnicos de herrajes según marca (igualados con el configurador de closets)
 export const HARDWARE_SPECS = {
@@ -3391,6 +3396,74 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
             Unidad: 'Unidades',
             Detalles: 'Fijación posterior para frentes de 15/18mm'
         });
+    }
+
+    // CUBIERTAS AUXILIARES DE MADERA (IGNIS TERRA LENGA 32mm + ÁNGULOS METÁLICOS L INFERIORES)
+    const auxCountertops = kState.auxiliaryCountertops || [];
+    if (auxCountertops.length > 0) {
+        const auxRuns = getAvailableRunsForAuxCountertop(
+            cabinets,
+            kState.countertopConfig,
+            kState.walls,
+            kState.architecturalElements,
+            kState.roomConfig,
+            kState.islandBackConfig
+        );
+
+        let totalPanels = 0;
+        let totalBrackets = 0;
+        let totalAuxScrews = 0;
+        let totalMetalFrames = 0;
+        const pieceDescriptions: string[] = [];
+
+        auxCountertops.forEach((aux) => {
+            const res = resolveAuxiliaryCountertopGeometry(aux, auxRuns, kState.islandBackConfig);
+            if (!res) return;
+            totalPanels += res.estimatedPanelsCount;
+            totalBrackets += res.bracketsCount;
+            totalAuxScrews += res.screwsCount;
+            if (res.hasMetalFrame) totalMetalFrames += 1;
+            res.woodPiecesMm.forEach((p) => {
+                pieceDescriptions.push(`${p.name}: ${p.lengthMm}×${p.widthMm}×${p.thicknessMm}mm`);
+            });
+        });
+
+        if (totalPanels > 0) {
+            hardware.push({
+                Categoria: 'Cubierta Auxiliar',
+                Item: `${IGNIS_TERRA_LENGA_SPECS.name} (${IGNIS_TERRA_LENGA_SPECS.providerName} · ${IGNIS_TERRA_LENGA_SPECS.code})`,
+                Cantidad: totalPanels,
+                Unidad: 'Paneles (32×1000×2400mm)',
+                Detalles: `Lenga Natural EGP Finger Crudo (45 kg/panel). Despiece: ${pieceDescriptions.join(' | ')}`
+            });
+        }
+        if (totalBrackets > 0) {
+            hardware.push({
+                Categoria: 'Herrajes Cubierta Auxiliar',
+                Item: 'Ángulo Metálico de Fijación Cubierta Auxiliar (Acero Negro)',
+                Cantidad: totalBrackets,
+                Unidad: 'Unidades',
+                Detalles: 'Escuadra estructural en L fijada por cara inferior al costado/respaldo del mueble base o isla'
+            });
+        }
+        if (totalAuxScrews > 0) {
+            hardware.push({
+                Categoria: 'Insumos',
+                Item: 'Tornillos Fijación Ángulos Cubierta Auxiliar 4x30mm / 4x25mm',
+                Cantidad: totalAuxScrews,
+                Unidad: 'Unidades',
+                Detalles: '6 tornillos por ángulo metálico L (3 a mueble + 3 a tablero madera 32mm)'
+            });
+        }
+        if (totalMetalFrames > 0) {
+            hardware.push({
+                Categoria: 'Herrajes Cubierta Auxiliar',
+                Item: 'Marco Metálico Apoyo Extremo Cubierta Auxiliar (Acero Negro Mate)',
+                Cantidad: totalMetalFrames,
+                Unidad: 'Unidades',
+                Detalles: 'Pata marco tubular 40×40mm en extremo libre de mesa comedor'
+            });
+        }
     }
 
     return hardware;

@@ -26,6 +26,8 @@ import { RoomPlannerModal } from '../components/kitchen/RoomPlannerModal';
 import { ResetConfirmModal } from '../components/kitchen/ResetConfirmModal';
 import { RoomFinishesSection } from '../components/kitchen/RoomFinishesSection';
 import { IslandBackPanelConfigSection } from '../components/kitchen/IslandBackPanelConfigSection';
+import { AuxiliaryCountertopPanel } from '../components/kitchen/AuxiliaryCountertopPanel';
+import { getAvailableRunsForAuxCountertop } from '../utils/auxiliaryCountertopGeometry';
 import { KitchenModuleContextMenu } from '../components/kitchen/KitchenModuleContextMenu';
 import { SaveProjectModal } from '../components/common/SaveProjectModal';
 import { CountertopConfigModal } from '../components/kitchen/CountertopConfigModal';
@@ -126,7 +128,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
   const isLight = theme === 'light';
 
-  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, mepPoints, handleConfig, undo, redo, canUndo, canRedo } = useKitchenStore();
+  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, auxiliaryCountertops, activeAuxCountertopId, addAuxiliaryCountertop, removeAuxiliaryCountertop, setActiveAuxCountertopId, mepPoints, handleConfig, undo, redo, canUndo, canRedo } = useKitchenStore();
 
   const [isBackofficeOpen, setIsBackofficeOpen] = useState(false);
   const [backofficeInitialTab, setBackofficeInitialTab] = useState<AiBackofficeTab | undefined>(undefined);
@@ -172,6 +174,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     differentiateMargins,
     cabinets,
     countertopConfig,
+    auxiliaryCountertops,
     roomConfig,
     walls,
   ]);
@@ -266,11 +269,32 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     state.setToolMode('select');
   };
 
+  const handleInsertAuxiliaryCountertop = (shape: 'straight' | 'l_shape') => {
+    setViewMode('3d');
+    const state = useKitchenStore.getState();
+    const runs = getAvailableRunsForAuxCountertop(
+      state.cabinets,
+      state.countertopConfig,
+      state.walls,
+      state.architecturalElements,
+      state.roomConfig,
+      state.islandBackConfig
+    );
+    if (runs.length === 0) {
+      alert('Primero agrega al menos un Mueble Base o una Isla en la escena para adherir una Cubierta Auxiliar.');
+      return;
+    }
+    addAuxiliaryCountertop(shape, runs[0].id);
+    setIsRightSidebarCollapsed(false);
+    setRightTab('module');
+  };
+
   const [moduleAccordions, setModuleAccordions] = useState<Record<string, boolean>>({
     bases: false,
     torres: false,
     murales: false,
     isla: false,
+    cubierta_auxiliar: false,
     closets: false,
     arch: false,
     deco: false,
@@ -284,6 +308,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         torres: false,
         murales: false,
         isla: false,
+        cubierta_auxiliar: false,
         closets: false,
         arch: false,
         deco: false,
@@ -1881,10 +1906,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                      const torresHasMatch = !searchQ || ['1 pta larga', '2 ptas', 'torre horno', 'torre hornos', 'despensa cajones', 'nicho micro', 'repisas a la vista', 'torre repisas', 'botellero despensa', 'despensa 2 puertas', 'torres'].some(s => s.includes(searchQ));
                      const muralesHasMatch = !searchQ || ['aéreo 1 puerta', 'aéreo 2 puertas', 'pta elevable', 'doble pta', 'nicho micro', 'repisas', 'esquinero', 'botellero', 'new flow 60', 'murales'].some(s => s.includes(searchQ));
                      const islaHasMatch = !searchQ || ['isla 2 olleros', 'isla 4 cajones', 'isla 2 caj', 'isla 1 puerta', 'isla 2 puertas', 'isla lavaplatos', 'lavaplatos', 'isla encimera', 'encimera', 'botellero isla', 'isla'].some(s => s.includes(searchQ));
+                     const cubiertaAuxHasMatch = !searchQ || ['cubierta auxiliar', 'mesa comedor', 'madera', 'lenga', 'ignis terra', 'mesa recta', 'mesa en l', 'barra'].some(s => s.includes(searchQ));
                      const closetsHasMatch = !searchQ || ['barra + maletero', 'mixto', 'lencero', 'cajonera', 'clóset 2 puertas', 'walk-in', 'cajones ocultos', 'closet', 'ropéro'].some(s => s.includes(searchQ));
                      const archHasMatch = !searchQ || ['puerta', 'ventana', 'pilar', 'muro corto', 'arquitectónicos'].some(s => s.includes(searchQ));
                      const decoHasMatch = !searchQ || ['cocina fdv 90', 'refrigerador sbs', 'campana fdv conic 90', 'planta interior', 'lavavajillas', 'decoración'].some(s => s.includes(searchQ));
-                     const hasAnyMatch = basesHasMatch || torresHasMatch || muralesHasMatch || islaHasMatch || closetsHasMatch || archHasMatch || decoHasMatch;
+                     const hasAnyMatch = basesHasMatch || torresHasMatch || muralesHasMatch || islaHasMatch || cubiertaAuxHasMatch || closetsHasMatch || archHasMatch || decoHasMatch;
 
                      return (
                        <>
@@ -2001,6 +2027,42 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              {matchesQ('Isla Lavaplatos (2 Puertas)') && <ToolButton isLight={isLight} active={toolMode === 'place_island_sink_2_doors'} onClick={() => handleInsertModule('place_island_sink_2_doors')} previewToolId="place_base_sink_2_doors" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Isla Lavaplatos (2 Puertas)" />}
                              {matchesQ('Isla Encimera (3 Cajones, 1° Fijo)') && <ToolButton isLight={isLight} active={toolMode === 'place_island_cooktop_3_drawers'} onClick={() => handleInsertModule('place_island_cooktop_3_drawers')} previewToolId="place_base_cooktop_3_drawers" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Isla Encimera (3 Cajones, 1° Fijo)" />}
                              {matchesQ('Botellero Isla') && <ToolButton isLight={isLight} active={toolMode === 'place_island_wine_rack'} onClick={() => handleInsertModule('place_island_wine_rack')} previewToolId="place_island_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<Wine size={14}/>} label="Botellero Isla" />}
+                           </ModuleCategoryAccordion>
+                         )}
+
+                         {/* Cubierta Auxiliar (Madera Ignis Terra — Mesas Comedor adheridas a Base/Isla) */}
+                         {cubiertaAuxHasMatch && (
+                           <ModuleCategoryAccordion
+                             id="cubierta_auxiliar"
+                             title="Cubierta Auxiliar"
+                             count={2}
+                             icon={<Layers size={14} />}
+                             isOpen={Boolean(moduleAccordions.cubierta_auxiliar || searchQ)}
+                             onToggle={() => toggleModuleAccordion('cubierta_auxiliar')}
+                             hasActiveTool={Boolean(activeAuxCountertopId)}
+                             isLight={isLight}
+                           >
+                             {matchesQ('Mesa Recta (Costado)') && (
+                               <ToolButton
+                                 isLight={isLight}
+                                 active={false}
+                                 onClick={() => handleInsertAuxiliaryCountertop('straight')}
+                                 icon={<Maximize2 size={14} />}
+                                 label="Mesa Recta (Costado)"
+                               />
+                             )}
+                             {matchesQ('Mesa en L (2 Caras)') && (
+                               <ToolButton
+                                 isLight={isLight}
+                                 active={false}
+                                 onClick={() => handleInsertAuxiliaryCountertop('l_shape')}
+                                 icon={<LayoutGrid size={14} />}
+                                 label="Mesa en L (2 Caras)"
+                               />
+                             )}
+                             <div className={`px-2 py-1 text-[10px] leading-tight ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                               Panel Lenga Ignis Terra 32mm (100×240 cm) + ángulos L
+                             </div>
                            </ModuleCategoryAccordion>
                          )}
 
@@ -2180,6 +2242,59 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                }`}>
                                  {cab.type === 'base' ? 'Base' : cab.type === 'tall' ? 'Torre' : cab.type === 'wall' ? 'Aéreo' : cab.type === 'island' ? 'Isla' : 'Equipamiento'}
                                </span>
+                             </div>
+                           </div>
+                         );
+                       })}
+                     </div>
+                   )}
+
+                   {/* Cubiertas Auxiliares en Escena */}
+                   {auxiliaryCountertops && auxiliaryCountertops.length > 0 && (
+                     <div className="flex flex-col gap-2 pt-2 border-t border-white/10">
+                       <div className={`text-[10px] uppercase font-bold tracking-widest ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
+                         Cubiertas Auxiliares ({auxiliaryCountertops.length})
+                       </div>
+                       {auxiliaryCountertops.map((aux) => {
+                         const isSelected = aux.id === activeAuxCountertopId;
+                         return (
+                           <div
+                             key={aux.id}
+                             onClick={() => {
+                               setActiveAuxCountertopId(isSelected ? null : aux.id);
+                               if (!isSelected) {
+                                 setIsRightSidebarCollapsed(false);
+                                 setRightTab('module');
+                               }
+                             }}
+                             className={`p-3 rounded-xl border transition-all cursor-pointer flex flex-col gap-1.5 ${
+                               isSelected
+                                 ? isLight
+                                   ? 'bg-orange-50 border-orange-500 shadow-[0_0_12px_rgba(249,115,22,0.25)]'
+                                   : 'bg-orange-500/15 border-orange-500 shadow-[0_0_12px_rgba(249,115,22,0.25)]'
+                                 : isLight
+                                   ? 'bg-white border-slate-200 hover:border-slate-300'
+                                   : 'bg-[#18181b] border-white/10 hover:border-white/20'
+                             }`}
+                           >
+                             <div className="flex items-center justify-between gap-2">
+                               <span className={`text-xs font-bold truncate ${isLight ? 'text-slate-800' : 'text-zinc-100'}`}>
+                                 {aux.name}
+                               </span>
+                               <button
+                                 onClick={(e) => {
+                                   e.stopPropagation();
+                                   removeAuxiliaryCountertop(aux.id);
+                                 }}
+                                 title="Eliminar cubierta auxiliar"
+                                 className="p-1 rounded text-slate-400 hover:text-rose-500 transition-colors"
+                               >
+                                 <Trash2 size={13} />
+                               </button>
+                             </div>
+                             <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                               <span>{aux.lengthCm} × {aux.widthCm} cm · H:{aux.heightCm}</span>
+                               <span className="uppercase">{aux.shape === 'l_shape' ? 'En L' : 'Recta'}</span>
                              </div>
                            </div>
                          );
@@ -2505,6 +2620,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         )}
         {rightTab === 'module' && (
           <div>
+            {activeAuxCountertopId && (
+              <div className="mb-4">
+                <AuxiliaryCountertopPanel isLight={isLight} />
+              </div>
+            )}
             {activeWallId && activeWall ? (
               <div className="mb-4">
                 <h2 className={isLight ? "text-xs uppercase tracking-wider text-orange-600 font-bold mb-3 mt-4 first:mt-0" : sectionTitle}>Propiedades de Muro</h2>

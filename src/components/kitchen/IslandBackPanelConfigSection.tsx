@@ -47,7 +47,7 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
 
   // Catálogo unificado de texturas del configurador
   const activeApprovedAdminTextures = (adminTextures || [])
-    .filter((t) => t.active && (t.approvalStatus === 'approved' || !t.approvalStatus))
+    .filter((t) => t.active && (t.approvalStatus === 'approved' || !t.approvalStatus) && t.category !== 'cubiertas_madera' && t.category !== 'piedras_marmoles')
     .map((t) => ({
       id: t.id,
       name: `${t.brand ? t.brand + ' ' : ''}${t.name}`,

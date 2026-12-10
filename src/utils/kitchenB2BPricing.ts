@@ -3,6 +3,11 @@ import { useKitchenStore, CabinetType } from '../store/kitchenStore';
 import { useAdminStore, ManufacturingRateConfig, SupplyItem, getEffectiveSupplyPrice } from '../store/adminStore';
 import { generateKitchenPartsList, generateKitchenHardwareList } from './kitchenManufacturing';
 import { generateCountertopPieces } from './countertopNesting';
+import {
+  getAvailableRunsForAuxCountertop,
+  resolveAuxiliaryCountertopGeometry,
+} from './auxiliaryCountertopGeometry';
+import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
 
 export interface B2BQuoteItem {
   category: 'tableros' | 'tapacantos' | 'herrajes' | 'manufactura' | 'cubierta' | 'armado' | 'decoracion';
@@ -163,8 +168,8 @@ export function calculateKitchenDualQuote(
     const itemLower = hw.Item.toLowerCase();
     const catLower = hw.Categoria.toLowerCase();
 
-    // Los tableros y planchas se cuantifican y cotizan en la categoría de tableros
-    if (catLower === 'tableros' || itemLower.includes('plancha')) {
+    // Los tableros, planchas y paneles de cubierta auxiliar se cuantifican en sus respectivas categorías
+    if (catLower === 'tableros' || itemLower.includes('plancha') || catLower === 'cubierta auxiliar') {
       return;
     }
 
@@ -422,6 +427,13 @@ export function calculateKitchenDualQuote(
         unitPrice = match ? getEffectiveSupplyPrice(match) : 150000;
       }
     }
+    // 14.5 ÁNGULOS Y SOPORTES DE CUBIERTA AUXILIAR
+    else if (itemLower.includes('ángulo metálico') || itemLower.includes('angulo metalico')) {
+      const match = supplies.find((s) => s.id === 'angulo-fijacion-cubierta-aux');
+      unitPrice = match ? getEffectiveSupplyPrice(match) : 6900;
+    } else if (itemLower.includes('marco metálico apoyo') || itemLower.includes('marco metalico apoyo')) {
+      unitPrice = 65000;
+    }
     // 15. COINCIDENCIA POR DEFECTO EN CATÁLOGO GENERAL
     else {
       const match = supplies.find((s) => s.name.toLowerCase().includes(itemLower) || itemLower.includes(s.name.toLowerCase()));
@@ -520,6 +532,56 @@ export function calculateKitchenDualQuote(
       unitCostClp: subtotalCountertopClp,
       totalCostClp: subtotalCountertopClp,
     });
+  }
+
+  // 8.2 CUBIERTAS AUXILIARES DE MADERA (IGNIS TERRA LENGA 32mm)
+  const auxCountertops = kState.auxiliaryCountertops || [];
+  if (auxCountertops.length > 0) {
+    try {
+      const auxRuns = getAvailableRunsForAuxCountertop(
+        cabinets,
+        kState.countertopConfig,
+        kState.walls,
+        kState.architecturalElements,
+        kState.roomConfig,
+        kState.islandBackConfig
+      );
+      let auxTotalPanels = 0;
+      let auxTotalAreaM2 = 0;
+      let auxUnitPanelPrice: number = IGNIS_TERRA_LENGA_SPECS.priceSheetClp;
+      let auxMaterialLabel: string = `${IGNIS_TERRA_LENGA_SPECS.name} (${IGNIS_TERRA_LENGA_SPECS.providerName})`;
+
+      auxCountertops.forEach((aux) => {
+        const res = resolveAuxiliaryCountertopGeometry(aux, auxRuns, kState.islandBackConfig);
+        if (!res) return;
+        auxTotalPanels += res.estimatedPanelsCount;
+        auxTotalAreaM2 += res.totalWoodAreaM2;
+        const texMatch = (adminState.textures || []).find((t) => t.id === aux.materialTextureId);
+        if (texMatch) {
+          auxMaterialLabel = `${texMatch.name} (${texMatch.brand || texMatch.providerName || 'Ignis Terra'})`;
+          const supMatch = supplies.find((s) => s.id === `sup-${texMatch.id}` || s.code === texMatch.code);
+          auxUnitPanelPrice = supMatch
+            ? getEffectiveSupplyPrice(supMatch)
+            : texMatch.priceSheetClp || IGNIS_TERRA_LENGA_SPECS.priceSheetClp;
+        }
+      });
+
+      if (auxTotalPanels > 0) {
+        const auxWoodCostClp = auxTotalPanels * auxUnitPanelPrice;
+        subtotalCountertopClp += auxWoodCostClp;
+        b2bItems.push({
+          category: 'cubierta',
+          name: `Cubierta Auxiliar Madera — ${auxMaterialLabel}`,
+          detail: `${auxCountertops.length} cubierta(s) auxiliar(es) · ${auxTotalAreaM2.toFixed(2)} m² netos (${auxTotalPanels} panel(es) 32×1000×2400 mm)`,
+          qty: auxTotalPanels,
+          unit: 'Paneles (1.00×2.40m)',
+          unitCostClp: auxUnitPanelPrice,
+          totalCostClp: auxWoodCostClp,
+        });
+      }
+    } catch (e) {
+      console.warn('Error calculando cubierta auxiliar en cotización B2B:', e);
+    }
   }
 
   // 8.5 INSUMOS DE DECORACIÓN Y REMODELACIÓN ESPACIAL

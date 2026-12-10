@@ -14,6 +14,10 @@ import { KitchenB2BQuoteModal } from './kitchen/KitchenB2BQuoteModal';
 import { ExportBimModal } from './kitchen/ExportBimModal';
 import { getFriendlyColorName } from '../utils/colorNames';
 import { generateCountertopPieces } from '../utils/countertopNesting';
+import {
+  getAvailableRunsForAuxCountertop,
+  resolveAuxiliaryCountertopGeometry,
+} from '../utils/auxiliaryCountertopGeometry';
 import { calculateCncMachiningForPart } from '../utils/kitchenCncMachining';
 import { downloadPartDxfFile, downloadAllPartsDxf, downloadKitchenDxfZip } from '../utils/kitchenCncDxf';
 import {
@@ -4616,6 +4620,102 @@ export function KitchenBlueprint({
                           </g>
                         );
                       })}
+
+                      {/* Cubiertas Auxiliares de Madera en Planta (Ignis Terra 32mm + proyección ángulos L) */}
+                      {(() => {
+                        const auxItems = kState.auxiliaryCountertops || [];
+                        if (auxItems.length === 0) return null;
+                        const auxRuns = getAvailableRunsForAuxCountertop(
+                          realCabinets,
+                          kState.countertopConfig,
+                          kState.walls,
+                          kState.architecturalElements,
+                          kState.roomConfig,
+                          kState.islandBackConfig
+                        );
+                        return auxItems.map((aux) => {
+                          const res = resolveAuxiliaryCountertopGeometry(aux, auxRuns, kState.islandBackConfig);
+                          if (!res) return null;
+                          const cos = Math.cos(res.groupRotationY);
+                          const sin = Math.sin(res.groupRotationY);
+                          const localToWorldXZ = (lx: number, lz: number): [number, number] => [
+                            res.groupPosition[0] + lx * cos + lz * sin,
+                            res.groupPosition[2] - lx * sin + lz * cos,
+                          ];
+
+                          return (
+                            <g key={`bp-aux-${aux.id}`}>
+                              {res.slabs.map((slab) => {
+                                const [cx, , cz] = slab.center;
+                                const hx = slab.size[0] / 2;
+                                const hz = slab.size[2] / 2;
+                                const cornersWorld = [
+                                  localToWorldXZ(cx - hx, cz - hz),
+                                  localToWorldXZ(cx + hx, cz - hz),
+                                  localToWorldXZ(cx + hx, cz + hz),
+                                  localToWorldXZ(cx - hx, cz + hz),
+                                ];
+                                const pts = cornersWorld
+                                  .map(([wx, wz]) => `${toSvgX(wx)},${toSvgY(wz)}`)
+                                  .join(' ');
+                                const [centerWx, centerWz] = localToWorldXZ(cx, cz);
+                                const cSvgX = toSvgX(centerWx);
+                                const cSvgY = toSvgY(centerWz);
+                                const lenMm = Math.round(Math.max(slab.size[0], slab.size[2]) * 10);
+                                const widMm = Math.round(Math.min(slab.size[0], slab.size[2]) * 10);
+
+                                return (
+                                  <g key={`bp-aux-slab-${slab.id}`}>
+                                    <polygon
+                                      points={pts}
+                                      fill="#fef3c7"
+                                      fillOpacity="0.88"
+                                      stroke="#92400e"
+                                      strokeWidth="1.25"
+                                    />
+                                    <text
+                                      x={cSvgX}
+                                      y={cSvgY - 1}
+                                      fontSize="5.5"
+                                      fontWeight="bold"
+                                      fill="#78350f"
+                                      textAnchor="middle"
+                                    >
+                                      CUB. AUX. LENGA 32mm
+                                    </text>
+                                    <text
+                                      x={cSvgX}
+                                      y={cSvgY + 5.5}
+                                      fontSize="5"
+                                      fill="#92400e"
+                                      textAnchor="middle"
+                                    >
+                                      {lenMm}×{widMm}mm (NPT +{(aux.heightCm / 100).toFixed(2)}m)
+                                    </text>
+                                  </g>
+                                );
+                              })}
+                              {/* Proyección segmentada de ángulos metálicos L inferiores */}
+                              {res.brackets.map((brk) => {
+                                const [bx, , bz] = brk.position;
+                                const [wx, wz] = localToWorldXZ(bx, bz);
+                                return (
+                                  <circle
+                                    key={`bp-aux-brk-${brk.id}`}
+                                    cx={toSvgX(wx)}
+                                    cy={toSvgY(wz)}
+                                    r="2.2"
+                                    fill="none"
+                                    stroke="#334155"
+                                    strokeWidth="0.8"
+                                    strokeDasharray="1.5,1"
+                                  />
+                                );
+                              })}
+                            </g>
+                          );
+                        });
+                      })()}
                     </svg>
                   </div>
                 </div>

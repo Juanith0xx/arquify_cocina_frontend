@@ -22,6 +22,7 @@ import { RoomFloorAndDimensions } from './RoomFloorAndDimensions';
 import { ArchitecturalElementsRenderer } from './ArchitecturalElementsRenderer';
 import { KitchenCountertop3D } from './KitchenCountertop3D';
 import { KitchenIslandBackPanel } from './KitchenIslandBackPanel';
+import { KitchenAuxiliaryCountertop3D } from './KitchenAuxiliaryCountertop3D';
 import { KitchenMepScene } from './KitchenMepScene';
 import { StudioCapturePipeline } from '../common/StudioCapturePipeline';
 import { NanoBananaCaptureBridge } from '../common/NanoBananaCaptureBridge';
@@ -1529,6 +1530,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 <KitchenSocle />
                 <KitchenCountertop3D />
                 <KitchenIslandBackPanel />
+                <KitchenAuxiliaryCountertop3D />
               </KitchenFinishingReveal>
               <KitchenRunDimensions />
               <KitchenSpatialDimensions />
@@ -1714,6 +1716,7 @@ export function KitchenScene({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         if (state.toolMode === 'select') {
           state.setActiveCabinet(null);
           state.setActiveArchElement(null);
+          state.setActiveAuxCountertopId(null);
         }
       }}
     >
