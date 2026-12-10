@@ -1976,9 +1976,10 @@ function ClosetHangingClothes({ position, color, maxW, availableH, maxD, index =
 
 interface CabinetProps extends CabinetType {
   index?: number;
+  overlapCount?: number;
 }
 
-function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, towerLowerType }: CabinetProps) {
+function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, towerLowerType }: CabinetProps) {
    const assemblyHighlight = useAssemblyHighlight();
    const { activeCabinetId, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
    const handleConfig = propHandleConfig || storeHandleConfig;
@@ -5875,6 +5876,41 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
       );
    };
 
+   const renderOverlapWarning = () => {
+      if (!overlapCount || overlapCount <= 0) return null;
+      return (
+        <group name="cabinet-overlap-warning" renderOrder={980}>
+          <mesh raycast={() => null} renderOrder={980}>
+            <boxGeometry args={[width + 1.2, height + 1.2, depth + 1.2]} />
+            <meshBasicMaterial
+              color="#ef4444"
+              transparent
+              opacity={0.22}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+            <Edges scale={1.0} color="#ef4444" threshold={15} renderOrder={981} />
+          </mesh>
+          <Billboard position={[0, height / 2 + 12, 0]} follow={true}>
+            <Text
+              fontSize={5.5}
+              color="#fef2f2"
+              anchorX="center"
+              anchorY="bottom"
+              fontWeight="bold"
+              outlineWidth={0.55}
+              outlineColor="#b91c1c"
+              material-depthTest={false}
+              material-toneMapped={false}
+              renderOrder={1020}
+            >
+              {`⚠️ SUPERPUESTO (×${overlapCount + 1})`}
+            </Text>
+          </Billboard>
+        </group>
+      );
+   };
+
    return (
      <AssemblyCabinetIdProvider cabinetId={id}>
        <group
@@ -5900,6 +5936,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
           }}
        >
          {renderParametricBody()}
+         {!assemblyHighlight.active && renderOverlapWarning()}
          {!assemblyHighlight.active && renderSelectionHighlight()}
          {!assemblyHighlight.active && renderDimensions()}
        </group>

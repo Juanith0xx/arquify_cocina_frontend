@@ -25,7 +25,7 @@ import { KitchenIslandBackPanel } from './KitchenIslandBackPanel';
 import { KitchenMepScene } from './KitchenMepScene';
 import { StudioCapturePipeline } from '../common/StudioCapturePipeline';
 import { NanoBananaCaptureBridge } from '../common/NanoBananaCaptureBridge';
-import { resolvePlacement, getCabinetSpecsFromTool, getWallInwardNormal } from '../../utils/kitchenCollision';
+import { resolvePlacement, getCabinetSpecsFromTool, getWallInwardNormal, getOverlappingCabinetIds } from '../../utils/kitchenCollision';
 
 function projectPointOntoWall(px: number, pz: number, walls: any[], maxDist: number = 25) {
   let bestProj: [number, number] | null = null;
@@ -61,6 +61,17 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
   const lastMousePosRef = useRef<[number, number] | null>(null);
   const [isShiftDown, setIsShiftDown] = useState(false);
   const [ghostCabinet, setGhostCabinet] = useState<{pos: [number,number,number], rot: number, isColliding?: boolean} | null>(null);
+  const [dragBlockedState, setDragBlockedState] = useState<{
+    pos: [number, number, number];
+    rot: number;
+    width: number;
+    height: number;
+    depth: number;
+  } | null>(null);
+  const dragBlockedRef = useRef<boolean>(false);
+  const lastPlacementPointerRef = useRef<{ x: number; y: number } | null>(null);
+
+  const overlapMap = React.useMemo(() => getOverlappingCabinetIds(cabinets), [cabinets]);
 
   useEffect(() => {
     const handleShift = (e: KeyboardEvent) => setIsShiftDown(e.shiftKey);
@@ -138,6 +149,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
   }, [roomBounds.width, roomBounds.height]);
 
   const groundPlaneMath = React.useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), []);
+  const dragPlaneMath = React.useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), []);
   const intersectPoint = React.useMemo(() => new THREE.Vector3(), []);
 
   const effectiveWalls = React.useMemo(() => {
@@ -276,14 +288,17 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     } else if (!toolMode.startsWith('place_')) {
       setGhostCabinet(null);
     }
+    lastPlacementPointerRef.current = null;
   }, [toolMode, activeCabinetId, activeArchElementId, activeWallId]);
 
   const dragInfoRef = useRef<{ id: string; startPointerX: number; startOffset: number } | null>(null);
   const cabinetDragRef = useRef<{
     id: string;
     startPointer: { x: number; y: number };
+    lastPointer: { x: number; y: number } | null;
     startFloorHit: [number, number];
     startCabPos: [number, number, number];
+    dragY: number;
     startRot: number;
     hasMovedPastThreshold: boolean;
   } | null>(null);
@@ -311,6 +326,10 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         state.setDraggingCabinetId(null);
       }
       cabinetDragRef.current = null;
+      if (dragBlockedRef.current) {
+        dragBlockedRef.current = false;
+        setDragBlockedState(null);
+      }
       if (state.draggingWallId) {
         state.setDraggingWallId(null);
       }
@@ -339,18 +358,29 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
   useFrame(() => {
     const draggingCabinetId = useKitchenStore.getState().draggingCabinetId;
     if (draggingCabinetId) {
-       raycaster.setFromCamera(pointer, camera);
-       const hit = raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
-       if (hit) {
-          const currentCabinets = useKitchenStore.getState().cabinets;
-          const cab = currentCabinets.find(c => c.id === draggingCabinetId);
-          if (cab) {
+       const currentCabinets = useKitchenStore.getState().cabinets;
+       const cab = currentCabinets.find(c => c.id === draggingCabinetId);
+       if (cab) {
+          const dragY =
+             cabinetDragRef.current && cabinetDragRef.current.id === draggingCabinetId
+                ? cabinetDragRef.current.dragY
+                : (Array.isArray(cab.position) ? Number(cab.position[1]) || cab.height / 2 : cab.height / 2);
+
+          raycaster.setFromCamera(pointer, camera);
+          // Intersectar en el plano horizontal a la altura real del mueble (elimina paralaje al arrastrar muebles aéreos)
+          dragPlaneMath.constant = -dragY;
+          const hit =
+             raycaster.ray.intersectPlane(dragPlaneMath, intersectPoint) ||
+             raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
+          if (hit) {
              if (!cabinetDragRef.current || cabinetDragRef.current.id !== draggingCabinetId) {
                 cabinetDragRef.current = {
                    id: draggingCabinetId,
                    startPointer: { x: pointer.x, y: pointer.y },
+                   lastPointer: null,
                    startFloorHit: [intersectPoint.x, intersectPoint.z],
                    startCabPos: [cab.position[0], cab.position[1], cab.position[2]],
+                   dragY,
                    startRot: cab.rotation || 0,
                    hasMovedPastThreshold: false,
                 };
@@ -368,6 +398,16 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 }
              }
 
+             // Omitir recálculos redundantes a 60 FPS cuando el puntero no se movió
+             if (
+                drag.lastPointer &&
+                Math.abs(pointer.x - drag.lastPointer.x) < 0.0004 &&
+                Math.abs(pointer.y - drag.lastPointer.y) < 0.0004
+             ) {
+                return;
+             }
+             drag.lastPointer = { x: pointer.x, y: pointer.y };
+
              // Desplazamiento relativo desde el punto de inicio de agarre
              const deltaX = intersectPoint.x - drag.startFloorHit[0];
              const deltaZ = intersectPoint.z - drag.startFloorHit[1];
@@ -383,7 +423,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 cabType: cab.type,
                 variant: cab.variant,
                 customY: Array.isArray(cab.position) ? cab.position[1] : undefined,
-                preferredRot: drag.startRot,
+                preferredRot: cab.rotation ?? drag.startRot,
                 cabinets: currentCabinets,
                 ignoreId: cab.id,
                 walls: effectiveWalls,
@@ -391,10 +431,25 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 architecturalElements,
              });
 
-             if (!result.isColliding && (result.position[0] !== cab.position[0] || result.position[2] !== cab.position[2] || result.rotation !== cab.rotation)) {
-                useKitchenStore.getState().moveCabinetTransient(draggingCabinetId, {
-                   position: result.position,
-                   rotation: result.rotation,
+             if (!result.isColliding) {
+                if (dragBlockedRef.current) {
+                   dragBlockedRef.current = false;
+                   setDragBlockedState(null);
+                }
+                if (result.position[0] !== cab.position[0] || result.position[2] !== cab.position[2] || result.rotation !== cab.rotation) {
+                   useKitchenStore.getState().moveCabinetTransient(draggingCabinetId, {
+                      position: result.position,
+                      rotation: result.rotation,
+                   });
+                }
+             } else {
+                dragBlockedRef.current = true;
+                setDragBlockedState({
+                   pos: result.position,
+                   rot: result.rotation,
+                   width: cab.width,
+                   height: cab.height,
+                   depth: cab.depth,
                 });
              }
           }
@@ -403,6 +458,10 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     } else {
        if (cabinetDragRef.current) {
           cabinetDragRef.current = null;
+       }
+       if (dragBlockedRef.current) {
+          dragBlockedRef.current = false;
+          setDragBlockedState(null);
        }
     }
 
@@ -858,9 +917,29 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
             customY = Array.isArray(activeCab.position) ? Number(activeCab.position[1]) || 40 : undefined;
          }
 
+         if (
+            lastPlacementPointerRef.current &&
+            Math.abs(pointer.x - lastPlacementPointerRef.current.x) < 0.0004 &&
+            Math.abs(pointer.y - lastPlacementPointerRef.current.y) < 0.0004
+         ) {
+            return;
+         }
+         lastPlacementPointerRef.current = { x: pointer.x, y: pointer.y };
+
+         let moveX = rawX;
+         let moveZ = rawZ;
+         if (customY !== undefined && customY > 90) {
+            dragPlaneMath.constant = -customY;
+            const elevHit = new THREE.Vector3();
+            if (raycaster.ray.intersectPlane(dragPlaneMath, elevHit)) {
+               moveX = Math.round(elevHit.x * 2) / 2;
+               moveZ = Math.round(elevHit.z * 2) / 2;
+            }
+         }
+
          const result = resolvePlacement({
-           mouseX: rawX,
-           mouseZ: rawZ,
+           mouseX: moveX,
+           mouseZ: moveZ,
            cabWidth,
            cabHeight,
            cabDepth,
@@ -870,7 +949,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
            preferredRot: cabRot,
            cabinets,
            ignoreId: activeCabId,
-           walls,
+           walls: effectiveWalls,
            roomVertices: roomConfig?.vertices,
            architecturalElements,
          });
@@ -982,9 +1061,37 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         }
       }
 
+      if (
+        lastPlacementPointerRef.current &&
+        Math.abs(pointer.x - lastPlacementPointerRef.current.x) < 0.0004 &&
+        Math.abs(pointer.y - lastPlacementPointerRef.current.y) < 0.0004
+      ) {
+        return;
+      }
+      lastPlacementPointerRef.current = { x: pointer.x, y: pointer.y };
+
+      let placeX = rawX;
+      let placeZ = rawZ;
+      const targetPlaneY =
+        customY !== undefined
+          ? customY
+          : cabType === 'wall'
+          ? 140 + cabHeight / 2
+          : cabVariant === 'deco_hood'
+          ? 145 + cabHeight / 2
+          : 0;
+      if (targetPlaneY > 90) {
+        dragPlaneMath.constant = -targetPlaneY;
+        const elevHit = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(dragPlaneMath, elevHit)) {
+          placeX = Math.round(elevHit.x * 2) / 2;
+          placeZ = Math.round(elevHit.z * 2) / 2;
+        }
+      }
+
       const result = resolvePlacement({
-        mouseX: rawX,
-        mouseZ: rawZ,
+        mouseX: placeX,
+        mouseZ: placeZ,
         cabWidth,
         cabHeight,
         cabDepth,
@@ -994,7 +1101,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         preferredRot: cabRot,
         cabinets,
         ignoreId: null,
-        walls,
+        walls: effectiveWalls,
         roomVertices: roomConfig?.vertices,
         architecturalElements,
       });
@@ -1308,7 +1415,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
             if (toolMode === 'move_active' && cab.id === useKitchenStore.getState().activeCabinetId) return null;
             return (
               <CabinetRevealWrapper key={cab.id} cabinet={cab}>
-                <Cabinet {...cab} index={idx} />
+                <Cabinet {...cab} index={idx} overlapCount={overlapMap.get(cab.id)?.length || 0} />
               </CabinetRevealWrapper>
             );
           })}
@@ -1328,6 +1435,35 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
           <StudioCapturePipeline />
           <NanoBananaCaptureBridge />
         </React.Suspense>
+
+        {/* Feedback visual cuando el arrastre directo está bloqueado por colisión */}
+        {draggingCabinetId && dragBlockedState && !is2D && (
+          <group
+            position={dragBlockedState.pos}
+            rotation={[0, dragBlockedState.rot, 0]}
+            renderOrder={1010}
+          >
+            <mesh>
+              <boxGeometry args={[dragBlockedState.width + 0.6, dragBlockedState.height + 0.6, dragBlockedState.depth + 0.6]} />
+              <meshBasicMaterial color="#ef4444" transparent opacity={0.28} depthWrite={false} />
+              <Edges scale={1.0} color="#ef4444" renderOrder={1011} />
+            </mesh>
+            <Text
+              position={[0, dragBlockedState.height / 2 + 12, 0]}
+              fontSize={5.5}
+              color="#ef4444"
+              anchorX="center"
+              anchorY="bottom"
+              outlineWidth={0.45}
+              outlineColor="#000000"
+              material-depthTest={false}
+              material-toneMapped={false}
+              renderOrder={1012}
+            >
+              ⚠️ ESPACIO BLOQUEADO
+            </Text>
+          </group>
+        )}
 
         {/* Drawing Preview */}
         {toolMode === 'draw_wall' && drawingStart && currentMousePos && (

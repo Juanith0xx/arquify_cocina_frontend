@@ -69,12 +69,12 @@ export function getCabinetBox2D(
 
   const corners: [number, number][] = localCorners.map(([lx, lz]) => [
     cx + lx * cos + lz * sin,
-    cz + lx * sin - lz * cos,
+    cz - lx * sin + lz * cos,
   ]);
 
   const axes: [number, number][] = [
-    [cos, sin],
-    [-sin, cos],
+    [cos, -sin],
+    [sin, cos],
   ];
 
   const cy = Number(cab.position?.[1]) || (height / 2);
@@ -125,12 +125,12 @@ export function getWallBox2D(wall: {
 
   const corners: [number, number][] = localCorners.map(([lx, lz]) => [
     cx + lx * cos + lz * sin,
-    cz + lx * sin - lz * cos,
+    cz - lx * sin + lz * cos,
   ]);
 
   const axes: [number, number][] = [
-    [cos, sin],
-    [-sin, cos],
+    [cos, -sin],
+    [sin, cos],
   ];
 
   return {
@@ -479,19 +479,19 @@ export function constrainInsideRoomAndWalls(
           // Only apply if the point is within this finite wall segment span
           if (s >= -2 && s <= wallLen + 2) {
             const distFromWallLine = (px - x1) * nX + (pz - z1) * nZ;
-            const requiredDist = thickness / 2 + 0.1;
+            const requiredDist = thickness / 2;
 
             if (isInteriorWall) {
               // Muro interior: sólo empujar si el vértice penetra físicamente dentro del espesor del tabique
-              if (Math.abs(distFromWallLine) < requiredDist) {
+              if (Math.abs(distFromWallLine) < requiredDist - 0.02) {
                 const pushDir = distFromWallLine >= 0 ? 1 : -1;
                 const push = requiredDist - Math.abs(distFromWallLine);
                 cx += push * pushDir * nX;
                 cz += push * pushDir * nZ;
               }
             } else {
-              // Muro perimetral exterior: empuje hacia el interior de la habitación
-              if (distFromWallLine < requiredDist) {
+              // Muro perimetral exterior: empuje hacia el interior de la habitación sin despegar si ya está a ras
+              if (distFromWallLine < requiredDist - 0.02) {
                 const push = requiredDist - distFromWallLine;
                 cx += push * nX;
                 cz += push * nZ;
@@ -540,8 +540,8 @@ export function constrainInsideRoomAndWalls(
           );
 
           // Push the point directly back across the edge into the room interior
-          const pushX = (closestPt[0] - cpx) + edgeNormalX * 0.5;
-          const pushZ = (closestPt[1] - cpz) + edgeNormalZ * 0.5;
+          const pushX = (closestPt[0] - cpx) + edgeNormalX * 0.05;
+          const pushZ = (closestPt[1] - cpz) + edgeNormalZ * 0.05;
           cx += pushX;
           cz += pushZ;
           break;
@@ -771,6 +771,44 @@ export function isCandidateValid(
   return true;
 }
 
+/**
+ * Detecta todos los muebles que presentan superposición volumétrica real (3D OBB + altura Y)
+ * entre sí. Retorna un mapa id -> lista de IDs con los que colisiona.
+ */
+export function getOverlappingCabinetIds(
+  cabinets: CabinetType[],
+  margin = 1.5
+): Map<string, string[]> {
+  const overlaps = new Map<string, string[]>();
+  if (!cabinets || cabinets.length < 2) return overlaps;
+
+  const boxes = cabinets.map((c) => getCabinetBox2D(c));
+
+  for (let i = 0; i < cabinets.length; i++) {
+    const cabA = cabinets[i];
+    const boxA = boxes[i];
+    for (let j = i + 1; j < cabinets.length; j++) {
+      const cabB = cabinets[j];
+      const boxB = boxes[j];
+      const isContactWithPantry =
+        (cabA.variant === 'tall_terminal_shelves' && (cabB.type === 'tall' || cabB.type === 'base')) ||
+        (cabB.variant === 'tall_terminal_shelves' && (cabA.type === 'tall' || cabA.type === 'base'));
+      const effectiveMargin = isContactWithPantry ? 2.5 : margin;
+      if (checkOBBCollision(boxA, boxB, effectiveMargin).colliding) {
+        const listA = overlaps.get(cabA.id);
+        if (listA) listA.push(cabB.id);
+        else overlaps.set(cabA.id, [cabB.id]);
+
+        const listB = overlaps.get(cabB.id);
+        if (listB) listB.push(cabA.id);
+        else overlaps.set(cabB.id, [cabA.id]);
+      }
+    }
+  }
+
+  return overlaps;
+}
+
 export function resolveCabinetsAgainstPillars(
   cabinets: CabinetType[],
   elements: ArchitecturalElement[] = [],
@@ -972,8 +1010,25 @@ export function resolvePlacement({
   const pillarBoxes = getPillarsBox2D(architecturalElements, effectiveWalls, roomPoly);
 
   // 1. Detección y atracción magnética a otros muebles adyacentes y pilares (Snapping Flanco a Flanco suave)
-  const snapThreshold = cabType === 'island' ? 42 : 30;
+  const snapThreshold = cabType === 'island' ? 26 : 16;
   let bestSnap: { pos: [number, number, number]; rot: number; dist: number } | null = null;
+  const candYMinStep1 = defaultY - cabHeight / 2;
+  const candYMaxStep1 = defaultY + cabHeight / 2;
+  const isCornerMoving =
+    isCornerBlindVariant(variant) || variant === 'corner_l' || variant === 'base_corner_l';
+
+  // Si estamos arrastrando un esquinero cerca de un vértice de esquina real, ceder prioridad al imán de esquina (Paso 2)
+  let isCornerNearWallVertex = false;
+  if (isCornerMoving && effectiveWalls.length >= 2) {
+    for (const w of effectiveWalls) {
+      const dStart = Math.hypot(mouseX - w.start[0], mouseZ - w.start[1]);
+      const dEnd = Math.hypot(mouseX - w.end[0], mouseZ - w.end[1]);
+      if (Math.min(dStart, dEnd) < Math.max(cabWidth, 85)) {
+        isCornerNearWallVertex = true;
+        break;
+      }
+    }
+  }
 
   for (const cab of otherCabinets) {
     const rot = cab.rotation || 0;
@@ -986,59 +1041,72 @@ export function resolvePlacement({
     const nFront: [number, number] = [sin, cos];
 
     // 1.1 Snapping paralelo clásico flanco a flanco (excepto para Torre Terminal Repisas, que es estrictamente perpendicular)
-    if (variant !== 'tall_terminal_shelves') {
-      const rightDist = (cab.width + cabWidth) / 2;
-      const leftDist = -(cab.width + cabWidth) / 2;
-      // En muebles isla, enrasar la línea frontal (puertas/cajones) cuando las profundidades difieren
-      const frontAlignOffset =
-        cabType === 'island' && cab.type === 'island'
-          ? ((Number(cab.depth) || 60) - (Number(cabDepth) || 60)) / 2
-          : 0;
+    if (variant !== 'tall_terminal_shelves' && !isCornerNearWallVertex) {
+      // Filtrar por nivel vertical (Y) para que aéreos NO hagan snap contra muebles base ni bases contra aéreos
+      const otherYMin = cab.position[1] - cab.height / 2;
+      const otherYMax = cab.position[1] + cab.height / 2;
+      const vOverlap = Math.min(otherYMax, candYMaxStep1) - Math.max(otherYMin, candYMinStep1);
+      const isVerticalCompatible =
+        vOverlap > 5 &&
+        !(cabType === 'wall' && cab.type === 'island') &&
+        !(cabType === 'island' && cab.type === 'wall');
 
-      const candidateRight: [number, number, number] = [
-        cab.position[0] + rightDist * uX[0] + frontAlignOffset * nFront[0],
-        defaultY,
-        cab.position[2] + rightDist * uX[1] + frontAlignOffset * nFront[1],
-      ];
+      if (isVerticalCompatible) {
+        const rightDist = (cab.width + cabWidth) / 2;
+        const leftDist = -(cab.width + cabWidth) / 2;
+        // En islas, enrasar la línea frontal; en muebles de muro (ej. aéreo junto a torre), enrasar siempre la trasera contra el muro
+        const depthAlignOffset =
+          cabType === 'island' && cab.type === 'island'
+            ? ((Number(cab.depth) || 60) - (Number(cabDepth) || 60)) / 2
+            : cabType !== 'island' && cab.type !== 'island'
+            ? ((Number(cabDepth) || 60) - (Number(cab.depth) || 60)) / 2
+            : 0;
 
-      const candidateLeft: [number, number, number] = [
-        cab.position[0] + leftDist * uX[0] + frontAlignOffset * nFront[0],
-        defaultY,
-        cab.position[2] + leftDist * uX[1] + frontAlignOffset * nFront[1],
-      ];
+        const candidateRight: [number, number, number] = [
+          cab.position[0] + rightDist * uX[0] + depthAlignOffset * nFront[0],
+          defaultY,
+          cab.position[2] + rightDist * uX[1] + depthAlignOffset * nFront[1],
+        ];
 
-      const distR = Math.hypot(mouseX - candidateRight[0], mouseZ - candidateRight[2]);
-      if (distR < snapThreshold) {
-        // Validate that candidate does not breach walls or pillars
-        const constrained = constrainInsideRoomAndWalls(candidateRight, rot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
-        const isCandValid = isCandidateValid({
-          position: constrained,
-          width: cabWidth,
-          depth: cabDepth,
-          height: cabHeight,
-          rotation: rot,
-          type: cabType,
-        }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+        const candidateLeft: [number, number, number] = [
+          cab.position[0] + leftDist * uX[0] + depthAlignOffset * nFront[0],
+          defaultY,
+          cab.position[2] + leftDist * uX[1] + depthAlignOffset * nFront[1],
+        ];
 
-        if (isCandValid && (!bestSnap || distR < bestSnap.dist)) {
-          bestSnap = { pos: constrained, rot, dist: distR };
+        const distR = Math.hypot(mouseX - candidateRight[0], mouseZ - candidateRight[2]);
+        if (distR < snapThreshold) {
+          // Validate that candidate does not breach walls or pillars
+          const constrained = constrainInsideRoomAndWalls(candidateRight, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+          const isCandValid = isCandidateValid({
+            position: constrained,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cabHeight,
+            rotation: rot,
+            type: cabType,
+          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
+
+          if (isCandValid && (!bestSnap || distR < bestSnap.dist)) {
+            bestSnap = { pos: constrained, rot, dist: distR };
+          }
         }
-      }
 
-      const distL = Math.hypot(mouseX - candidateLeft[0], mouseZ - candidateLeft[2]);
-      if (distL < snapThreshold) {
-        const constrained = constrainInsideRoomAndWalls(candidateLeft, rot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
-        const isCandValid = isCandidateValid({
-          position: constrained,
-          width: cabWidth,
-          depth: cabDepth,
-          height: cabHeight,
-          rotation: rot,
-          type: cabType,
-        }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+        const distL = Math.hypot(mouseX - candidateLeft[0], mouseZ - candidateLeft[2]);
+        if (distL < snapThreshold) {
+          const constrained = constrainInsideRoomAndWalls(candidateLeft, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+          const isCandValid = isCandidateValid({
+            position: constrained,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cabHeight,
+            rotation: rot,
+            type: cabType,
+          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
 
-        if (isCandValid && (!bestSnap || distL < bestSnap.dist)) {
-          bestSnap = { pos: constrained, rot, dist: distL };
+          if (isCandValid && (!bestSnap || distL < bestSnap.dist)) {
+            bestSnap = { pos: constrained, rot, dist: distL };
+          }
         }
       }
     }
@@ -1108,7 +1176,7 @@ export function resolvePlacement({
 
         if (distDock < snapThreshold * 1.6) {
           const dockPos: [number, number, number] = [dockWorldX, defaultY, dockWorldZ];
-          const constrained = constrainInsideRoomAndWalls(dockPos, orthoRot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
+          const constrained = constrainInsideRoomAndWalls(dockPos, orthoRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
           const isCandValid = isCandidateValid({
             position: constrained,
             width: cabWidth,
@@ -1116,7 +1184,7 @@ export function resolvePlacement({
             height: cabHeight,
             rotation: orthoRot,
             type: cabType,
-          }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
 
           if (isCandValid && (!bestSnap || distDock < bestSnap.dist)) {
             bestSnap = { pos: constrained, rot: orthoRot, dist: distDock };
@@ -1141,7 +1209,7 @@ export function resolvePlacement({
       const distBackOpp = Math.hypot(mouseX - candBackOpposite[0], mouseZ - candBackOpposite[2]);
 
       if (distBackOpp < snapThreshold * 1.2) {
-        const constrained = constrainInsideRoomAndWalls(candBackOpposite, rotOpposite, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
+        const constrained = constrainInsideRoomAndWalls(candBackOpposite, rotOpposite, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
         const isCandValid = isCandidateValid({
           position: constrained,
           width: cabWidth,
@@ -1149,7 +1217,7 @@ export function resolvePlacement({
           height: cabHeight,
           rotation: rotOpposite,
           type: cabType,
-        }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+        }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
 
         if (isCandValid && (!bestSnap || distBackOpp < bestSnap.dist)) {
           bestSnap = { pos: constrained, rot: rotOpposite, dist: distBackOpp };
@@ -1164,7 +1232,7 @@ export function resolvePlacement({
       ];
       const distBackSame = Math.hypot(mouseX - candBackSame[0], mouseZ - candBackSame[2]);
       if (distBackSame < snapThreshold * 1.2) {
-        const constrained = constrainInsideRoomAndWalls(candBackSame, rot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
+        const constrained = constrainInsideRoomAndWalls(candBackSame, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
         const isCandValid = isCandidateValid({
           position: constrained,
           width: cabWidth,
@@ -1172,7 +1240,7 @@ export function resolvePlacement({
           height: cabHeight,
           rotation: rot,
           type: cabType,
-        }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+        }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
 
         if (isCandValid && (!bestSnap || distBackSame < bestSnap.dist)) {
           bestSnap = { pos: constrained, rot, dist: distBackSame };
@@ -1281,7 +1349,13 @@ export function resolvePlacement({
     variant === 'deco_fridge' ||
     variant === 'deco_dishwasher';
   const wallSnapThreshold = isWallBound ? Infinity : (cabType === 'island' ? 0 : 50);
-  let bestWallSnap: { pos: [number, number, number]; rot: number; dist: number; isColliding: boolean } | null = null;
+  let bestWallSnap: {
+    pos: [number, number, number];
+    rot: number;
+    score: number;
+    cursorWallDist: number;
+    isColliding: boolean;
+  } | null = null;
 
   if (effectiveWalls.length > 0) {
     for (const w of effectiveWalls) {
@@ -1304,37 +1378,40 @@ export function resolvePlacement({
         const curNormX = nX * dir;
         const curNormZ = nZ * dir;
 
-        // Proyectar ratón sobre el muro
-        const s = (mouseX - x1) * uX + (mouseZ - z1) * uZ;
-        let sClamped = Math.max(cabWidth / 2 + 0.5, Math.min(wallLen - cabWidth / 2 - 0.5, s));
+        // Calcular márgenes reales en extremos según espesor de muros perpendiculares que convergen hacia esta cara
+        let startMargin = 0.5;
+        let endMargin = 0.5;
+        let hasPerpStart = false;
+        let hasPerpEnd = false;
 
-        // Imantación magnética de esquina para muebles esquineros (tope exacto contra muro perpendicular)
-        const isCornerVariant = variant?.startsWith('corner_blind') || variant === 'corner_blind' || variant?.startsWith('wall_corner_blind') || variant === 'corner_l';
-        if (isCornerVariant) {
-          const isRightSide = !variant?.endsWith('_left');
-          // Imantación al extremo derecho (+uX hacia x2, z2)
-          if (isRightSide && s > wallLen - cabWidth / 2 - 45) {
-            for (const otherW of effectiveWalls) {
-              if (otherW.id === w.id) continue;
-              const d1 = Math.hypot(otherW.start[0] - x2, otherW.start[1] - z2);
-              const d2 = Math.hypot(otherW.end[0] - x2, otherW.end[1] - z2);
-              if (Math.min(d1, d2) < 30) {
-                const perpThick = otherW.thickness || 20;
-                sClamped = wallLen - perpThick / 2 - cabWidth / 2;
-                break;
-              }
+        for (const otherW of effectiveWalls) {
+          if (otherW.id === w.id) continue;
+          const [ox1, oz1] = otherW.start;
+          const [ox2, oz2] = otherW.end;
+          const oLen = Math.hypot(ox2 - ox1, oz2 - oz1);
+          if (oLen < 10) continue;
+          const [onX, onZ] = getWallInwardNormal(ox1, oz1, ox2, oz2, roomPoly);
+          if (Math.abs(curNormX * onX + curNormZ * onZ) >= 0.5) continue;
+
+          const perpThick = otherW.thickness || 20;
+          const oMidX = (ox1 + ox2) / 2;
+          const oMidZ = (oz1 + oz2) / 2;
+
+          const dStart = Math.min(Math.hypot(ox1 - x1, oz1 - z1), Math.hypot(ox2 - x1, oz2 - z1));
+          if (dStart < 30) {
+            const sideProj = (oMidX - x1) * curNormX + (oMidZ - z1) * curNormZ;
+            if (sideProj > -5) {
+              startMargin = Math.max(startMargin, perpThick / 2);
+              hasPerpStart = true;
             }
-          } else if (!isRightSide && s < cabWidth / 2 + 45) {
-            // Imantación al extremo izquierdo (-uX hacia x1, z1)
-            for (const otherW of effectiveWalls) {
-              if (otherW.id === w.id) continue;
-              const d1 = Math.hypot(otherW.start[0] - x1, otherW.start[1] - z1);
-              const d2 = Math.hypot(otherW.end[0] - x1, otherW.end[1] - z1);
-              if (Math.min(d1, d2) < 30) {
-                const perpThick = otherW.thickness || 20;
-                sClamped = perpThick / 2 + cabWidth / 2;
-                break;
-              }
+          }
+
+          const dEnd = Math.min(Math.hypot(ox1 - x2, oz1 - z2), Math.hypot(ox2 - x2, oz2 - z2));
+          if (dEnd < 30) {
+            const sideProj = (oMidX - x2) * curNormX + (oMidZ - z2) * curNormZ;
+            if (sideProj > -5) {
+              endMargin = Math.max(endMargin, perpThick / 2);
+              hasPerpEnd = true;
             }
           }
         }
@@ -1343,18 +1420,57 @@ export function resolvePlacement({
         const isWallMountedDeco = variant === 'deco_hood' || variant === 'deco_stove' || variant === 'deco_fridge' || variant === 'deco_dishwasher';
         const flushDist = (cabType === 'decoration' && !isWallMountedDeco && variant !== 'deco_plant') ? 0 : (variant === 'deco_plant' ? 0 : wallThickness / 2 + cabDepth / 2);
 
+        // La rotación asegura que la trasera (-Z) esté contra la pared y el frente (+Z) hacia la habitación
+        const wallRot = Math.atan2(curNormX, curNormZ);
+
+        // Proyectar ratón sobre el muro
+        const s = (mouseX - x1) * uX + (mouseZ - z1) * uZ;
+        const minCenterWall = startMargin + cabWidth / 2;
+        const maxCenterWall = wallLen - endMargin - cabWidth / 2;
+        let sClamped = maxCenterWall >= minCenterWall
+          ? Math.max(minCenterWall, Math.min(maxCenterWall, s))
+          : wallLen / 2;
+        let targetS = s;
+
+        // Imantación magnética de esquina para muebles esquineros (tope exacto a 0mm contra muro perpendicular)
+        const isCornerBlindVar = isCornerBlindVariant(variant);
+        const isCornerLVar = variant === 'corner_l' || variant === 'base_corner_l';
+        if (isCornerBlindVar || isCornerLVar) {
+          const cabRightX = Math.cos(wallRot);
+          const cabRightZ = -Math.sin(wallRot);
+          const rightMatchesEnd = cabRightX * uX + cabRightZ * uZ >= 0;
+          const isBlindRight = !variant?.endsWith('_left');
+          const snapEndAllowed = isCornerLVar || (isBlindRight ? rightMatchesEnd : !rightMatchesEnd);
+          const snapStartAllowed = isCornerLVar || (isBlindRight ? !rightMatchesEnd : rightMatchesEnd);
+
+          const cornerPullRadius = 48;
+          if (snapEndAllowed && hasPerpEnd && s > maxCenterWall - cornerPullRadius) {
+            sClamped = maxCenterWall;
+            targetS = maxCenterWall;
+          } else if (snapStartAllowed && hasPerpStart && s < minCenterWall + cornerPullRadius) {
+            sClamped = minCenterWall;
+            targetS = minCenterWall;
+          }
+        } else {
+          // Suave imantación de borde a esquina para módulos regulares (8cm)
+          if (hasPerpEnd && Math.abs(s - maxCenterWall) < 8) {
+            targetS = maxCenterWall;
+          } else if (hasPerpStart && Math.abs(s - minCenterWall) < 8) {
+            targetS = minCenterWall;
+          }
+        }
+
         // La posición de enganche siempre queda exactamente en la cara correspondiente del tabique
         let snapPosX = x1 + sClamped * uX + flushDist * curNormX;
         let snapPosZ = z1 + sClamped * uZ + flushDist * curNormZ;
-        
-        // La rotación asegura que la trasera (-Z) esté contra la pared y el frente (+Z) hacia la habitación
-        const wallRot = Math.atan2(curNormX, curNormZ);
 
         // --- COMPROBACIÓN Y RESOLUCIÓN DE COLISIÓN RIGUROSA A LO LARGO DEL MURO (1D INTERVAL FREE GAP) ---
         // 1. Recolectar todos los muebles y pilares que comparten este tramo de muro y solapan verticalmente en altura
         const rawIntervals: [number, number][] = [];
         const candYMin = defaultY - cabHeight / 2;
         const candYMax = defaultY + cabHeight / 2;
+        const stripBackLimit = wallThickness / 2 + 0.5;
+        const stripFrontLimit = flushDist + cabDepth / 2 - 0.5;
 
         for (const otherCab of otherCabinets) {
           // Verificar si se solapan verticalmente (Y)
@@ -1364,7 +1480,7 @@ export function resolvePlacement({
             continue; // No chocan en altura (ej. aéreo sobre mueble base)
           }
 
-          // Comprobar si el otro mueble está cerca de la línea del muro proyectando sus esquinas
+          // Comprobar si el otro mueble está realmente dentro de la profundidad ocupada por el módulo en este muro
           const otherBox = getCabinetBox2D(otherCab);
           let pMin = Infinity;
           let pMax = -Infinity;
@@ -1380,8 +1496,9 @@ export function resolvePlacement({
             if (normProj > nMax) nMax = normProj;
           }
 
-          // Si el mueble intersecta la franja frontal de esta cara del muro
-          if (nMax > 0.5 && nMin < flushDist + cabDepth / 2 + 10) {
+          // Solo contar como obstáculo si intersecta la franja real de profundidad [wallThickness/2, flushDist + cabDepth/2]
+          // (evita que muebles perpendiculares separados por la escuadra de retorno bloqueen la esquina)
+          if (nMax > stripBackLimit && nMin < stripFrontLimit) {
             rawIntervals.push([Math.max(0, pMin), Math.min(wallLen, pMax)]);
           }
         }
@@ -1402,7 +1519,7 @@ export function resolvePlacement({
             if (normProj > nMax) nMax = normProj;
           }
 
-          if (nMax > 0.5 && nMin < flushDist + cabDepth / 2 + 10) {
+          if (nMax > stripBackLimit && nMin < stripFrontLimit + 2) {
             rawIntervals.push([Math.max(0, pMin), Math.min(wallLen, pMax)]);
           }
         }
@@ -1423,17 +1540,18 @@ export function resolvePlacement({
           }
         }
 
-        // 3. Extraer vanos libres continuos (Free Gaps) en el muro
+        // 3. Extraer vanos libres continuos (Free Gaps) respetando caras interiores de muros perpendiculares
         const freeGaps: [number, number][] = [];
-        let currentEdge = 0.5;
+        let currentEdge = startMargin;
+        const wallEndLimit = wallLen - endMargin;
         for (const [oStart, oEnd] of mergedIntervals) {
           if (oStart > currentEdge + 0.1) {
-            freeGaps.push([currentEdge, Math.min(wallLen - 0.5, oStart)]);
+            freeGaps.push([currentEdge, Math.min(wallEndLimit, oStart)]);
           }
           currentEdge = Math.max(currentEdge, oEnd);
         }
-        if (currentEdge < wallLen - 0.5 - 0.1) {
-          freeGaps.push([currentEdge, wallLen - 0.5]);
+        if (currentEdge < wallEndLimit - 0.1) {
+          freeGaps.push([currentEdge, wallEndLimit]);
         }
 
         // 4. Filtrar vanos donde quepa físicamente el ancho del módulo (capacidad >= cabWidth)
@@ -1450,8 +1568,8 @@ export function resolvePlacement({
           for (const [gStart, gEnd] of validGaps) {
             const minCenter = gStart + cabWidth / 2;
             const maxCenter = gEnd - cabWidth / 2;
-            const clampedInGap = Math.max(minCenter, Math.min(maxCenter, s));
-            const dist = Math.abs(s - clampedInGap);
+            const clampedInGap = Math.max(minCenter, Math.min(maxCenter, targetS));
+            const dist = Math.abs(targetS - clampedInGap);
             if (dist < bestGapDist) {
               bestGapDist = dist;
               bestGapS = clampedInGap;
@@ -1507,14 +1625,30 @@ export function resolvePlacement({
           }
         }
 
+        // Priorizar el muro bajo el cursor (evitando saltos bruscos a otros muros cuando el muro actual tiene varios muebles)
+        const sCursorOnWall = Math.max(0, Math.min(wallLen, s));
+        const wallCursorRefX = x1 + sCursorOnWall * uX + flushDist * curNormX;
+        const wallCursorRefZ = z1 + sCursorOnWall * uZ + flushDist * curNormZ;
+        const cursorWallDist = Math.hypot(mouseX - wallCursorRefX, mouseZ - wallCursorRefZ);
+        const slideDist = Math.abs(resolvedS - targetS);
+        const sameRotBonus = Math.cos(wallRot - preferredRot) > 0.92 ? -12 : 0;
+        const score = cursorWallDist * 1.8 + slideDist * 0.45 + sameRotBonus;
+
         const distToSnap = Math.hypot(mouseX - snapCandidatePos[0], mouseZ - snapCandidatePos[2]);
 
         if (distToSnap < wallSnapThreshold) {
-          if (!bestWallSnap || (!isStillColliding && bestWallSnap.isColliding) || (distToSnap < bestWallSnap.dist && isStillColliding === bestWallSnap.isColliding)) {
+          const shouldReplace =
+            !bestWallSnap ||
+            (!isStillColliding && bestWallSnap.isColliding && cursorWallDist < bestWallSnap.cursorWallDist + 70) ||
+            (isStillColliding === bestWallSnap.isColliding && score < bestWallSnap.score) ||
+            (isStillColliding && !bestWallSnap.isColliding && cursorWallDist + 70 < bestWallSnap.cursorWallDist);
+
+          if (shouldReplace) {
             bestWallSnap = {
               pos: snapCandidatePos,
               rot: wallRot,
-              dist: distToSnap,
+              score,
+              cursorWallDist,
               isColliding: isStillColliding,
             };
           }
@@ -1579,7 +1713,7 @@ export function resolvePlacement({
     if (!hadCollision) break;
   }
 
-  candidatePos = constrainInsideRoomAndWalls(candidatePos, curRot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
+  candidatePos = constrainInsideRoomAndWalls(candidatePos, curRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
 
   // Verificación final de colisión
   const finalCandBox = getCabinetBox2D({
@@ -1822,7 +1956,7 @@ export function findSmartWallPlacement(
       const targetPos: [number, number, number] = [
         lastIsland.position[0] + rightDist * cos,
         defaultY,
-        lastIsland.position[2] + rightDist * sin,
+        lastIsland.position[2] - rightDist * sin,
       ];
       if (
         isCandidateValid(
@@ -1987,7 +2121,7 @@ export function findSmartWallPlacement(
     const candRight: [number, number, number] = [
       lastCab.position[0] + rightDist * cos,
       defaultY,
-      lastCab.position[2] + rightDist * sin,
+      lastCab.position[2] - rightDist * sin,
     ];
     if (
       isCandidateValid(
@@ -2006,7 +2140,7 @@ export function findSmartWallPlacement(
     const candLeft: [number, number, number] = [
       lastCab.position[0] - rightDist * cos,
       defaultY,
-      lastCab.position[2] - rightDist * sin,
+      lastCab.position[2] + rightDist * sin,
     ];
     if (
       isCandidateValid(
@@ -2064,7 +2198,7 @@ export function findSmartWallPlacement(
         if (normProj > nMax) nMax = normProj;
       }
 
-      if (nMax > 0.5 && nMin < flushDist + specs.depth / 2 + 10) {
+      if (nMax > wallThickness / 2 + 0.5 && nMin < flushDist + specs.depth / 2 - 0.5) {
         rawIntervals.push([Math.max(0, pMin), Math.min(wallLen, pMax)]);
       }
     }
@@ -2086,7 +2220,7 @@ export function findSmartWallPlacement(
         if (normProj > nMax) nMax = normProj;
       }
 
-      if (nMax > 0.5 && nMin < flushDist + specs.depth / 2 + 10) {
+      if (nMax > wallThickness / 2 + 0.5 && nMin < flushDist + specs.depth / 2 + 2) {
         rawIntervals.push([Math.max(0, pMin), Math.min(wallLen, pMax)]);
       }
     }

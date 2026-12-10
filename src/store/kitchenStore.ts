@@ -7,7 +7,10 @@ import {
   getWallInwardNormal,
   findPerpendicularCabinetForCorner,
   findCornerCabinetForPerpendicular,
-  findSmartWallPlacement
+  findSmartWallPlacement,
+  isCandidateValid,
+  getCabinetBox2D,
+  checkOBBCollision
 } from '../utils/kitchenCollision';
 import {
   findConflictingOpenElements,
@@ -1169,7 +1172,12 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       const history = saveSnapshot(state);
       const newId = `cab_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
-      const walls = state.walls || [];
+      const effectiveWalls =
+        state.walls && state.walls.length > 0
+          ? state.walls
+          : state.roomConfig?.vertices && state.roomConfig.vertices.length >= 3
+          ? generateWallsFromRoom(state.roomConfig)
+          : [];
       const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
 
       const posX = Array.isArray(targetCab.position) ? targetCab.position[0] : 0;
@@ -1180,29 +1188,108 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       const rot = targetCab.rotation || 0;
       const cos = Math.cos(rot);
       const sin = Math.sin(rot);
-      const stepDist = widthInCm + 2;
+      // En Three.js (rotation.y = rot): eje local +X (derecha) = [cos, -sin], frente +Z = [sin, cos]
+      const rightX = cos;
+      const rightZ = -sin;
+      const frontX = sin;
+      const frontZ = cos;
 
-      const rawPos: [number, number, number] = [
-        posX + cos * stepDist,
-        posY,
-        posZ + sin * stepDist,
-      ];
+      const tryPlacement = (
+        candidatePos: [number, number, number],
+        candidateRot: number
+      ): { position: [number, number, number]; rotation: number } | null => {
+        const constrained = constrainInsideRoomAndWalls(
+          candidatePos,
+          candidateRot,
+          targetCab.width,
+          targetCab.depth,
+          targetCab.height,
+          effectiveWalls,
+          roomPoly,
+          state.architecturalElements
+        );
+        const valid = isCandidateValid(
+          {
+            position: constrained,
+            width: targetCab.width,
+            depth: targetCab.depth,
+            height: targetCab.height,
+            rotation: candidateRot,
+            type: targetCab.type,
+          },
+          state.cabinets,
+          effectiveWalls,
+          null,
+          roomPoly,
+          state.architecturalElements
+        );
+        return valid ? { position: constrained, rotation: candidateRot } : null;
+      };
 
-      const constrainedPos = constrainInsideRoomAndWalls(
-        rawPos,
-        rot,
-        targetCab.width,
-        targetCab.depth,
-        targetCab.height,
-        walls,
-        roomPoly,
-        state.architecturalElements
-      );
+      let chosen: { position: [number, number, number]; rotation: number } | null = null;
+
+      // 1. Intentar adosar a ras a la derecha, luego a la izquierda, y en huecos libres sobre la misma corrida
+      const lateralSteps = [1, -1, 2, -2, 3, -3, 4, -4];
+      for (const mult of lateralSteps) {
+        const dist = widthInCm * mult;
+        const attempt = tryPlacement(
+          [posX + rightX * dist, posY, posZ + rightZ * dist],
+          rot
+        );
+        if (attempt) {
+          chosen = attempt;
+          break;
+        }
+      }
+
+      // 2. Si no hubo espacio contiguo en la misma línea, buscar cualquier vano libre en la cocina manteniendo la altura Y
+      if (!chosen) {
+        const smart = findSmartWallPlacement(
+          {
+            type: targetCab.type,
+            variant: targetCab.variant || '1_door',
+            name: 'Módulo',
+            width: targetCab.width,
+            height: targetCab.height,
+            depth: targetCab.depth,
+            defaultY: posY,
+          },
+          state.cabinets,
+          effectiveWalls,
+          state.roomConfig?.vertices || [],
+          state.architecturalElements
+        );
+        chosen = tryPlacement(smart.position, smart.rotation);
+      }
+
+      // 3. Fallback extremo si la cocina está 100% saturada: desplazar hacia el frente/interior para no quedar oculto exactamente encima del original
+      if (!chosen) {
+        const forwardShift = Math.min(35, Math.max(20, targetCab.depth * 0.6));
+        const fallbackRaw: [number, number, number] = [
+          posX + frontX * forwardShift + rightX * 15,
+          posY,
+          posZ + frontZ * forwardShift + rightZ * 15,
+        ];
+        chosen = {
+          position: constrainInsideRoomAndWalls(
+            fallbackRaw,
+            rot,
+            targetCab.width,
+            targetCab.depth,
+            targetCab.height,
+            effectiveWalls,
+            roomPoly,
+            state.architecturalElements
+          ),
+          rotation: rot,
+        };
+      }
 
       const duplicatedCab: CabinetType = {
         ...JSON.parse(JSON.stringify(targetCab)),
         id: newId,
-        position: constrainedPos,
+        position: chosen.position,
+        rotation: chosen.rotation,
       };
 
       const newCabList = [...state.cabinets, duplicatedCab];
@@ -1476,13 +1563,18 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
 
       const aligned = resolved.map((c) => {
-        // Enforce flush wall alignment for wall cabinets (muebles aéreos) or when depth was modified on a wall-bound cabinet
-        if (effectiveWalls.length > 0 && (c.type === 'wall' || (c.id === id && updates.depth !== undefined && (c.type === 'base' || c.type === 'tall' || c.variant === 'deco_hood')))) {
+        // Enforce flush wall alignment ONLY on the updated cabinet when it is a wall cabinet or when depth was modified on a wall-bound cabinet
+        if (
+          effectiveWalls.length > 0 &&
+          c.id === id &&
+          (c.type === 'wall' || (updates.depth !== undefined && (c.type === 'base' || c.type === 'tall' || c.variant === 'deco_hood')))
+        ) {
           let bestWall: any = null;
           let bestDist = Infinity;
           let bestS = 0;
           let bestNormal: [number, number] = [0, 1];
           let bestWallLen = 0;
+          let alreadyFlush = false;
 
           const cabSin = Math.sin(c.rotation || 0);
           const cabCos = Math.cos(c.rotation || 0);
@@ -1502,6 +1594,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
             const isInteriorWall = Boolean(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)));
             const candidateDirs = isInteriorWall ? [1, -1] : [1];
+            const wallThick = w.thickness || state.roomConfig?.wallThickness || 20;
+            const expectedFlush = wallThick / 2 + c.depth / 2;
 
             const s = (c.position[0] - x1) * uX + (c.position[2] - z1) * uZ;
             const sClamped = Math.max(c.width / 2 + 0.5, Math.min(wallLen - c.width / 2 - 0.5, s));
@@ -1514,6 +1608,17 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
               const curNZ = nZ * dir;
 
               const dot = curNX * cabSin + curNZ * cabCos;
+              const normDist = (c.position[0] - x1) * curNX + (c.position[2] - z1) * curNZ;
+              if (
+                updates.depth === undefined &&
+                dot > 0.92 &&
+                s >= -1 &&
+                s <= wallLen + 1 &&
+                Math.abs(normDist - expectedFlush) <= 1.0
+              ) {
+                alreadyFlush = true;
+              }
+
               const penalty = dot > 0.4 ? 0 : 50;
 
               if (dist + penalty < bestDist) {
@@ -1526,7 +1631,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             }
           }
 
-          if (bestWall && bestDist < 120) {
+          if (!alreadyFlush && bestWall && bestDist < 120) {
             const wallThickness = bestWall.thickness || state.roomConfig?.wallThickness || 20;
             const flushDist = wallThickness / 2 + c.depth / 2;
             const uX = (bestWall.end[0] - bestWall.start[0]) / bestWallLen;
@@ -1535,11 +1640,27 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             const newZ = bestWall.start[1] + bestS * uZ + flushDist * bestNormal[1];
             const rot = Math.atan2(bestNormal[0], bestNormal[1]);
 
-            return {
-              ...c,
-              position: [newX, c.position[1], newZ] as [number, number, number],
+            // Validar que el re-anclaje al muro NO genere superposición con otro módulo del mismo nivel vertical
+            const candidateBox = getCabinetBox2D({
+              position: [newX, c.position[1], newZ],
+              width: c.width,
+              depth: c.depth,
+              height: c.height,
               rotation: rot,
-            };
+              type: c.type,
+            });
+            const wouldCollide = resolved.some((other) => {
+              if (other.id === c.id) return false;
+              return checkOBBCollision(candidateBox, getCabinetBox2D(other), 0.6).colliding;
+            });
+
+            if (!wouldCollide) {
+              return {
+                ...c,
+                position: [newX, c.position[1], newZ] as [number, number, number],
+                rotation: rot,
+              };
+            }
           }
         }
         return c;
