@@ -388,6 +388,13 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
        <group 
          ref={wallBodyRef} 
          name="wallBodyGroup"
+         userData={{
+           isKitchenWallBody: true,
+           isInteriorWall,
+           wallCenterX: cx,
+           wallCenterZ: cz,
+           inwardNormal,
+         }}
          onPointerDown={(e) => {
            if (e.button === 0) {
              pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
