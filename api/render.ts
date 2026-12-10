@@ -744,7 +744,7 @@ ${ceilingLightingSection}
   const generatedImageUrl = extractImageFromSdkResponse(response);
   if (!generatedImageUrl) {
     const responseText = response?.text;
-    throw new Error(responseText || 'No image content returned from NanoBanana model');
+    throw new Error(responseText || 'No image content returned from render model');
   }
 
   return {
@@ -770,7 +770,7 @@ export default async function handler(req: any, res: any) {
 
     if (errStr.includes('429') || errStr.includes('Quota exceeded') || errStr.includes('RESOURCE_EXHAUSTED')) {
       userMsg =
-        'Límite de cuota alcanzado (Error 429) en la API Key para el modelo NanoBanana 3. Activa una clave de API con facturación en la configuración de la plataforma para continuar generando renders sin restricciones.';
+        'Límite de cuota alcanzado (Error 429) en la API Key. Activa una clave de API con facturación en la configuración de la plataforma para continuar generando renders sin restricciones.';
     } else if (error?.message) {
       userMsg = error.message;
     }

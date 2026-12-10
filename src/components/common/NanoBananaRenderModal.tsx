@@ -466,8 +466,8 @@ export function NanoBananaRenderModal({
 
       setProgressStatus(
         qualityMode === 'high'
-          ? 'Renderizando en 2K con Nano Banana 3 (Razonamiento Espacial Alto)...'
-          : 'Renderizando Vista Rápida 1K con Nano Banana 3...'
+          ? 'Renderizando en 2K (Razonamiento Espacial Alto)...'
+          : 'Renderizando Vista Rápida 1K...'
       );
 
       const effectiveEnvironment = hasModeledWindows
@@ -549,7 +549,7 @@ export function NanoBananaRenderModal({
       let rawMsg = String(err?.message || err || '');
       if (rawMsg.includes('429') || rawMsg.includes('Quota exceeded') || rawMsg.includes('RESOURCE_EXHAUSTED')) {
         rawMsg =
-          'Límite de cuota alcanzado (Error 429) para Nano Banana 3. Verifica la facturación de tu API Key de Google GenAI para continuar generando renders.';
+          'Límite de cuota alcanzado (Error 429). Verifica la facturación de tu API Key de Google GenAI para continuar generando renders.';
       } else if (rawMsg.startsWith('{')) {
         try {
           const parsed = JSON.parse(rawMsg);
@@ -655,7 +655,7 @@ export function NanoBananaRenderModal({
 
     const a = document.createElement('a');
     a.href = resultImage;
-    a.download = `render_ai_nb3_${Date.now()}.png`;
+    a.download = `render_ai_${Date.now()}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -698,9 +698,6 @@ export function NanoBananaRenderModal({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-extrabold text-base sm:text-lg tracking-tight">Render AI</h3>
-                <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                  Nano Banana 3
-                </span>
                 <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
                   Fidelidad BIM 1:1
                 </span>
@@ -752,7 +749,7 @@ export function NanoBananaRenderModal({
               <div className="relative rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-black">
                 <img
                   src={resultImage}
-                  alt="Render AI Nano Banana 3"
+                  alt="Render AI"
                   className="w-full h-auto max-h-[58vh] object-contain mx-auto"
                 />
                 {isPostProcessing && (
@@ -762,9 +759,9 @@ export function NanoBananaRenderModal({
                   </div>
                 )}
                 <div className="absolute top-3 left-3 flex items-center gap-2">
-                  {resultMeta.modelUsed && (
+                  {resultMeta.resolution && (
                     <span className="px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur text-[10px] font-mono font-bold text-orange-300 border border-white/15">
-                      {resultMeta.modelUsed} {resultMeta.resolution ? `· ${resultMeta.resolution}` : ''}
+                      {resultMeta.resolution}
                     </span>
                   )}
                 </div>
@@ -861,7 +858,7 @@ export function NanoBananaRenderModal({
                         Edición Enmascarada de Ventanas (Muebles 100% Bloqueados)
                       </h4>
                       <p className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
-                        Nano Banana 3 reemplazará únicamente los vidrios detectados sin volver a renderizar los muebles.
+                        Se reemplazarán únicamente los vidrios detectados sin volver a renderizar los muebles.
                       </p>
                     </div>
                   </div>
@@ -1522,7 +1519,7 @@ export function NanoBananaRenderModal({
             >
               <ShieldAlert size={18} className="shrink-0 mt-0.5 text-amber-500" />
               <div className="text-xs leading-relaxed">
-                <span className="font-extrabold uppercase">Garantía Geométrica Nano Banana 3:</span> La inteligencia artificial mantendrá intacta la cantidad de muebles, aberturas y proporciones de la escena 3D.
+                <span className="font-extrabold uppercase">Garantía Geométrica:</span> La inteligencia artificial mantendrá intacta la cantidad de muebles, aberturas y proporciones de la escena 3D.
               </div>
             </div>
           )}
@@ -1548,9 +1545,9 @@ export function NanoBananaRenderModal({
                   <Lock size={12} /> Bloqueado para plan gratuito
                 </span>
               ) : isSuperAdmin ? (
-                <span>SuperAdmin: Renders ilimitados · Motor Nano Banana 3</span>
+                <span>SuperAdmin: Renders ilimitados</span>
               ) : (
-                <span>Consumo: 1 Crédito por render · Motor Nano Banana 3</span>
+                <span>Consumo: 1 Crédito por render</span>
               )}
             </div>
 
@@ -1609,14 +1606,14 @@ export function NanoBananaRenderModal({
             <div>
               <h4 className="font-extrabold text-lg">Módulo Exclusivo para Usuarios de Pago</h4>
               <p className={`text-xs mt-1 leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                Los Renders AI con Nano Banana 3 están habilitados para clientes con suscripción activa. Incluye 100 créditos para generar fotografías arquitectónicas hiperrealistas.
+                Los Renders AI están habilitados para clientes con suscripción activa. Incluye 100 créditos para generar fotografías arquitectónicas hiperrealistas.
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-orange-500/10 border border-orange-500/30 text-orange-400 text-xs space-y-2">
               <div className="font-bold uppercase tracking-wider">Beneficios del Plan Pro / Empresa:</div>
               <ul className="list-disc list-inside space-y-1">
-                <li>100 Renders AI con Nano Banana 3</li>
+                <li>100 Renders AI</li>
                 <li>Cámara interior en 1ª persona con cielo raso e iluminación real</li>
                 <li>Edición de vista exterior en ventanas sin alterar muebles</li>
                 <li>Descarga en 2K y mejora a 4K Ultra HD</li>
