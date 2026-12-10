@@ -27,11 +27,15 @@ import { ResetConfirmModal } from '../components/kitchen/ResetConfirmModal';
 import { RoomFinishesSection } from '../components/kitchen/RoomFinishesSection';
 import { IslandBackPanelConfigSection } from '../components/kitchen/IslandBackPanelConfigSection';
 import { AuxiliaryCountertopPanel } from '../components/kitchen/AuxiliaryCountertopPanel';
-import { getAvailableRunsForAuxCountertop } from '../utils/auxiliaryCountertopGeometry';
+import {
+  getAvailableRunsForAuxCountertop,
+  inspectIslandFlushRequirementForAuxL,
+} from '../utils/auxiliaryCountertopGeometry';
 import { KitchenModuleContextMenu } from '../components/kitchen/KitchenModuleContextMenu';
 import { SaveProjectModal } from '../components/common/SaveProjectModal';
 import { CountertopConfigModal } from '../components/kitchen/CountertopConfigModal';
 import { GolaRegruesoIncompatibilityModal } from '../components/kitchen/GolaRegruesoIncompatibilityModal';
+import { AuxCountertopIslandFlushModal } from '../components/kitchen/AuxCountertopIslandFlushModal';
 import { KitchenB2BQuoteModal } from '../components/kitchen/KitchenB2BQuoteModal';
 import { ExportBimModal } from '../components/kitchen/ExportBimModal';
 import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
@@ -283,6 +287,21 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     if (runs.length === 0) {
       alert('Primero agrega al menos un Mueble Base o una Isla en la escena para adherir una Cubierta Auxiliar.');
       return;
+    }
+    if (shape === 'l_shape') {
+      const flushCheck = inspectIslandFlushRequirementForAuxL(
+        runs[0],
+        state.countertopConfig,
+        state.islandBackConfig
+      );
+      if (flushCheck?.needsFlushAdjustment) {
+        state.setAuxIslandFlushAlert({
+          isOpen: true,
+          action: 'insert',
+          ...flushCheck,
+        });
+        return;
+      }
     }
     addAuxiliaryCountertop(shape, runs[0].id);
     setIsRightSidebarCollapsed(false);
@@ -4066,6 +4085,15 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
    {/* Modal Popup Alerta Incompatibilidad Riel Gola vs Regrueso */}
    <GolaRegruesoIncompatibilityModal isLight={isLight} />
+
+   {/* Modal Popup Requisito Placa Trasera de Tope para Cubierta Auxiliar en L en Isla */}
+   <AuxCountertopIslandFlushModal
+     isLight={isLight}
+     onAfterConfirmInsert={() => {
+       setIsRightSidebarCollapsed(false);
+       setRightTab('module');
+     }}
+   />
 
    {/* Modal Cotización Comercial Dual B2B (Fábrica vs Cliente PVP) */}
    <KitchenB2BQuoteModal

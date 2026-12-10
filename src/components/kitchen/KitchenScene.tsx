@@ -26,6 +26,7 @@ import { KitchenAuxiliaryCountertop3D } from './KitchenAuxiliaryCountertop3D';
 import {
   getAvailableRunsForAuxCountertop,
   getAuxCountertopMainSlabWorldCenter,
+  inspectIslandFlushRequirementForAuxL,
   resolveAuxiliaryCountertopGeometry,
   resolveAuxCountertopDragTarget,
 } from '../../utils/auxiliaryCountertopGeometry';
@@ -520,15 +521,47 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     dragY: number;
     runs: ContinuousRunInfo[];
     hasMovedPastThreshold: boolean;
+    startAuxSnapshot: {
+      targetRunId: string | null;
+      attachSide: 'left' | 'right' | 'back';
+      wrapFace: 'back';
+      alignMode: 'center' | 'flush_back' | 'flush_front';
+      offsetAlongFaceCm?: number;
+    };
   } | null>(null);
 
   useEffect(() => {
     const handleGlobalPointerUp = () => {
       const state = useKitchenStore.getState();
+      const dragData = auxDragRef.current;
+      const draggedId = state.draggingAuxCountertopId || dragData?.id || null;
       if (state.draggingAuxCountertopId) {
         state.setDraggingAuxCountertopId(null);
         if (document.body.style.cursor === 'grabbing') {
           document.body.style.cursor = 'auto';
+        }
+      }
+      if (draggedId && dragData && dragData.id === draggedId && dragData.hasMovedPastThreshold) {
+        const auxItem = (state.auxiliaryCountertops || []).find((a) => a.id === draggedId);
+        if (auxItem && auxItem.shape === 'l_shape') {
+          const targetRun =
+            (auxItem.targetRunId
+              ? dragData.runs.find((r) => r.id === auxItem.targetRunId)
+              : undefined) || dragData.runs[0];
+          const flushCheck = inspectIslandFlushRequirementForAuxL(
+            targetRun,
+            state.countertopConfig,
+            state.islandBackConfig
+          );
+          if (flushCheck?.needsFlushAdjustment) {
+            state.setAuxIslandFlushAlert({
+              isOpen: true,
+              action: 'drag_to_island',
+              auxId: draggedId,
+              ...flushCheck,
+              previousAuxSnapshot: dragData.startAuxSnapshot,
+            });
+          }
         }
       }
       auxDragRef.current = null;
@@ -604,11 +637,18 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
           raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
 
         if (hit && cachedRuns.length > 0) {
+          const activeStoneProd =
+            state.qstoneCatalog.find((p) => p.id === state.countertopConfig.selectedProductId) ||
+            state.qstoneCatalog[0];
+          const stoneThicknessCm = (activeStoneProd?.thicknessMm || 20) / 10;
+
           if (!auxDragRef.current || auxDragRef.current.id !== draggingAuxId) {
             const resolved = resolveAuxiliaryCountertopGeometry(
               auxItem,
               cachedRuns,
-              state.islandBackConfig
+              state.islandBackConfig,
+              state.countertopConfig,
+              stoneThicknessCm
             );
             const startCenter = resolved
               ? getAuxCountertopMainSlabWorldCenter(resolved)
@@ -623,6 +663,13 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
               dragY: startCenter[1],
               runs: cachedRuns,
               hasMovedPastThreshold: false,
+              startAuxSnapshot: {
+                targetRunId: auxItem.targetRunId,
+                attachSide: auxItem.attachSide,
+                wrapFace: auxItem.wrapFace,
+                alignMode: auxItem.alignMode,
+                offsetAlongFaceCm: auxItem.offsetAlongFaceCm,
+              },
             };
           }
 
@@ -656,7 +703,9 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
             [targetX, targetZ],
             auxItem,
             drag.runs,
-            state.islandBackConfig
+            state.islandBackConfig,
+            state.countertopConfig,
+            stoneThicknessCm
           );
 
           if (

@@ -347,6 +347,7 @@ export function KitchenAuxiliaryCountertop3D() {
     setDraggingAuxCountertopId,
     cabinets,
     countertopConfig,
+    qstoneCatalog,
     islandBackConfig,
     walls,
     architecturalElements,
@@ -437,12 +438,26 @@ export function KitchenAuxiliaryCountertop3D() {
     );
   }, [auxiliaryCountertops, cabinets, countertopConfig, walls, architecturalElements, roomConfig, islandBackConfig]);
 
+  const stoneThicknessCm = useMemo(() => {
+    const product =
+      qstoneCatalog.find((p) => p.id === countertopConfig.selectedProductId) || qstoneCatalog[0];
+    return (product?.thicknessMm || 20) / 10;
+  }, [qstoneCatalog, countertopConfig.selectedProductId]);
+
   const resolvedList = useMemo(() => {
     if (!auxiliaryCountertops || auxiliaryCountertops.length === 0 || runs.length === 0) return [];
     return auxiliaryCountertops
-      .map((item) => resolveAuxiliaryCountertopGeometry(item, runs, islandBackConfig))
+      .map((item) =>
+        resolveAuxiliaryCountertopGeometry(
+          item,
+          runs,
+          islandBackConfig,
+          countertopConfig,
+          stoneThicknessCm
+        )
+      )
       .filter((r): r is NonNullable<typeof r> => r !== null);
-  }, [auxiliaryCountertops, runs, islandBackConfig]);
+  }, [auxiliaryCountertops, runs, islandBackConfig, countertopConfig, stoneThicknessCm]);
 
   if (resolvedList.length === 0) return null;
 

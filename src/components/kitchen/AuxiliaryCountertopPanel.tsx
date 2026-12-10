@@ -24,6 +24,7 @@ import {
 } from '../../types/auxiliaryCountertop';
 import {
   getAvailableRunsForAuxCountertop,
+  inspectIslandFlushRequirementForAuxL,
   resolveAuxiliaryCountertopGeometry,
 } from '../../utils/auxiliaryCountertopGeometry';
 
@@ -40,7 +41,9 @@ export function AuxiliaryCountertopPanel({ isLight = false }: AuxiliaryCounterto
     removeAuxiliaryCountertop,
     cabinets,
     countertopConfig,
+    qstoneCatalog,
     islandBackConfig,
+    setAuxIslandFlushAlert,
     walls,
     architecturalElements,
     roomConfig,
@@ -94,10 +97,22 @@ export function AuxiliaryCountertopPanel({ isLight = false }: AuxiliaryCounterto
     [cabinets, countertopConfig, walls, architecturalElements, roomConfig, islandBackConfig]
   );
 
+  const stoneThicknessCm = useMemo(() => {
+    const product =
+      qstoneCatalog.find((p) => p.id === countertopConfig.selectedProductId) || qstoneCatalog[0];
+    return (product?.thicknessMm || 20) / 10;
+  }, [qstoneCatalog, countertopConfig.selectedProductId]);
+
   const resolved = useMemo(() => {
     if (!activeItem || runs.length === 0) return null;
-    return resolveAuxiliaryCountertopGeometry(activeItem, runs, islandBackConfig);
-  }, [activeItem, runs, islandBackConfig]);
+    return resolveAuxiliaryCountertopGeometry(
+      activeItem,
+      runs,
+      islandBackConfig,
+      countertopConfig,
+      stoneThicknessCm
+    );
+  }, [activeItem, runs, islandBackConfig, countertopConfig, stoneThicknessCm]);
 
   if (!activeItem) return null;
 
@@ -280,14 +295,37 @@ export function AuxiliaryCountertopPanel({ isLight = false }: AuxiliaryCounterto
               </button>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  if (activeItem.shape !== 'l_shape') {
+                    const targetRun =
+                      resolved?.run ||
+                      (activeItem.targetRunId
+                        ? runs.find((r) => r.id === activeItem.targetRunId)
+                        : undefined) ||
+                      runs.find((r) => r.type === 'island') ||
+                      runs[0];
+                    const flushCheck = inspectIslandFlushRequirementForAuxL(
+                      targetRun,
+                      countertopConfig,
+                      islandBackConfig
+                    );
+                    if (flushCheck?.needsFlushAdjustment) {
+                      setAuxIslandFlushAlert({
+                        isOpen: true,
+                        action: 'switch_to_l',
+                        auxId: activeItem.id,
+                        ...flushCheck,
+                      });
+                      return;
+                    }
+                  }
                   updateAuxiliaryCountertop(activeItem.id, {
                     shape: 'l_shape' as AuxiliaryCountertopShape,
                     attachSide:
                       activeItem.attachSide === 'back' ? 'left' : activeItem.attachSide,
                     wrapFace: 'back',
-                  })
-                }
+                  });
+                }}
                 className={segBtn(activeItem.shape === 'l_shape')}
               >
                 <span className="flex items-center justify-center gap-1">

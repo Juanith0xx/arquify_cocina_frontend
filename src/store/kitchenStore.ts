@@ -208,6 +208,23 @@ export interface GolaIncompatibilityAlert {
   attemptedAction: 'gola' | 'regrueso';
 }
 
+export interface AuxIslandFlushAlert {
+  isOpen: boolean;
+  action: 'insert' | 'switch_to_l' | 'drag_to_island';
+  targetRunId: string;
+  runName: string;
+  auxId?: string;
+  rearOverhangCm: number;
+  maxCabDepthCm: number;
+  backPanelEnabled: boolean;
+  hasExtendedDecorativeSides: boolean;
+  hasWaterfalls: boolean;
+  isCountertopBackMaterial: boolean;
+  hasDecorativeSides: boolean;
+  extendedSideCabinetIds: { id: string; side: 'left' | 'right' }[];
+  previousAuxSnapshot?: Partial<AuxiliaryCountertopItem>;
+}
+
 export function getCabinetLabel(cab: Partial<CabinetType>, index: number): string {
   if (cab.variant === 'deco_hood') return 'Campana FDV Conic 90';
   if (cab.variant === 'deco_stove') return 'Cocina FDV 90';
@@ -335,6 +352,7 @@ interface KitchenState {
   socleHeight: number;
   golaSystem: GolaSystem;
   golaIncompatibilityAlert: GolaIncompatibilityAlert | null;
+  auxIslandFlushAlert: AuxIslandFlushAlert | null;
   drawingStart: [number, number] | null;
   isRoomPlannerOpen: boolean;
   roomConfig: RoomConfig;
@@ -392,6 +410,7 @@ interface KitchenState {
   setSocleHeight: (height: number) => void;
   setGolaSystem: (system: GolaSystem) => void;
   setGolaIncompatibilityAlert: (alert: GolaIncompatibilityAlert | null) => void;
+  setAuxIslandFlushAlert: (alert: AuxIslandFlushAlert | null) => void;
   updateCabinet: (id: string, updates: Partial<CabinetType>) => void;
   moveCabinetTransient: (id: string, updates: Partial<CabinetType>) => void;
   setOpenElement: (id: string, elementKey: string, isOpen: boolean) => void;
@@ -943,6 +962,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   setActiveDecoWallId: (id) => set({ activeDecoWallId: id }),
   setIsWallDecoTabOpen: (isOpen) => set({ isWallDecoTabOpen: isOpen }),
   golaIncompatibilityAlert: null,
+  auxIslandFlushAlert: null,
   mepPoints: [],
   activeMepId: null,
   showMep: true,
@@ -1460,6 +1480,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   setSocleFinish: (finish) => set((state) => ({ history: saveSnapshot(state), socleFinish: finish })),
   setSocleHeight: (height) => set((state) => ({ history: saveSnapshot(state), socleHeight: height })),
   setGolaIncompatibilityAlert: (alert) => set({ golaIncompatibilityAlert: alert }),
+  setAuxIslandFlushAlert: (alert) => set({ auxIslandFlushAlert: alert }),
   setGolaSystem: (system) => {
     const state = useKitchenStore.getState();
     if (system !== 'none' && state.countertopConfig.enabled && (state.countertopConfig.regruesoCm || 0) > 0) {

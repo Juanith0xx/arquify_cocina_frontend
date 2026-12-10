@@ -155,27 +155,161 @@ function generateBracketLayoutAlongSpan(
   return { positions, widthCm: effWidth };
 }
 
-function getRunExteriorFaces(run: ContinuousRunInfo, islandBackConfig?: IslandBackConfig) {
+export interface IslandFlushRequirementCheck {
+  needsFlushAdjustment: boolean;
+  runId: string;
+  runName: string;
+  rearOverhangCm: number;
+  maxCabDepthCm: number;
+  backPanelEnabled: boolean;
+  hasExtendedDecorativeSides: boolean;
+  hasWaterfalls: boolean;
+  isCountertopBackMaterial: boolean;
+  hasDecorativeSides: boolean;
+  extendedSideCabinetIds: { id: string; side: 'left' | 'right' }[];
+}
+
+/**
+ * Evalúa si una corrida de isla requiere dejar su cubierta y placa trasera exterior
+ * de tope con los bordes (sin voladizo/retranqueo trasero y con placa trasera activa)
+ * antes de colocar una Cubierta Auxiliar en L.
+ */
+export function inspectIslandFlushRequirementForAuxL(
+  run: ContinuousRunInfo | undefined | null,
+  countertopConfig: CountertopConfig,
+  islandBackConfig: IslandBackConfig
+): IslandFlushRequirementCheck | null {
+  if (!run || run.type !== 'island' || !run.cabinets || run.cabinets.length === 0) {
+    return null;
+  }
+
+  const maxCabDepthCm = Math.max(...run.cabinets.map((c) => Number(c.depth) || 60));
+  const rearOverhangCm = Math.max(0, Math.round(((run.overhangRearMm || 0) / 10) * 10) / 10);
+
+  const override = countertopConfig?.runOverrides?.[run.id];
+  const isWaterLeft =
+    Boolean(countertopConfig?.enabled) &&
+    run.canWaterfallLeft &&
+    (override?.waterfallLeft !== undefined
+      ? override.waterfallLeft
+      : (countertopConfig?.islandWaterfallLeft ?? countertopConfig?.waterfallLeft ?? false));
+  const isWaterRight =
+    Boolean(countertopConfig?.enabled) &&
+    run.canWaterfallRight &&
+    (override?.waterfallRight !== undefined
+      ? override.waterfallRight
+      : (countertopConfig?.islandWaterfallRight ?? countertopConfig?.waterfallRight ?? false));
+  const hasWaterfalls = isWaterLeft || isWaterRight;
+
+  const isCountertopBackMaterial = islandBackConfig?.materialType === 'countertop';
+  const backPanelEnabled = Boolean(islandBackConfig?.enabled);
+
+  const firstCab = run.cabinets[0];
+  const lastCab = run.cabinets[run.cabinets.length - 1];
+
+  const extendedSideCabinetIds: { id: string; side: 'left' | 'right' }[] = [];
+  if (
+    firstCab?.leftCoverPanel?.enabled &&
+    (firstCab.leftCoverPanel.depth || maxCabDepthCm) > maxCabDepthCm + 0.05
+  ) {
+    extendedSideCabinetIds.push({ id: firstCab.id, side: 'left' });
+  }
+  if (
+    lastCab?.rightCoverPanel?.enabled &&
+    (lastCab.rightCoverPanel.depth || maxCabDepthCm) > maxCabDepthCm + 0.05
+  ) {
+    extendedSideCabinetIds.push({ id: lastCab.id, side: 'right' });
+  }
+
+  const hasExtendedConfigSides =
+    !isCountertopBackMaterial &&
+    Boolean(islandBackConfig?.sidesEnabled) &&
+    (islandBackConfig?.sideDepthCm ?? maxCabDepthCm) > maxCabDepthCm + 0.05;
+
+  const hasExtendedDecorativeSides = hasExtendedConfigSides || extendedSideCabinetIds.length > 0;
+  const hasDecorativeSides =
+    (!isCountertopBackMaterial && Boolean(islandBackConfig?.sidesEnabled)) ||
+    Boolean(firstCab?.leftCoverPanel?.enabled) ||
+    Boolean(lastCab?.rightCoverPanel?.enabled);
+
+  const effectiveRearOverhangCm = countertopConfig?.enabled === false ? 0 : rearOverhangCm;
+  const needsFlushAdjustment =
+    effectiveRearOverhangCm > 0.05 || hasExtendedDecorativeSides || !backPanelEnabled;
+
+  return {
+    needsFlushAdjustment,
+    runId: run.id,
+    runName: run.name,
+    rearOverhangCm: effectiveRearOverhangCm,
+    maxCabDepthCm,
+    backPanelEnabled,
+    hasExtendedDecorativeSides,
+    hasWaterfalls,
+    isCountertopBackMaterial,
+    hasDecorativeSides,
+    extendedSideCabinetIds,
+  };
+}
+
+function getRunExteriorFaces(
+  run: ContinuousRunInfo,
+  islandBackConfig?: IslandBackConfig,
+  countertopConfig?: CountertopConfig,
+  stoneThicknessCm = 2.0
+) {
   const isIsland = run.type === 'island';
   const runLenCm = run.totalLengthMm / 10;
-  const runDepthCm = run.depthMm / 10;
+  const maxCabDepthCm =
+    run.cabinets && run.cabinets.length > 0
+      ? Math.max(...run.cabinets.map((c) => Number(c.depth) || 60))
+      : Math.max(
+          30,
+          run.depthMm / 10 - (run.overhangFrontMm || 0) / 10 - (run.overhangRearMm || 0) / 10
+        );
   const halfRunX = runLenCm / 2;
-  const halfRunZ = runDepthCm / 2;
+  const halfCabZ = maxCabDepthCm / 2;
 
   const leftCoverCm = (run.leftCoverThickMm || 0) / 10;
   const rightCoverCm = (run.rightCoverThickMm || 0) / 10;
-  const backPanelThickCm = isIsland && islandBackConfig?.enabled ? (islandBackConfig.thicknessCm || 1.8) : 0;
+
+  const override = countertopConfig?.runOverrides?.[run.id];
+  const isWaterLeft =
+    Boolean(countertopConfig?.enabled) &&
+    run.canWaterfallLeft &&
+    (override?.waterfallLeft !== undefined
+      ? override.waterfallLeft
+      : isIsland
+        ? (countertopConfig?.islandWaterfallLeft ?? countertopConfig?.waterfallLeft ?? false)
+        : (countertopConfig?.baseWaterfallLeft ?? countertopConfig?.waterfallLeft ?? false));
+  const isWaterRight =
+    Boolean(countertopConfig?.enabled) &&
+    run.canWaterfallRight &&
+    (override?.waterfallRight !== undefined
+      ? override.waterfallRight
+      : isIsland
+        ? (countertopConfig?.islandWaterfallRight ?? countertopConfig?.waterfallRight ?? false)
+        : (countertopConfig?.baseWaterfallRight ?? countertopConfig?.waterfallRight ?? false));
+
+  const leftWaterfallCm = isWaterLeft ? stoneThicknessCm : 0;
+  const rightWaterfallCm = isWaterRight ? stoneThicknessCm : 0;
+
+  const backPanelThickCm =
+    isIsland && islandBackConfig?.enabled
+      ? islandBackConfig.materialType === 'countertop'
+        ? stoneThicknessCm
+        : (islandBackConfig.thicknessCm || 1.8)
+      : 0;
 
   return {
     isIsland,
     runLenCm,
-    runDepthCm,
+    runDepthCm: maxCabDepthCm,
     leftCoverCm,
     rightCoverCm,
-    leftFaceX: -halfRunX - leftCoverCm,
-    rightFaceX: halfRunX + rightCoverCm,
-    backFaceZ: -halfRunZ - backPanelThickCm,
-    frontFaceZ: halfRunZ,
+    leftFaceX: -halfRunX - leftWaterfallCm,
+    rightFaceX: halfRunX + rightWaterfallCm,
+    backFaceZ: -halfCabZ - backPanelThickCm,
+    frontFaceZ: halfCabZ,
   };
 }
 
@@ -200,7 +334,9 @@ function resolveStraightOffsetBounds(faceMin: number, faceMax: number, slabSpan:
 export function resolveAuxiliaryCountertopGeometry(
   item: AuxiliaryCountertopItem,
   runs: ContinuousRunInfo[],
-  islandBackConfig?: IslandBackConfig
+  islandBackConfig?: IslandBackConfig,
+  countertopConfig?: CountertopConfig,
+  stoneThicknessCm = 2.0
 ): ResolvedAuxiliaryCountertop | null {
   if (!runs || runs.length === 0) return null;
 
@@ -212,14 +348,11 @@ export function resolveAuxiliaryCountertopGeometry(
   if (!run) return null;
 
   const {
-    runLenCm,
-    leftCoverCm,
-    rightCoverCm,
     leftFaceX,
     rightFaceX,
     backFaceZ,
     frontFaceZ,
-  } = getRunExteriorFaces(run, islandBackConfig);
+  } = getRunExteriorFaces(run, islandBackConfig, countertopConfig, stoneThicknessCm);
 
   // Espesor real del tablero en cm (3.2 cm = 32 mm Ignis Terra)
   const thicknessCm = Math.max(1.8, (item.thicknessMm || 32) / 10);
@@ -374,7 +507,7 @@ export function resolveAuxiliaryCountertopGeometry(
 
     // 2. Tramo A (Ala/Borde sobre la cara trasera): nace exactamente en sideContactX (sin solaparse con Tramo B)
     // y recorre la cara trasera de la corrida hacia -dirX (a lo largo de la isla/base).
-    const maxWingLen = Math.min(AUX_MAX_PANEL_LENGTH_CM, Math.max(40, runLenCm + leftCoverCm + rightCoverCm));
+    const maxWingLen = Math.min(AUX_MAX_PANEL_LENGTH_CM, Math.max(40, rightFaceX - leftFaceX));
     const wingLen =
       item.wingLengthCm && item.wingLengthCm > 0
         ? clamp(item.wingLengthCm, 35, maxWingLen)
@@ -595,7 +728,9 @@ export function resolveAuxCountertopDragTarget(
   targetWorldXZ: [number, number],
   item: AuxiliaryCountertopItem,
   runs: ContinuousRunInfo[],
-  islandBackConfig?: IslandBackConfig
+  islandBackConfig?: IslandBackConfig,
+  countertopConfig?: CountertopConfig,
+  stoneThicknessCm = 2.0
 ): AuxCountertopDragSnapResult | null {
   if (!runs || runs.length === 0) return null;
 
@@ -612,7 +747,7 @@ export function resolveAuxCountertopDragTarget(
     let bestScore = Infinity;
 
     for (const run of runs) {
-      const faces = getRunExteriorFaces(run, islandBackConfig);
+      const faces = getRunExteriorFaces(run, islandBackConfig, countertopConfig, stoneThicknessCm);
       const [lx, lz] = worldToRunLocalXZ(run, wx, wz);
 
       const distToBox = Math.hypot(
@@ -654,7 +789,7 @@ export function resolveAuxCountertopDragTarget(
   } | null = null;
 
   for (const run of runs) {
-    const faces = getRunExteriorFaces(run, islandBackConfig);
+    const faces = getRunExteriorFaces(run, islandBackConfig, countertopConfig, stoneThicknessCm);
     const [lx, lz] = worldToRunLocalXZ(run, wx, wz);
 
     const sides: AuxiliaryAttachSide[] = ['left', 'right'];
