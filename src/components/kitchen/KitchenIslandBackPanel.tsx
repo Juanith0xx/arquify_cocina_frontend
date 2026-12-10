@@ -1,10 +1,63 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useStore } from '../../store';
 import { detectContinuousCabinetRuns, computeIslandBackPanelEndTrimsMm, computeLateralRegruesoDropCm } from '../../utils/countertopNesting';
 import { Board } from '../Board';
 import { Edges } from '@react-three/drei';
+import {
+  computeCountertopTextureMetrics,
+  CountertopTextureMetrics,
+  createRealScaleCountertopBoxGeometry,
+} from './KitchenCountertop3D';
+
+function IslandStoneBoxMesh({
+  position,
+  args,
+  metrics,
+  xOffsetCm = 0,
+  isTransparent,
+  stoneTexture,
+  stoneColor,
+  stoneRoughness,
+}: {
+  position: [number, number, number];
+  args: [number, number, number];
+  metrics: CountertopTextureMetrics;
+  xOffsetCm?: number;
+  isTransparent: boolean;
+  stoneTexture: THREE.Texture | null;
+  stoneColor: string;
+  stoneRoughness: number;
+}) {
+  const [w, h, d] = args;
+  const geom = useMemo(
+    () => createRealScaleCountertopBoxGeometry(w, h, d, metrics, xOffsetCm),
+    [w, h, d, metrics.imgWidthCm, metrics.imgHeightCm, metrics.isPortrait, xOffsetCm]
+  );
+
+  useEffect(() => {
+    return () => {
+      geom.dispose();
+    };
+  }, [geom]);
+
+  return (
+    <mesh position={position} geometry={geom} castShadow={!isTransparent} receiveShadow={!isTransparent}>
+      <meshStandardMaterial
+        key={`${isTransparent ? 'transp' : 'solid'}-${stoneTexture ? stoneTexture.uuid : 'notex'}`}
+        color={isTransparent ? '#cbd5e1' : (stoneTexture ? '#ffffff' : stoneColor)}
+        map={isTransparent ? null : stoneTexture}
+        roughness={isTransparent ? 0.1 : stoneRoughness}
+        metalness={0.05}
+        transparent={isTransparent}
+        opacity={isTransparent ? 0.3 : 1}
+        depthWrite={!isTransparent}
+      />
+      <Edges threshold={25} color={isTransparent ? '#555555' : '#94a3b8'} />
+    </mesh>
+  );
+}
 
 export function KitchenIslandBackPanel() {
   const isTransparent = useStore((s) => s.isTransparent);
@@ -28,16 +81,87 @@ export function KitchenIslandBackPanel() {
     return qstoneCatalog.find((p) => p.id === countertopConfig.selectedProductId) || qstoneCatalog[0];
   }, [qstoneCatalog, countertopConfig.selectedProductId]);
 
-  const stoneTexture = useMemo(() => {
-    if (!product?.textureUrl || product.textureUrl.startsWith('#')) return null;
+  const [stoneTexture, setStoneTexture] = useState<THREE.Texture | null>(null);
+  const [textureImgSize, setTextureImgSize] = useState<{ w: number; h: number } | null>(null);
+  const stoneTextureRef = useRef<THREE.Texture | null>(null);
+
+  useEffect(() => {
+    stoneTextureRef.current = stoneTexture;
+  }, [stoneTexture]);
+
+  useEffect(() => {
+    return () => {
+      if (stoneTextureRef.current) {
+        stoneTextureRef.current.dispose();
+        stoneTextureRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    let isActive = true;
+    const url = product?.textureUrl;
+
+    if (!url || url.startsWith('#')) {
+      setStoneTexture((prev) => {
+        if (prev) prev.dispose();
+        return null;
+      });
+      setTextureImgSize(null);
+      return;
+    }
+
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
-    const tex = loader.load(product.textureUrl);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(1.5, 1.5);
-    return tex;
+    loader.load(
+      url,
+      (tex) => {
+        if (!isActive) {
+          tex.dispose();
+          return;
+        }
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(1, 1);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+
+        const img = tex.image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number } | undefined;
+        const imgW = img?.naturalWidth || img?.width || 0;
+        const imgH = img?.naturalHeight || img?.height || 0;
+        setTextureImgSize(imgW > 0 && imgH > 0 ? { w: imgW, h: imgH } : null);
+        setStoneTexture((prev) => {
+          if (prev && prev !== tex) prev.dispose();
+          return tex;
+        });
+      },
+      undefined,
+      () => {
+        if (!isActive) return;
+        setStoneTexture((prev) => {
+          if (prev) prev.dispose();
+          return null;
+        });
+        setTextureImgSize(null);
+      }
+    );
+
+    return () => {
+      isActive = false;
+    };
   }, [product?.textureUrl]);
+
+  const stoneTextureMetrics = useMemo(
+    () =>
+      computeCountertopTextureMetrics(
+        product?.sheetWidthMm,
+        product?.sheetHeightMm,
+        textureImgSize?.w,
+        textureImgSize?.h
+      ),
+    [product?.sheetWidthMm, product?.sheetHeightMm, textureImgSize?.w, textureImgSize?.h]
+  );
 
   if (!islandBackConfig?.enabled || islandRuns.length === 0) {
     return null;
@@ -222,22 +346,20 @@ export function KitchenIslandBackPanel() {
         const renderStoneBox = (
           key: string,
           position: [number, number, number],
-          args: [number, number, number]
+          args: [number, number, number],
+          xOffsetCm = 0
         ) => (
-          <mesh key={key} position={position} castShadow={!isTransparent} receiveShadow={!isTransparent}>
-            <boxGeometry args={args} />
-            <meshStandardMaterial
-              key={isTransparent ? 'transp' : 'solid'}
-              color={isTransparent ? '#cbd5e1' : (stoneTexture ? '#ffffff' : stoneColor)}
-              map={isTransparent ? null : stoneTexture}
-              roughness={isTransparent ? 0.1 : stoneRoughness}
-              metalness={0.05}
-              transparent={isTransparent}
-              opacity={isTransparent ? 0.3 : 1}
-              depthWrite={!isTransparent}
-            />
-            <Edges threshold={25} color={isTransparent ? '#555555' : '#94a3b8'} />
-          </mesh>
+          <IslandStoneBoxMesh
+            key={key}
+            position={position}
+            args={args}
+            metrics={stoneTextureMetrics}
+            xOffsetCm={xOffsetCm}
+            isTransparent={isTransparent}
+            stoneTexture={stoneTexture}
+            stoneColor={stoneColor}
+            stoneRoughness={stoneRoughness}
+          />
         );
 
         return (
@@ -356,43 +478,35 @@ export function KitchenIslandBackPanel() {
                       (idx === 0 ? backLeftCoverExtCm : 0) +
                       (idx === run.cabinets.length - 1 ? backRightCoverExtCm : 0);
                     const segCenterX = accumulatedX + segLen / 2;
+                    const segOffsetFromRightCm = Math.max(0, flatBackRightX - (accumulatedX + segLen));
                     accumulatedX += segLen;
                     return (
                       <group key={`stone-seg-${cab.id}-${idx}`} position={[segCenterX, panelCenterY, localZ]}>
-                        <mesh castShadow={!isTransparent} receiveShadow={!isTransparent}>
-                          <boxGeometry args={[segLen - 0.04, panelHeightCm, thicknessCm]} />
-                          <meshStandardMaterial
-                            key={isTransparent ? 'transp' : 'solid'}
-                            color={isTransparent ? '#cbd5e1' : (stoneTexture ? '#ffffff' : stoneColor)}
-                            map={isTransparent ? null : stoneTexture}
-                            roughness={isTransparent ? 0.1 : stoneRoughness}
-                            metalness={0.05}
-                            transparent={isTransparent}
-                            opacity={isTransparent ? 0.3 : 1}
-                            depthWrite={!isTransparent}
-                          />
-                          <Edges threshold={25} color={isTransparent ? '#555555' : '#94a3b8'} />
-                        </mesh>
+                        <IslandStoneBoxMesh
+                          position={[0, 0, 0]}
+                          args={[segLen - 0.04, panelHeightCm, thicknessCm]}
+                          metrics={stoneTextureMetrics}
+                          xOffsetCm={segOffsetFromRightCm}
+                          isTransparent={isTransparent}
+                          stoneTexture={stoneTexture}
+                          stoneColor={stoneColor}
+                          stoneRoughness={stoneRoughness}
+                        />
                       </group>
                     );
                   });
                 })()
               ) : (
                 // Monolítico continuo de una sola pieza (<= 3200 mm)
-                <mesh position={[flatBackCenterX, panelCenterY, localZ]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
-                  <boxGeometry args={[flatBackLengthCm, panelHeightCm, thicknessCm]} />
-                  <meshStandardMaterial
-                    key={isTransparent ? 'transp' : 'solid'}
-                    color={isTransparent ? '#cbd5e1' : (stoneTexture ? '#ffffff' : stoneColor)}
-                    map={isTransparent ? null : stoneTexture}
-                    roughness={isTransparent ? 0.1 : stoneRoughness}
-                    metalness={0.05}
-                    transparent={isTransparent}
-                    opacity={isTransparent ? 0.3 : 1}
-                    depthWrite={!isTransparent}
-                  />
-                  <Edges threshold={25} color={isTransparent ? '#555555' : '#94a3b8'} />
-                </mesh>
+                <IslandStoneBoxMesh
+                  position={[flatBackCenterX, panelCenterY, localZ]}
+                  args={[flatBackLengthCm, panelHeightCm, thicknessCm]}
+                  metrics={stoneTextureMetrics}
+                  isTransparent={isTransparent}
+                  stoneTexture={stoneTexture}
+                  stoneColor={stoneColor}
+                  stoneRoughness={stoneRoughness}
+                />
               )
             ) : (
               // === TERMINACIÓN DECORATIVA (MELAMINA / HPL DEL CONFIGURADOR) ===

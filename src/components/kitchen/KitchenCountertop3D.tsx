@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Edges } from '@react-three/drei';
 import { useKitchenStore, CabinetType } from '../../store/kitchenStore';
@@ -874,6 +874,159 @@ function SimulatedPreviewCountertopMesh({
 }
 
 // =========================================================================
+// UTILIDADES DE ESCALA REAL Y PROYECCIÓN UV SIN ESPEJADO PARA CUBIERTAS
+// =========================================================================
+export interface CountertopTextureMetrics {
+  imgWidthCm: number;
+  imgHeightCm: number;
+  isPortrait: boolean;
+}
+
+export function computeCountertopTextureMetrics(
+  sheetWidthMm?: number,
+  sheetHeightMm?: number,
+  imgWidth?: number,
+  imgHeight?: number
+): CountertopTextureMetrics {
+  const rawW = (sheetWidthMm || 3200) / 10;
+  const rawH = (sheetHeightMm || 1600) / 10;
+  const sheetMaxCm = Math.max(rawW, rawH);
+  const sheetMinCm = Math.min(rawW, rawH);
+
+  if (!imgWidth || !imgHeight || imgWidth <= 0 || imgHeight <= 0) {
+    return { imgWidthCm: sheetMaxCm, imgHeightCm: sheetMinCm, isPortrait: false };
+  }
+
+  const maxPx = Math.max(imgWidth, imgHeight);
+  const aspectDiff = Math.abs(imgWidth - imgHeight) / maxPx;
+
+  // Textura cuadrada (1:1): preservar proporción exacta sin deformación
+  if (aspectDiff < 0.05) {
+    return { imgWidthCm: sheetMinCm, imgHeightCm: sheetMinCm, isPortrait: false };
+  }
+
+  // Textura horizontal / apaisada (ej. plancha 320x160 cm)
+  if (imgWidth > imgHeight) {
+    const imgHeightCm = Math.max(10, sheetMaxCm * (imgHeight / imgWidth));
+    return { imgWidthCm: sheetMaxCm, imgHeightCm, isPortrait: false };
+  }
+
+  // Textura vertical / retrato (ej. placa HPL 130x305 cm)
+  const imgWidthCm = Math.max(10, sheetMaxCm * (imgWidth / imgHeight));
+  return { imgWidthCm, imgHeightCm: sheetMaxCm, isPortrait: true };
+}
+
+export function createRealScaleCountertopBoxGeometry(
+  w: number,
+  h: number,
+  d: number,
+  metrics: CountertopTextureMetrics,
+  xOffsetCm = 0
+): THREE.BoxGeometry {
+  const geom = new THREE.BoxGeometry(w, h, d);
+  const pos = geom.attributes.position;
+  const norm = geom.attributes.normal;
+  const uv = geom.attributes.uv;
+  const { imgWidthCm, imgHeightCm, isPortrait } = metrics;
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const nx = norm.getX(i);
+    const ny = norm.getY(i);
+    const nz = norm.getZ(i);
+
+    let u = 0;
+    let v = 0;
+
+    if (Math.abs(ny) > 0.5) {
+      // Cara superior (+Y) e inferior (-Y) de la cubierta
+      const px = x + w / 2 + xOffsetCm;
+      if (isPortrait) {
+        // Rotación pura 90° horaria (det = +1, sin espejado): eje largo de plancha corre en X
+        const pzFromRear = z + d / 2;
+        u = pzFromRear / imgWidthCm;
+        v = px / imgHeightCm;
+      } else {
+        const pzFromFront = d / 2 - z;
+        u = px / imgWidthCm;
+        v = pzFromFront / imgHeightCm;
+      }
+    } else if (Math.abs(nz) > 0.5) {
+      // Caras frontal (+Z) y posterior (-Z): cantos, faldones, respaldos, trasera de isla
+      const px = nz > 0 ? (x + w / 2 + xOffsetCm) : (w / 2 - x + xOffsetCm);
+      const py = y + h / 2;
+      if (isPortrait && w > h) {
+        u = (h - py) / imgWidthCm;
+        v = px / imgHeightCm;
+      } else {
+        u = px / imgWidthCm;
+        v = py / imgHeightCm;
+      }
+    } else {
+      // Caras laterales (+X, -X): cantos laterales, faldones laterales, cascadas
+      const pz = nx > 0 ? (d / 2 - z) : (z + d / 2);
+      const py = y + h / 2;
+      if (isPortrait && d > h) {
+        u = (h - py) / imgWidthCm;
+        v = pz / imgHeightCm;
+      } else {
+        u = pz / imgWidthCm;
+        v = py / imgHeightCm;
+      }
+    }
+
+    uv.setXY(i, u, v);
+  }
+
+  uv.needsUpdate = true;
+  return geom;
+}
+
+function ScaledCountertopBoxMesh({
+  position,
+  args,
+  metrics,
+  xOffsetCm = 0,
+  isTransparent,
+  matProps,
+  matKey,
+}: {
+  position: [number, number, number];
+  args: [number, number, number];
+  metrics: CountertopTextureMetrics;
+  xOffsetCm?: number;
+  isTransparent: boolean;
+  matProps: any;
+  matKey: string;
+}) {
+  const [w, h, d] = args;
+  const geom = useMemo(
+    () => createRealScaleCountertopBoxGeometry(w, h, d, metrics, xOffsetCm),
+    [w, h, d, metrics.imgWidthCm, metrics.imgHeightCm, metrics.isPortrait, xOffsetCm]
+  );
+
+  useEffect(() => {
+    return () => {
+      geom.dispose();
+    };
+  }, [geom]);
+
+  return (
+    <mesh
+      position={position}
+      geometry={geom}
+      castShadow={!isTransparent}
+      receiveShadow={!isTransparent}
+    >
+      <meshStandardMaterial key={matKey} {...matProps} />
+      {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
+    </mesh>
+  );
+}
+
+// =========================================================================
 // MALLA MONOLÍTICA DE TRAMO DE CUBIERTA REAL CON CALADOS CNC INDEPENDIENTES
 // =========================================================================
 function ContinuousSlabSegmentMesh({
@@ -885,6 +1038,9 @@ function ContinuousSlabSegmentMesh({
   isLastSeg,
   isTransparent,
   matProps,
+  matKey,
+  textureMetrics,
+  xOffsetCm = 0,
   sinkCutout,
   cooktopCutout,
 }: {
@@ -896,6 +1052,9 @@ function ContinuousSlabSegmentMesh({
   isLastSeg: boolean;
   isTransparent: boolean;
   matProps: any;
+  matKey: string;
+  textureMetrics: CountertopTextureMetrics;
+  xOffsetCm?: number;
   sinkCutout?: { localX: number; localZ?: number; width: number; depth: number } | null;
   cooktopCutout?: { localX: number; localZ?: number; width: number; depth: number } | null;
 }) {
@@ -939,11 +1098,28 @@ function ContinuousSlabSegmentMesh({
 
     if (!hasValidHole) return null;
 
-    const slabW = Math.max(0.001, halfW * 2);
-    const slabD = Math.max(0.001, depthCm);
     const slabT = Math.max(0.001, stoneThicknessCm);
+    const { imgWidthCm, imgHeightCm, isPortrait } = textureMetrics;
 
-    const normalizedUVGenerator: THREE.UVGenerator = {
+    const mapTopUV = (vx: number, vy: number) => {
+      const px = vx + halfW + xOffsetCm;
+      if (isPortrait) {
+        const pzFromRear = vy + halfD;
+        return new THREE.Vector2(pzFromRear / imgWidthCm, px / imgHeightCm);
+      }
+      const pzFromFront = halfD - vy;
+      return new THREE.Vector2(px / imgWidthCm, pzFromFront / imgHeightCm);
+    };
+
+    const mapSideUV = (horizCm: number, vz: number) => {
+      const py = slabT - vz;
+      if (isPortrait) {
+        return new THREE.Vector2((slabT - py) / imgWidthCm, horizCm / imgHeightCm);
+      }
+      return new THREE.Vector2(horizCm / imgWidthCm, py / imgHeightCm);
+    };
+
+    const realScaleUVGenerator: THREE.UVGenerator = {
       generateTopUV(_geometry, vertices, indexA, indexB, indexC) {
         const ax = vertices[indexA * 3];
         const ay = vertices[indexA * 3 + 1];
@@ -952,11 +1128,7 @@ function ContinuousSlabSegmentMesh({
         const cx = vertices[indexC * 3];
         const cy = vertices[indexC * 3 + 1];
 
-        return [
-          new THREE.Vector2((ax + halfW) / slabW, 1 - (ay + halfD) / slabD),
-          new THREE.Vector2((bx + halfW) / slabW, 1 - (by + halfD) / slabD),
-          new THREE.Vector2((cx + halfW) / slabW, 1 - (cy + halfD) / slabD),
-        ];
+        return [mapTopUV(ax, ay), mapTopUV(bx, by), mapTopUV(cx, cy)];
       },
       generateSideWallUV(_geometry, vertices, indexA, indexB, indexC, indexD) {
         const ax = vertices[indexA * 3];
@@ -974,18 +1146,18 @@ function ContinuousSlabSegmentMesh({
 
         if (Math.abs(ay - by) < Math.abs(ax - bx)) {
           return [
-            new THREE.Vector2((ax + halfW) / slabW, 1 - az / slabT),
-            new THREE.Vector2((bx + halfW) / slabW, 1 - bz / slabT),
-            new THREE.Vector2((cx + halfW) / slabW, 1 - cz / slabT),
-            new THREE.Vector2((dx + halfW) / slabW, 1 - dz / slabT),
+            mapSideUV(ax + halfW + xOffsetCm, az),
+            mapSideUV(bx + halfW + xOffsetCm, bz),
+            mapSideUV(cx + halfW + xOffsetCm, cz),
+            mapSideUV(dx + halfW + xOffsetCm, dz),
           ];
         }
 
         return [
-          new THREE.Vector2((ay + halfD) / slabD, 1 - az / slabT),
-          new THREE.Vector2((by + halfD) / slabD, 1 - bz / slabT),
-          new THREE.Vector2((cy + halfD) / slabD, 1 - cz / slabT),
-          new THREE.Vector2((dy + halfD) / slabD, 1 - dz / slabT),
+          mapSideUV(ay + halfD, az),
+          mapSideUV(by + halfD, bz),
+          mapSideUV(cy + halfD, cz),
+          mapSideUV(dy + halfD, dz),
         ];
       },
     };
@@ -993,25 +1165,42 @@ function ContinuousSlabSegmentMesh({
     const g = new THREE.ExtrudeGeometry(shape, {
       depth: stoneThicknessCm,
       bevelEnabled: false,
-      UVGenerator: normalizedUVGenerator,
+      UVGenerator: realScaleUVGenerator,
     });
     g.rotateX(Math.PI / 2);
     g.translate(0, stoneThicknessCm, 0);
     g.computeVertexNormals();
     return g;
-  }, [totalSegSlabLenCm, isLastSeg, depthCm, stoneThicknessCm, sinkCutout, cooktopCutout]);
+  }, [
+    totalSegSlabLenCm,
+    isLastSeg,
+    depthCm,
+    stoneThicknessCm,
+    sinkCutout,
+    cooktopCutout,
+    textureMetrics.imgWidthCm,
+    textureMetrics.imgHeightCm,
+    textureMetrics.isPortrait,
+    xOffsetCm,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (geom) geom.dispose();
+    };
+  }, [geom]);
 
   if (!geom) {
     return (
-      <mesh
+      <ScaledCountertopBoxMesh
         position={[0, cabTopY + stoneThicknessCm / 2, localZShift]}
-        castShadow={!isTransparent}
-        receiveShadow={!isTransparent}
-      >
-        <boxGeometry args={[totalSegSlabLenCm - (isLastSeg ? 0 : 0.05), stoneThicknessCm, depthCm]} />
-        <meshStandardMaterial {...matProps} />
-        {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
-      </mesh>
+        args={[totalSegSlabLenCm - (isLastSeg ? 0 : 0.05), stoneThicknessCm, depthCm]}
+        metrics={textureMetrics}
+        xOffsetCm={xOffsetCm}
+        isTransparent={isTransparent}
+        matProps={matProps}
+        matKey={matKey}
+      />
     );
   }
 
@@ -1022,7 +1211,7 @@ function ContinuousSlabSegmentMesh({
       castShadow={!isTransparent}
       receiveShadow={!isTransparent}
     >
-      <meshStandardMaterial {...matProps} />
+      <meshStandardMaterial key={matKey} {...matProps} />
       {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
     </mesh>
   );
@@ -1049,16 +1238,90 @@ export function KitchenCountertop3D() {
   const roughness = selectedProduct.finish === 'Pulido Brillante' ? 0.08 : 0.25;
   const metalness = 0.04;
 
-  const stoneTexture = useMemo(() => {
-    if (!selectedProduct.textureUrl || selectedProduct.textureUrl.startsWith('#')) return null;
+  const [stoneTexture, setStoneTexture] = useState<THREE.Texture | null>(null);
+  const [textureImgSize, setTextureImgSize] = useState<{ w: number; h: number } | null>(null);
+  const stoneTextureRef = useRef<THREE.Texture | null>(null);
+
+  useEffect(() => {
+    stoneTextureRef.current = stoneTexture;
+  }, [stoneTexture]);
+
+  useEffect(() => {
+    return () => {
+      if (stoneTextureRef.current) {
+        stoneTextureRef.current.dispose();
+        stoneTextureRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    let isActive = true;
+    const url = selectedProduct?.textureUrl;
+
+    if (!url || url.startsWith('#')) {
+      setStoneTexture((prev) => {
+        if (prev) prev.dispose();
+        return null;
+      });
+      setTextureImgSize(null);
+      return;
+    }
+
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
-    const tex = loader.load(selectedProduct.textureUrl);
-    tex.wrapS = THREE.MirroredRepeatWrapping;
-    tex.wrapT = THREE.MirroredRepeatWrapping;
-    tex.repeat.set(1.5, 1.5);
-    return tex;
-  }, [selectedProduct.textureUrl]);
+    loader.load(
+      url,
+      (tex) => {
+        if (!isActive) {
+          tex.dispose();
+          return;
+        }
+        // NUNCA usar MirroredRepeatWrapping: evita espejado artificial en la cubierta
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(1, 1);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+
+        const img = tex.image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number } | undefined;
+        const imgW = img?.naturalWidth || img?.width || 0;
+        const imgH = img?.naturalHeight || img?.height || 0;
+        setTextureImgSize(imgW > 0 && imgH > 0 ? { w: imgW, h: imgH } : null);
+        setStoneTexture((prev) => {
+          if (prev && prev !== tex) prev.dispose();
+          return tex;
+        });
+      },
+      undefined,
+      () => {
+        if (!isActive) return;
+        setStoneTexture((prev) => {
+          if (prev) prev.dispose();
+          return null;
+        });
+        setTextureImgSize(null);
+      }
+    );
+
+    return () => {
+      isActive = false;
+    };
+  }, [selectedProduct?.textureUrl]);
+
+  const textureMetrics = useMemo(
+    () =>
+      computeCountertopTextureMetrics(
+        selectedProduct?.sheetWidthMm,
+        selectedProduct?.sheetHeightMm,
+        textureImgSize?.w,
+        textureImgSize?.h
+      ),
+    [selectedProduct?.sheetWidthMm, selectedProduct?.sheetHeightMm, textureImgSize?.w, textureImgSize?.h]
+  );
+
+  const countertopMatKey = `${isTransparent ? 'transp' : 'solid'}-${stoneTexture ? stoneTexture.uuid : 'notex'}`;
 
   const getCountertopMatProps = () => ({
     color: isTransparent ? '#cbd5e1' : (stoneTexture ? '#ffffff' : stoneColor),
@@ -1305,6 +1568,7 @@ export function KitchenCountertop3D() {
           ((run.cornerExtensionRightMm || 0) + (run.extensionToWallRightMm || 0) + (run.overhangRightMm || 0)) / 10;
         const trimLeftCm = (run.cornerTrimLeftMm || 0) / 10;
         const trimRightCm = (run.cornerTrimRightMm || 0) / 10;
+        const runSlabLeftCm = -totalRunLengthCm / 2 - (totalExtLeftCm - trimLeftCm);
 
         const bsExtLeftCm =
           ((run.backsplashExtLeftMm || 0) + (run.extensionToWallLeftMm || 0) + (run.overhangLeftMm || 0)) / 10;
@@ -1408,6 +1672,9 @@ export function KitchenCountertop3D() {
                     isLastSeg={isLastSeg}
                     isTransparent={isTransparent}
                     matProps={getCountertopMatProps()}
+                    matKey={countertopMatKey}
+                    textureMetrics={textureMetrics}
+                    xOffsetCm={Math.max(0, segLeft - runSlabLeftCm)}
                     sinkCutout={sinkCutout}
                     cooktopCutout={cooktopCutout}
                   />
@@ -1470,19 +1737,18 @@ export function KitchenCountertop3D() {
               return (
                 <group>
                   {/* Faldón frontal */}
-                  <mesh
+                  <ScaledCountertopBoxMesh
                     position={[
                       apronShiftX,
                       cabTopY + stoneThicknessCm - regruesoCm / 2,
                       localZShift + depthCm / 2 - stoneThicknessCm / 2,
                     ]}
-                    castShadow={!isTransparent}
-                    receiveShadow={!isTransparent}
-                  >
-                    <boxGeometry args={[apronLen, regruesoCm, stoneThicknessCm]} />
-                    <meshStandardMaterial {...getCountertopMatProps()} />
-                    {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
-                  </mesh>
+                    args={[apronLen, regruesoCm, stoneThicknessCm]}
+                    metrics={textureMetrics}
+                    isTransparent={isTransparent}
+                    matProps={getCountertopMatProps()}
+                    matKey={countertopMatKey}
+                  />
 
                   {/* Faldón lateral izquierdo si no hay cascada y el extremo está libre */}
                   {countertopConfig.regruesoOnOverhangSides !== false &&
@@ -1490,19 +1756,18 @@ export function KitchenCountertop3D() {
                     run.canWaterfallLeft &&
                     run.cornerExtensionLeftMm === 0 &&
                     (run.extensionToWallLeftMm || 0) === 0 && (
-                      <mesh
+                      <ScaledCountertopBoxMesh
                         position={[
                           -totalRunLengthCm / 2 - (totalExtLeftCm - trimLeftCm) + stoneThicknessCm / 2,
                           cabTopY + stoneThicknessCm - regruesoCm / 2,
                           localZShift,
                         ]}
-                        castShadow={!isTransparent}
-                        receiveShadow={!isTransparent}
-                      >
-                        <boxGeometry args={[stoneThicknessCm, regruesoCm, depthCm]} />
-                        <meshStandardMaterial {...getCountertopMatProps()} />
-                        {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
-                      </mesh>
+                        args={[stoneThicknessCm, regruesoCm, depthCm]}
+                        metrics={textureMetrics}
+                        isTransparent={isTransparent}
+                        matProps={getCountertopMatProps()}
+                        matKey={countertopMatKey}
+                      />
                     )}
 
                   {/* Faldón lateral derecho si no hay cascada y el extremo está libre */}
@@ -1511,36 +1776,34 @@ export function KitchenCountertop3D() {
                     run.canWaterfallRight &&
                     run.cornerExtensionRightMm === 0 &&
                     (run.extensionToWallRightMm || 0) === 0 && (
-                      <mesh
+                      <ScaledCountertopBoxMesh
                         position={[
                           totalRunLengthCm / 2 + (totalExtRightCm - trimRightCm) - stoneThicknessCm / 2,
                           cabTopY + stoneThicknessCm - regruesoCm / 2,
                           localZShift,
                         ]}
-                        castShadow={!isTransparent}
-                        receiveShadow={!isTransparent}
-                      >
-                        <boxGeometry args={[stoneThicknessCm, regruesoCm, depthCm]} />
-                        <meshStandardMaterial {...getCountertopMatProps()} />
-                        {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
-                      </mesh>
+                        args={[stoneThicknessCm, regruesoCm, depthCm]}
+                        metrics={textureMetrics}
+                        isTransparent={isTransparent}
+                        matProps={getCountertopMatProps()}
+                        matKey={countertopMatKey}
+                      />
                     )}
 
                   {/* Faldón posterior en isla (barra volada engrosada perimetralmente) */}
                   {isIsland && rearOverhang > 0 && countertopConfig.regruesoOnOverhangSides !== false && (
-                    <mesh
+                    <ScaledCountertopBoxMesh
                       position={[
                         apronShiftX,
                         cabTopY + stoneThicknessCm - regruesoCm / 2,
                         localZShift - depthCm / 2 + stoneThicknessCm / 2,
                       ]}
-                      castShadow={!isTransparent}
-                      receiveShadow={!isTransparent}
-                    >
-                      <boxGeometry args={[apronLen, regruesoCm, stoneThicknessCm]} />
-                      <meshStandardMaterial {...getCountertopMatProps()} />
-                      {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
-                    </mesh>
+                      args={[apronLen, regruesoCm, stoneThicknessCm]}
+                      metrics={textureMetrics}
+                      isTransparent={isTransparent}
+                      matProps={getCountertopMatProps()}
+                      matKey={countertopMatKey}
+                    />
                   )}
                 </group>
               );
@@ -1558,7 +1821,7 @@ export function KitchenCountertop3D() {
               const bsCenterShiftX = (effectiveExtRightCm - effectiveExtLeftCm) / 2;
 
               return (
-                <mesh
+                <ScaledCountertopBoxMesh
                   position={[
                     bsCenterShiftX,
                     cabTopY +
@@ -1566,19 +1829,16 @@ export function KitchenCountertop3D() {
                       (backsplashMode === 'standard_5cm' ? backsplashHeightCm / 2 : 27.5),
                     -run.cabinets[0].depth / 2 + stoneThicknessCm / 2,
                   ]}
-                  castShadow={!isTransparent}
-                  receiveShadow={!isTransparent}
-                >
-                  <boxGeometry
-                    args={[
-                      bsLenCm,
-                      backsplashMode === 'standard_5cm' ? backsplashHeightCm : 55,
-                      stoneThicknessCm,
-                    ]}
-                  />
-                  <meshStandardMaterial {...getCountertopMatProps()} />
-                  {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
-                </mesh>
+                  args={[
+                    bsLenCm,
+                    backsplashMode === 'standard_5cm' ? backsplashHeightCm : 55,
+                    stoneThicknessCm,
+                  ]}
+                  metrics={textureMetrics}
+                  isTransparent={isTransparent}
+                  matProps={getCountertopMatProps()}
+                  matKey={countertopMatKey}
+                />
               );
             })()}
 
@@ -1586,21 +1846,18 @@ export function KitchenCountertop3D() {
             {(() => {
               if (!isWaterLeft || !run.canWaterfallLeft) return null;
               return (
-                <mesh
+                <ScaledCountertopBoxMesh
                   position={[
                     -totalRunLengthCm / 2 - stoneThicknessCm / 2,
                     (cabTopY + stoneThicknessCm) / 2,
                     localZShift,
                   ]}
-                  castShadow={!isTransparent}
-                  receiveShadow={!isTransparent}
-                >
-                  <boxGeometry
-                    args={[stoneThicknessCm, cabTopY + stoneThicknessCm, depthCm]}
-                  />
-                  <meshStandardMaterial {...getCountertopMatProps()} />
-                  {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
-                </mesh>
+                  args={[stoneThicknessCm, cabTopY + stoneThicknessCm, depthCm]}
+                  metrics={textureMetrics}
+                  isTransparent={isTransparent}
+                  matProps={getCountertopMatProps()}
+                  matKey={countertopMatKey}
+                />
               );
             })()}
 
@@ -1608,21 +1865,18 @@ export function KitchenCountertop3D() {
             {(() => {
               if (!isWaterRight || !run.canWaterfallRight) return null;
               return (
-                <mesh
+                <ScaledCountertopBoxMesh
                   position={[
                     totalRunLengthCm / 2 + stoneThicknessCm / 2,
                     (cabTopY + stoneThicknessCm) / 2,
                     localZShift,
                   ]}
-                  castShadow={!isTransparent}
-                  receiveShadow={!isTransparent}
-                >
-                  <boxGeometry
-                    args={[stoneThicknessCm, cabTopY + stoneThicknessCm, depthCm]}
-                  />
-                  <meshStandardMaterial {...getCountertopMatProps()} />
-                  {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
-                </mesh>
+                  args={[stoneThicknessCm, cabTopY + stoneThicknessCm, depthCm]}
+                  metrics={textureMetrics}
+                  isTransparent={isTransparent}
+                  matProps={getCountertopMatProps()}
+                  matKey={countertopMatKey}
+                />
               );
             })()}
           </group>
