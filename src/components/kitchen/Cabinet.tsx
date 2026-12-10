@@ -3642,6 +3642,12 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                            : (-width / 2 + resolvedBlindW - golaSpineOffset);
                         const golaRailSpan = Math.max(10, width - resolvedBlindW + golaSpineOffset - cornerWingLen);
                         const golaRailX = isRight ? -width / 2 : (cornerJointX + cornerWingLen);
+                        const returnGolaSpan = fillerReturnW;
+                        const returnGolaX = isRight
+                           ? (width / 2 - resolvedBlindW + thickness)
+                           : (-width / 2 + resolvedBlindW - thickness);
+                        const returnGolaZ = isRight ? (depth / 2) : (depth / 2 + returnGolaSpan);
+                        const returnGolaRotY = isRight ? 0 : Math.PI;
 
                         return (
                            <group key={`corner-blind-gola-${legsHeight + cabH}`}>
@@ -3671,6 +3677,22 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                                  metalness={golaMetalness}
                                  roughness={golaRoughness}
                               />
+
+                              {/* Tramo Recto Gola L de Retorno sobre Ala Retorno: Empalma la pieza esquinera 90° con el riel del mueble perpendicular */}
+                              {returnGolaSpan > 0 && (
+                                 <mesh
+                                    geometry={getProvelcarX175Geometry(returnGolaSpan)}
+                                    position={[
+                                       returnGolaX,
+                                       legsHeight + cabH,
+                                       returnGolaZ
+                                    ]}
+                                    rotation={[0, returnGolaRotY, 0]}
+                                    castShadow
+                                 >
+                                    <meshStandardMaterial color={golaColor} metalness={golaMetalness} roughness={golaRoughness} side={THREE.DoubleSide} />
+                                 </mesh>
+                              )}
                            </group>
                         );
                      })()
