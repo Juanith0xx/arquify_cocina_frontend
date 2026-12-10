@@ -146,16 +146,16 @@ export function GolaCornerJoint3D({
         />
       </mesh>
 
-      {/* Aletas / lengüetas macho de inserción en Ala 1 (encastran en el riel del mueble esquinero) */}
-      <group position={[dirX * wingLen, 0, spineZ + 0.25]}>
+      {/* Aletas / lengüetas macho de inserción en Ala 1 (por la cara posterior del riel del mueble esquinero) */}
+      <group position={[dirX * wingLen, 0, spineZ - 0.16]}>
         {/* Lengüeta macho superior */}
         <mesh position={[dirX * 0.7, -0.9, 0]} castShadow>
           <boxGeometry args={[1.4, 0.75, 0.28]} />
           <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} />
         </mesh>
-        {/* Barreno cilíndrico de fijación en lengüeta superior */}
-        <mesh position={[dirX * 0.7, -0.9, 0.15]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.16, 0.16, 0.32, 12]} />
+        {/* Tornillo / barreno posterior de fijación en lengüeta superior */}
+        <mesh position={[dirX * 0.7, -0.9, -0.10]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.16, 0.16, 0.20, 12]} />
           <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.3} />
         </mesh>
 
@@ -164,23 +164,23 @@ export function GolaCornerJoint3D({
           <boxGeometry args={[1.4, 0.75, 0.28]} />
           <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} />
         </mesh>
-        {/* Barreno cilíndrico en lengüeta inferior */}
-        <mesh position={[dirX * 0.7, -3.6, 0.15]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.16, 0.16, 0.32, 12]} />
+        {/* Tornillo / barreno posterior en lengüeta inferior */}
+        <mesh position={[dirX * 0.7, -3.6, -0.10]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.16, 0.16, 0.20, 12]} />
           <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.3} />
         </mesh>
       </group>
 
-      {/* Aletas / lengüetas macho de inserción en Ala 2 (encastran hacia +Z en el riel del mueble perpendicular) */}
-      <group position={[dirX * 0.25, 0, wing2EndZ]}>
+      {/* Aletas / lengüetas macho de inserción en Ala 2 (por la cara posterior hacia +Z en el riel del mueble perpendicular) */}
+      <group position={[-dirX * 0.16, 0, wing2EndZ]}>
         {/* Lengüeta macho superior hacia +Z */}
         <mesh position={[0, -0.9, 0.7]} castShadow>
           <boxGeometry args={[0.28, 0.75, 1.4]} />
           <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} />
         </mesh>
-        {/* Barreno cilíndrico de fijación */}
-        <mesh position={[dirX * 0.15, -0.9, 0.7]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.16, 0.16, 0.32, 12]} />
+        {/* Tornillo / barreno posterior de fijación */}
+        <mesh position={[-dirX * 0.10, -0.9, 0.7]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.16, 0.16, 0.20, 12]} />
           <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.3} />
         </mesh>
 
@@ -189,9 +189,9 @@ export function GolaCornerJoint3D({
           <boxGeometry args={[0.28, 0.75, 1.4]} />
           <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} />
         </mesh>
-        {/* Barreno cilíndrico de fijación */}
-        <mesh position={[dirX * 0.15, -3.6, 0.7]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.16, 0.16, 0.32, 12]} />
+        {/* Tornillo / barreno posterior de fijación */}
+        <mesh position={[-dirX * 0.10, -3.6, 0.7]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.16, 0.16, 0.20, 12]} />
           <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.3} />
         </mesh>
       </group>
