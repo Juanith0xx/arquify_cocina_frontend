@@ -9,6 +9,12 @@ import {
   findCornerCabinetForPerpendicular,
   findSmartWallPlacement
 } from '../utils/kitchenCollision';
+import {
+  findConflictingOpenElements,
+  expandCoupledCloseKeys,
+  getOpenableElementKeys,
+  doCabinetElementSetsOverlap,
+} from '../utils/kitchenOpeningCollision';
 import { 
   CountertopConfig, 
   DEFAULT_COUNTERTOP_CONFIG, 
@@ -377,6 +383,7 @@ interface KitchenState {
   updateCabinet: (id: string, updates: Partial<CabinetType>) => void;
   moveCabinetTransient: (id: string, updates: Partial<CabinetType>) => void;
   setOpenElement: (id: string, elementKey: string, isOpen: boolean) => void;
+  setCabinetOpenElements: (id: string, openElements: Record<string, boolean>, isOpen?: boolean) => void;
   setRoomPlannerOpen: (open: boolean) => void;
   setRoomConfig: (config: RoomConfig) => void;
   setWallColor: (color: string) => void;
@@ -748,6 +755,120 @@ const initialRoomConfig: RoomConfig = {
 };
 
 const initialWalls = generateWallsFromRoom(initialRoomConfig);
+
+const SEQUENCED_OPEN_DELAY_MS = 600;
+
+interface PendingOpenEntry {
+  timer: ReturnType<typeof setTimeout>;
+  elementKeys: string[];
+}
+
+const pendingOpenTimers = new Map<string, PendingOpenEntry>();
+const closingElementUntilMs = new Map<string, number>();
+
+function cancelPendingOpen(cabinetId: string) {
+  const existing = pendingOpenTimers.get(cabinetId);
+  if (existing) {
+    clearTimeout(existing.timer);
+    pendingOpenTimers.delete(cabinetId);
+  }
+}
+
+function recordClosingElements(cabinetId: string, elementKeys: string[], now: number) {
+  const until = now + SEQUENCED_OPEN_DELAY_MS;
+  for (const key of elementKeys) {
+    closingElementUntilMs.set(`${cabinetId}::${key}`, until);
+  }
+}
+
+function getRemainingConflictingCloseMs(
+  cabinets: CabinetType[],
+  targetCabinetId: string,
+  targetElementKeys: string[],
+  socleHeight: number,
+  now: number
+): number {
+  let maxRemaining = 0;
+  const activeClosingByCabinet = new Map<string, string[]>();
+
+  for (const [entryKey, until] of closingElementUntilMs.entries()) {
+    if (until <= now) {
+      closingElementUntilMs.delete(entryKey);
+      continue;
+    }
+    const sepIdx = entryKey.indexOf('::');
+    if (sepIdx === -1) continue;
+    const cabId = entryKey.slice(0, sepIdx);
+    const elKey = entryKey.slice(sepIdx + 2);
+    if (cabId === targetCabinetId) continue;
+    const list = activeClosingByCabinet.get(cabId) || [];
+    list.push(elKey);
+    activeClosingByCabinet.set(cabId, list);
+  }
+
+  for (const [otherCabId, otherKeys] of activeClosingByCabinet.entries()) {
+    if (doCabinetElementSetsOverlap(cabinets, targetCabinetId, targetElementKeys, otherCabId, otherKeys, socleHeight)) {
+      for (const elKey of otherKeys) {
+        const until = closingElementUntilMs.get(`${otherCabId}::${elKey}`) || 0;
+        const remaining = until - now;
+        if (remaining > maxRemaining) {
+          maxRemaining = remaining;
+        }
+      }
+    }
+  }
+
+  return maxRemaining;
+}
+
+function cancelConflictingPendingOpens(
+  cabinets: CabinetType[],
+  targetCabinetId: string,
+  targetElementKeys: string[],
+  socleHeight: number
+) {
+  for (const [otherCabId, pending] of Array.from(pendingOpenTimers.entries())) {
+    if (otherCabId === targetCabinetId) continue;
+    if (
+      doCabinetElementSetsOverlap(
+        cabinets,
+        targetCabinetId,
+        targetElementKeys,
+        otherCabId,
+        pending.elementKeys,
+        socleHeight
+      )
+    ) {
+      cancelPendingOpen(otherCabId);
+    }
+  }
+}
+
+function applyCloseElementsToCabinet(cab: CabinetType, keysToClose: string[]): { updated: CabinetType; closedKeys: string[] } {
+  const nextOpenElements: Record<string, boolean> = { ...(cab.openElements || {}) };
+  if (cab.isOpen) {
+    for (const key of getOpenableElementKeys(cab)) {
+      if (nextOpenElements[key] === undefined) {
+        nextOpenElements[key] = true;
+      }
+    }
+  }
+  const closedKeys: string[] = [];
+  for (const key of keysToClose) {
+    for (const expandedKey of expandCoupledCloseKeys(cab, key)) {
+      nextOpenElements[expandedKey] = false;
+      closedKeys.push(expandedKey);
+    }
+  }
+  return {
+    updated: {
+      ...cab,
+      isOpen: false,
+      openElements: nextOpenElements,
+    },
+    closedKeys,
+  };
+}
 
 export const useKitchenStore = create<KitchenState>((set, get) => {
   const saveSnapshot = (state: KitchenState) => {
@@ -1439,15 +1560,203 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       }));
       return { history, cabinets: clamped, countertopConfig: nextCountertopConfig };
     }),
-  setOpenElement: (id, elementKey, isOpen) =>
-    set((state) => ({
-      cabinets: state.cabinets.map((cab) => {
-        if (cab.id !== id) return cab;
-        const openElements = { ...(cab.openElements || {}) };
-        openElements[elementKey] = isOpen;
-        return { ...cab, openElements };
-      }),
-    })),
+  setOpenElement: (id, elementKey, isOpen) => {
+    const state = get();
+    const targetCab = state.cabinets.find((c) => c.id === id);
+    if (!targetCab) return;
+    const now = Date.now();
+    const socleH = state.socleHeight || 10;
+
+    if (!isOpen) {
+      cancelPendingOpen(id);
+      const { updated, closedKeys } = applyCloseElementsToCabinet(targetCab, [elementKey]);
+      recordClosingElements(id, closedKeys, now);
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => (cab.id === id ? updated : cab)),
+      }));
+      return;
+    }
+
+    const existingPending = pendingOpenTimers.get(id);
+    const mergedKeys = Array.from(new Set([...(existingPending?.elementKeys || []), elementKey]));
+    cancelConflictingPendingOpens(state.cabinets, id, mergedKeys, socleH);
+
+    const conflicts = findConflictingOpenElements(state.cabinets, id, mergedKeys, socleH);
+    const remainingCloseMs = getRemainingConflictingCloseMs(state.cabinets, id, mergedKeys, socleH, now);
+
+    if (conflicts.length === 0 && remainingCloseMs <= 0) {
+      cancelPendingOpen(id);
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id !== id) return cab;
+          const openElements = { ...(cab.openElements || {}) };
+          for (const key of mergedKeys) {
+            openElements[key] = true;
+          }
+          return { ...cab, openElements };
+        }),
+      }));
+      return;
+    }
+
+    if (conflicts.length > 0) {
+      const conflictMap = new Map(conflicts.map((c) => [c.cabinetId, c.elementKeys]));
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          const keysToClose = conflictMap.get(cab.id);
+          if (!keysToClose) return cab;
+          const { updated, closedKeys } = applyCloseElementsToCabinet(cab, keysToClose);
+          recordClosingElements(cab.id, closedKeys, now);
+          return updated;
+        }),
+      }));
+    }
+
+    const delayMs = conflicts.length > 0 ? SEQUENCED_OPEN_DELAY_MS : remainingCloseMs;
+    cancelPendingOpen(id);
+    const timer = setTimeout(() => {
+      pendingOpenTimers.delete(id);
+      const latest = get();
+      const latestTarget = latest.cabinets.find((c) => c.id === id);
+      if (!latestTarget) return;
+      const latestConflicts = findConflictingOpenElements(
+        latest.cabinets,
+        id,
+        mergedKeys,
+        latest.socleHeight || 10
+      );
+      const latestConflictMap = new Map(latestConflicts.map((c) => [c.cabinetId, c.elementKeys]));
+      const fireNow = Date.now();
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id === id) {
+            const openElements = { ...(cab.openElements || {}) };
+            for (const key of mergedKeys) {
+              openElements[key] = true;
+            }
+            return { ...cab, openElements };
+          }
+          const keysToClose = latestConflictMap.get(cab.id);
+          if (keysToClose) {
+            const { updated, closedKeys } = applyCloseElementsToCabinet(cab, keysToClose);
+            recordClosingElements(cab.id, closedKeys, fireNow);
+            return updated;
+          }
+          return cab;
+        }),
+      }));
+    }, delayMs);
+
+    pendingOpenTimers.set(id, { timer, elementKeys: mergedKeys });
+  },
+  setCabinetOpenElements: (id, openElements, isOpenFlag) => {
+    const state = get();
+    const targetCab = state.cabinets.find((c) => c.id === id);
+    if (!targetCab) return;
+    const now = Date.now();
+    const socleH = state.socleHeight || 10;
+
+    const keysToOpen = Object.entries(openElements)
+      .filter(([, open]) => Boolean(open))
+      .map(([key]) => key);
+    const keysToClose = Object.entries(openElements)
+      .filter(([, open]) => !open)
+      .map(([key]) => key);
+
+    if (keysToOpen.length === 0) {
+      cancelPendingOpen(id);
+      const { updated, closedKeys } = applyCloseElementsToCabinet(
+        targetCab,
+        keysToClose.length > 0 ? keysToClose : getOpenableElementKeys(targetCab)
+      );
+      recordClosingElements(id, closedKeys, now);
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) =>
+          cab.id === id
+            ? { ...updated, isOpen: false, openElements: { ...updated.openElements, ...openElements } }
+            : cab
+        ),
+      }));
+      return;
+    }
+
+    cancelConflictingPendingOpens(state.cabinets, id, keysToOpen, socleH);
+
+    const conflicts = findConflictingOpenElements(state.cabinets, id, keysToOpen, socleH);
+    const remainingCloseMs = getRemainingConflictingCloseMs(state.cabinets, id, keysToOpen, socleH, now);
+
+    if (conflicts.length === 0 && remainingCloseMs <= 0) {
+      cancelPendingOpen(id);
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id !== id) return cab;
+          return {
+            ...cab,
+            isOpen: isOpenFlag ?? true,
+            openElements: { ...(cab.openElements || {}), ...openElements },
+          };
+        }),
+      }));
+      return;
+    }
+
+    if (conflicts.length > 0 || keysToClose.length > 0) {
+      const conflictMap = new Map(conflicts.map((c) => [c.cabinetId, c.elementKeys]));
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id === id && keysToClose.length > 0) {
+            const { updated, closedKeys } = applyCloseElementsToCabinet(cab, keysToClose);
+            recordClosingElements(cab.id, closedKeys, now);
+            return updated;
+          }
+          const otherClose = conflictMap.get(cab.id);
+          if (otherClose) {
+            const { updated, closedKeys } = applyCloseElementsToCabinet(cab, otherClose);
+            recordClosingElements(cab.id, closedKeys, now);
+            return updated;
+          }
+          return cab;
+        }),
+      }));
+    }
+
+    const delayMs = conflicts.length > 0 ? SEQUENCED_OPEN_DELAY_MS : remainingCloseMs;
+    cancelPendingOpen(id);
+    const timer = setTimeout(() => {
+      pendingOpenTimers.delete(id);
+      const latest = get();
+      const latestTarget = latest.cabinets.find((c) => c.id === id);
+      if (!latestTarget) return;
+      const latestConflicts = findConflictingOpenElements(
+        latest.cabinets,
+        id,
+        keysToOpen,
+        latest.socleHeight || 10
+      );
+      const latestConflictMap = new Map(latestConflicts.map((c) => [c.cabinetId, c.elementKeys]));
+      const fireNow = Date.now();
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id === id) {
+            return {
+              ...cab,
+              isOpen: isOpenFlag ?? true,
+              openElements: { ...(cab.openElements || {}), ...openElements },
+            };
+          }
+          const otherClose = latestConflictMap.get(cab.id);
+          if (otherClose) {
+            const { updated, closedKeys } = applyCloseElementsToCabinet(cab, otherClose);
+            recordClosingElements(cab.id, closedKeys, fireNow);
+            return updated;
+          }
+          return cab;
+        }),
+      }));
+    }, delayMs);
+
+    pendingOpenTimers.set(id, { timer, elementKeys: keysToOpen });
+  },
   setRoomPlannerOpen: (open) => set({ isRoomPlannerOpen: open }),
   setRoomConfig: (config) => {
     const generatedWalls = generateWallsFromRoom(config);

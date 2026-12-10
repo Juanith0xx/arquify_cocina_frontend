@@ -203,6 +203,8 @@ export function KitchenModuleContextMenu({
     activeCabinetId, 
     cabinets, 
     updateCabinet, 
+    setOpenElement,
+    setCabinetOpenElements,
     duplicateCabinet,
     removeCabinet, 
     setActiveCabinet, 
@@ -466,10 +468,8 @@ export function KitchenModuleContextMenu({
   };
 
   const toggleElementOpen = (key: string) => {
-    const newOpenElements = { ...(activeCabinet.openElements || {}) };
     const current = isElementOpen(key);
-    newOpenElements[key] = !current;
-    updateCabinet(activeCabinetId, { openElements: newOpenElements });
+    setOpenElement(activeCabinetId, key, !current);
   };
 
   const toggleAllOpen = () => {
@@ -481,7 +481,7 @@ export function KitchenModuleContextMenu({
       newOpenElements[el.id] = nextState;
     });
 
-    updateCabinet(activeCabinetId, { isOpen: nextState, openElements: newOpenElements });
+    setCabinetOpenElements(activeCabinetId, newOpenElements, nextState);
   };
 
   const handleSnapToCorner = () => {
