@@ -298,6 +298,7 @@ export function KitchenIslandBackPanel() {
           centerX: number;
           centerZ: number;
           depthZ: number;
+          trascaraFace: number;
           socleX: number;
           socleCenterZ: number;
           socleDepthZ: number;
@@ -321,6 +322,7 @@ export function KitchenIslandBackPanel() {
                 centerX: xJ + returnThicknessCm / 2,
                 centerZ: (zMin + zMax) / 2,
                 depthZ: Math.max(0.5, zMax - zMin),
+                trascaraFace: 1, // Cara -X interior adosada al costado derecho de leftG
                 socleX: xJ - 0.6,
                 socleCenterZ: (rearZLeft + 2 + rearZRight + 2) / 2,
                 socleDepthZ: Math.max(0.5, (rearZRight + 2) - (rearZLeft + 2)),
@@ -335,6 +337,7 @@ export function KitchenIslandBackPanel() {
                 centerX: xJ - returnThicknessCm / 2,
                 centerZ: (zMin + zMax) / 2,
                 depthZ: Math.max(0.5, zMax - zMin),
+                trascaraFace: 0, // Cara +X interior adosada al costado izquierdo de rightG
                 socleX: xJ + 0.6,
                 socleCenterZ: (rearZRight + 2 + rearZLeft + 2) / 2,
                 socleDepthZ: Math.max(0.5, (rearZLeft + 2) - (rearZRight + 2)),
@@ -400,6 +403,8 @@ export function KitchenIslandBackPanel() {
                         }
                         materialType={safeDecorativeMaterial}
                         isFrontPanel={true}
+                        hplBalancerOverride={true}
+                        trascaraFaceOverride={4}
                         grainDirection={islandBackConfig.grainDirection || 'vertical'}
                       />
                     );
@@ -432,6 +437,8 @@ export function KitchenIslandBackPanel() {
                             }
                             materialType={safeDecorativeMaterial}
                             isFrontPanel={true}
+                            hplBalancerOverride={true}
+                            trascaraFaceOverride={4}
                             grainDirection={islandBackConfig.grainDirection || 'vertical'}
                           />
                         );
@@ -461,6 +468,8 @@ export function KitchenIslandBackPanel() {
                       }
                       materialType={returnDecorativeMaterial}
                       isFrontPanel={true}
+                      hplBalancerOverride={true}
+                      trascaraFaceOverride={ret.trascaraFace}
                       grainDirection={islandBackConfig.grainDirection || 'vertical'}
                     />
                   )
@@ -534,6 +543,8 @@ export function KitchenIslandBackPanel() {
                         }
                         materialType={islandBackConfig.decorativeMaterial}
                         isFrontPanel={true}
+                        hplBalancerOverride={true}
+                        trascaraFaceOverride={4}
                         grainDirection={islandBackConfig.grainDirection || 'vertical'}
                       />
                     );
@@ -552,6 +563,8 @@ export function KitchenIslandBackPanel() {
                   }
                   materialType={islandBackConfig.decorativeMaterial}
                   isFrontPanel={true}
+                  hplBalancerOverride={true}
+                  trascaraFaceOverride={4}
                   grainDirection={islandBackConfig.grainDirection || 'vertical'}
                 />
               )

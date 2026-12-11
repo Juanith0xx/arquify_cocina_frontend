@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import { ThreeEvent } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
@@ -13,6 +13,96 @@ import {
   getAvailableRunsForAuxCountertop,
   resolveAuxiliaryCountertopGeometry,
 } from '../../utils/auxiliaryCountertopGeometry';
+
+// Caché persistente a nivel de módulo para texturas de madera de cubierta auxiliar:
+// evita pérdidas ante desmontajes/remontajes (ej. StrictMode o arrastre de muebles)
+// y garantiza una única carga por URL sin condiciones de carrera.
+const auxWoodTextureCache = new Map<string, THREE.Texture>();
+const auxWoodTexturePromises = new Map<string, Promise<THREE.Texture | null>>();
+
+function loadAuxWoodTexture(url: string): Promise<THREE.Texture | null> {
+  const cached = auxWoodTextureCache.get(url);
+  if (cached) return Promise.resolve(cached);
+
+  const pending = auxWoodTexturePromises.get(url);
+  if (pending) return pending;
+
+  const promise = new Promise<THREE.Texture | null>((resolve) => {
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+    loader.load(
+      url,
+      (tex) => {
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        auxWoodTextureCache.set(url, tex);
+        auxWoodTexturePromises.delete(url);
+        resolve(tex);
+      },
+      undefined,
+      () => {
+        auxWoodTexturePromises.delete(url);
+        resolve(null);
+      }
+    );
+  });
+
+  auxWoodTexturePromises.set(url, promise);
+  return promise;
+}
+
+/**
+ * Crea y mantiene un MeshStandardMaterial desacoplado del auto-dispose de R3F
+ * para que desmontar una malla jamás invoque dispose() sobre la textura compartida en caché.
+ */
+function useProtectedWoodMaterial(
+  texture: THREE.Texture | null,
+  isTransparent: boolean
+): THREE.MeshStandardMaterial {
+  const material = useMemo(() => {
+    const initialMap = isTransparent ? null : texture;
+    return new THREE.MeshStandardMaterial({
+      color: isTransparent ? '#e2c9a6' : initialMap ? '#ffffff' : '#cfa87e',
+      map: initialMap,
+      roughness: isTransparent ? 0.2 : 0.62,
+      metalness: 0.02,
+      transparent: isTransparent,
+      opacity: isTransparent ? 0.35 : 1,
+      depthWrite: !isTransparent,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useLayoutEffect(() => {
+    const nextMap = isTransparent ? null : texture;
+    material.color.set(isTransparent ? '#e2c9a6' : nextMap ? '#ffffff' : '#cfa87e');
+    material.map = nextMap;
+    material.roughness = isTransparent ? 0.2 : 0.62;
+    material.metalness = 0.02;
+    material.transparent = isTransparent;
+    material.opacity = isTransparent ? 0.35 : 1;
+    material.depthWrite = !isTransparent;
+    if (nextMap) {
+      nextMap.wrapS = THREE.RepeatWrapping;
+      nextMap.wrapT = THREE.RepeatWrapping;
+      nextMap.colorSpace = THREE.SRGBColorSpace;
+    }
+    material.needsUpdate = true;
+  }, [material, texture, isTransparent]);
+
+  useLayoutEffect(() => {
+    return () => {
+      // Desvincular mapa compartido antes de liberar el material
+      material.map = null;
+      material.dispose();
+    };
+  }, [material]);
+
+  return material;
+}
 
 /**
  * Escuadra / ángulo metálico negro mate fijado bajo la cubierta de madera contra el mueble.
@@ -137,7 +227,7 @@ function ScaledWoodSlabMesh({
   onStartDrag: (e: ThreeEvent<PointerEvent>) => void;
 }) {
   const [sx, sy, sz] = slab.size;
-  const matKey = `${isTransparent ? 'transp' : 'solid'}-${texture ? texture.uuid : 'notex'}`;
+  const woodMaterial = useProtectedWoodMaterial(texture, isTransparent);
 
   const geometry = useMemo(() => {
     const g = new THREE.BoxGeometry(sx, sy, sz);
@@ -190,16 +280,7 @@ function ScaledWoodSlabMesh({
       receiveShadow={!isTransparent}
       onPointerDown={onStartDrag}
     >
-      <meshStandardMaterial
-        key={matKey}
-        color={isTransparent ? '#e2c9a6' : texture ? '#ffffff' : '#cfa87e'}
-        map={isTransparent ? null : texture}
-        roughness={isTransparent ? 0.2 : 0.62}
-        metalness={0.02}
-        transparent={isTransparent}
-        opacity={isTransparent ? 0.35 : 1}
-        depthWrite={!isTransparent}
-      />
+      <primitive object={woodMaterial} attach="material" />
       {(isTransparent || isSelected) && (
         <Edges
           key={`edges-${sx.toFixed(1)}-${sy.toFixed(1)}-${sz.toFixed(1)}`}
@@ -226,7 +307,7 @@ function SupportLeg3D({
   onStartDrag: (e: ThreeEvent<PointerEvent>) => void;
 }) {
   const [sx, sy, sz] = leg.size;
-  const matKey = `${isTransparent ? 'transp' : 'solid'}-${texture ? texture.uuid : 'notex'}`;
+  const woodMaterial = useProtectedWoodMaterial(texture, isTransparent);
 
   const woodGeometry = useMemo(() => {
     if (leg.kind !== 'wood_panel') return null;
@@ -270,16 +351,7 @@ function SupportLeg3D({
         receiveShadow={!isTransparent}
         onPointerDown={onStartDrag}
       >
-        <meshStandardMaterial
-          key={matKey}
-          color={isTransparent ? '#e2c9a6' : texture ? '#ffffff' : '#cfa87e'}
-          map={isTransparent ? null : texture}
-          roughness={isTransparent ? 0.2 : 0.62}
-          metalness={0.02}
-          transparent={isTransparent}
-          opacity={isTransparent ? 0.35 : 1}
-          depthWrite={!isTransparent}
-        />
+        <primitive object={woodMaterial} attach="material" />
         {(isTransparent || isSelected) && (
           <Edges
             key={`leg-edges-${sx.toFixed(1)}-${sy.toFixed(1)}-${sz.toFixed(1)}`}
@@ -366,10 +438,8 @@ export function KitchenAuxiliaryCountertop3D() {
     return map;
   }, [adminTextures]);
 
-  // Cargar texturas Three.js activas con caché estable para evitar pérdidas ante re-renders
+  // Sincronizar con la caché persistente a nivel de módulo sin condiciones de carrera
   const [loadedTextures, setLoadedTextures] = useState<Record<string, THREE.Texture>>({});
-  const loadedTexturesRef = useRef<Record<string, THREE.Texture>>({});
-  const loadingUrlsRef = useRef<Set<string>>(new Set());
 
   const neededUrlsKey = useMemo(() => {
     const urls = new Set<string>();
@@ -384,33 +454,18 @@ export function KitchenAuxiliaryCountertop3D() {
     if (!neededUrlsKey) return;
     const urls = neededUrlsKey.split('|').filter(Boolean);
     let active = true;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin('anonymous');
 
     urls.forEach((url) => {
-      if (loadedTexturesRef.current[url] || loadingUrlsRef.current.has(url)) return;
-      loadingUrlsRef.current.add(url);
-      loader.load(
-        url,
-        (tex) => {
-          loadingUrlsRef.current.delete(url);
-          if (!active) {
-            tex.dispose();
-            return;
-          }
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.RepeatWrapping;
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 4;
-          tex.needsUpdate = true;
-          loadedTexturesRef.current[url] = tex;
-          setLoadedTextures((prev) => (prev[url] ? prev : { ...prev, [url]: tex }));
-        },
-        undefined,
-        () => {
-          loadingUrlsRef.current.delete(url);
+      const cached = auxWoodTextureCache.get(url);
+      if (cached) {
+        setLoadedTextures((prev) => (prev[url] === cached ? prev : { ...prev, [url]: cached }));
+        return;
+      }
+      loadAuxWoodTexture(url).then((tex) => {
+        if (active && tex) {
+          setLoadedTextures((prev) => (prev[url] === tex ? prev : { ...prev, [url]: tex }));
         }
-      );
+      });
     });
 
     return () => {
@@ -481,7 +536,7 @@ export function KitchenAuxiliaryCountertop3D() {
         const isDraggingThis = draggingAuxCountertopId === item.id;
         const texUrl =
           woodTexturesMap.get(item.materialTextureId) || IGNIS_TERRA_LENGA_SPECS.textureUrl;
-        const tex = loadedTextures[texUrl] || loadedTexturesRef.current[texUrl] || null;
+        const tex = auxWoodTextureCache.get(texUrl) || loadedTextures[texUrl] || null;
         const onStartDrag = handleStartDrag(item.id);
 
         return (

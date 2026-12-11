@@ -20,11 +20,12 @@ interface BoardProps {
   isShelf?: boolean; // Repisa: cara superior (+Y) siempre es la cara vista HPL
   grainDirection?: 'vertical' | 'horizontal';
   hplBalancerOverride?: boolean;
+  trascaraFaceOverride?: number;
   globalPosition?: [number, number, number];
   assemblyPartKey?: string;
 }
 
-export function Board({ position, args, color, textureUrl, materialType, transparent, opacity, isFrontPanel, isShelf, grainDirection, hplBalancerOverride, globalPosition, assemblyPartKey }: BoardProps) {
+export function Board({ position, args, color, textureUrl, materialType, transparent, opacity, isFrontPanel, isShelf, grainDirection, hplBalancerOverride, trascaraFaceOverride, globalPosition, assemblyPartKey }: BoardProps) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
   
   const { settings } = useStudioRender();
@@ -234,6 +235,9 @@ export function Board({ position, args, color, textureUrl, materialType, transpa
     }
     if (isShelf) {
       trascaraFace = 3;
+    }
+    if (trascaraFaceOverride !== undefined) {
+      trascaraFace = trascaraFaceOverride;
     }
   }
 
