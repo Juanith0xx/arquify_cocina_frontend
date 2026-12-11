@@ -16,6 +16,8 @@ import { PlantDecoration } from './decoration/PlantDecoration';
 import { DishwasherFDVActive12C } from './decoration/DishwasherFDVActive12C';
 import { KitchenHandle3D } from './KitchenHandle3D';
 import { GolaCornerJoint3D } from './GolaCornerJoint3D';
+import { PullOutTrashBin40L3D } from './PullOutTrashBin40L3D';
+import { hasCabinetAccessory } from '../../types/accessories';
 import { getResolvedCabinetShelfElevations, getDrawerBottomSpecs } from '../../utils/kitchenManufacturing';
 import { findPerpendicularCabinetForCorner, getCornerFillerDims, isCornerBlindVariant } from '../../utils/kitchenCollision';
 import { AssemblyCabinetIdProvider, useAssemblyHighlight, useAssemblyBoardStyle } from './AssemblyHighlightContext';
@@ -1979,7 +1981,7 @@ interface CabinetProps extends CabinetType {
   overlapCount?: number;
 }
 
-function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, towerLowerType }: CabinetProps) {
+function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, towerLowerType, accessories }: CabinetProps) {
    const assemblyHighlight = useAssemblyHighlight();
    const { activeCabinetId, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
    const handleConfig = propHandleConfig || storeHandleConfig;
@@ -2732,7 +2734,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   />
                   {/* Repisas Interiores Paramétricas con Anti-Colisión */}
                   {(() => {
-                     const cabObj: CabinetType = { id, type, variant, width, height, depth, position, rotation, color, shelvesCount };
+                     const cabObj: CabinetType = { id, type, variant, width, height, depth, position, rotation, color, shelvesCount, accessories };
                      const shelfElevations = getResolvedCabinetShelfElevations(cabObj, thickness);
                      return shelfElevations.map((elev, sIdx) => (
                         <React.Fragment key={`1d-shelf-${sIdx}`}>
@@ -2740,6 +2742,17 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         </React.Fragment>
                      ));
                   })()}
+                  {/* Accesorios Interiores (Basurero Extraíble 40L DPH DB20AS) */}
+                  {type === 'base' && effectiveVariant === '1_door' && hasCabinetAccessory({ accessories }, 'dph_trash_bin_40l') && (
+                     <PullOutTrashBin40L3D
+                        floorTopY={legsHeight + thickness}
+                        innerW={innerW}
+                        carcassFrontZ={depth / 2 - thickness}
+                        carcassRearZ={-depth / 2 + thickness + realBackThicknessCm}
+                        isRightHinge={getDoorHinge('door-0', 'left')}
+                        isOpen={isElementOpen('acc-trash-bin-40l')}
+                     />
+                  )}
                </>
             );
          }

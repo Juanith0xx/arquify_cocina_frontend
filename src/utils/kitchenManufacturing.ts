@@ -22,6 +22,11 @@ import {
   resolveAuxiliaryCountertopGeometry,
 } from './auxiliaryCountertopGeometry';
 import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
+import {
+  CABINET_ACCESSORY_CATALOG,
+  getAccessorySpecById,
+  hasCabinetAccessory,
+} from '../types/accessories';
 
 // Parámetros técnicos de herrajes según marca (igualados con el configurador de closets)
 export const HARDWARE_SPECS = {
@@ -226,6 +231,12 @@ export function getSplitCabinetShelvesCounts(cab: CabinetType): { lower: number;
  * Cantidad estándar de repisas por defecto según tipología
  */
 export function getDefaultShelvesCount(cab: CabinetType): number {
+  if (
+    Array.isArray(cab.accessories) &&
+    cab.accessories.some((accId) => getAccessorySpecById(accId)?.clearsInteriorShelves)
+  ) {
+    return 0;
+  }
   const v = cab.variant || (cab.width > 60 ? '2_doors' : '1_door');
   if (v === 'base_sink_2_doors' || v === 'sink_2_doors' || v === 'base_cooktop_3_drawers' || v === 'cooktop_3_drawers') return 0;
   if (v === 'closet_shelves') return 5;
@@ -3465,6 +3476,29 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
             });
         }
     }
+
+    // ACCESORIOS INTERIORES DE GABINETES (ej. Basurero Extraíble 40L DPH DB20AS)
+    const accessoryCounts: Record<string, number> = {};
+    cabinets.forEach((cab) => {
+        if (cab.type === 'decoration' || cab.variant?.startsWith('deco_')) return;
+        CABINET_ACCESSORY_CATALOG.forEach((spec) => {
+            if (hasCabinetAccessory(cab, spec.id)) {
+                accessoryCounts[spec.id] = (accessoryCounts[spec.id] || 0) + 1;
+            }
+        });
+    });
+
+    Object.entries(accessoryCounts).forEach(([accId, count]) => {
+        const spec = getAccessorySpecById(accId);
+        if (!spec || count <= 0) return;
+        hardware.push({
+            Categoria: 'Accesorios Interiores',
+            Item: `${spec.name} (${spec.supplier} · SKU: ${spec.sku})`,
+            Cantidad: count,
+            Unidad: 'Unidades',
+            Detalles: `${spec.description}${spec.cncFloorDrilling ? ` · Fijación piso ${spec.cncFloorDrilling.screwSpec} (6 perforaciones CNC)` : ''}`
+        });
+    });
 
     return hardware;
 }

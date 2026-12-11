@@ -34,6 +34,7 @@ import {
 import { MepPoint, MepClash, MepPresetType, MEP_PRESETS } from '../types/mep';
 import { generateDefaultMepPoints, calculateMepPositionOnWall } from '../utils/mepGeometry';
 import { KitchenHandleConfig, DEFAULT_HANDLE_CONFIG } from '../types/handle';
+import type { CabinetAccessoryId } from '../types/accessories';
 import {
   AuxiliaryCountertopItem,
   AuxiliaryCountertopShape,
@@ -199,6 +200,7 @@ export interface CabinetType {
   cornerFillerFront?: number; // cm (ala frontal de la escuadra en L del esquinero ciego, por defecto 5cm)
   cornerFillerReturn?: number; // cm (ala retorno / separación hacia el mueble perpendicular, por defecto 5cm)
   towerLowerType?: 'door' | 'drawers';
+  accessories?: CabinetAccessoryId[];
 }
 
 export interface GolaIncompatibilityAlert {

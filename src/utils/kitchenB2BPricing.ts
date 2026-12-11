@@ -8,6 +8,7 @@ import {
   resolveAuxiliaryCountertopGeometry,
 } from './auxiliaryCountertopGeometry';
 import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
+import { CABINET_ACCESSORY_CATALOG } from '../types/accessories';
 
 export interface B2BQuoteItem {
   category: 'tableros' | 'tapacantos' | 'herrajes' | 'manufactura' | 'cubierta' | 'armado' | 'decoracion';
@@ -175,8 +176,28 @@ export function calculateKitchenDualQuote(
 
     let unitPrice = 1800; // precio base por defecto
 
+    // 0. ACCESORIOS INTERIORES DE GABINETES (Catálogo extensible: ej. Basurero DPH DB20AS)
+    if (catLower.includes('accesorios interiores') || itemLower.includes('basurero') || itemLower.includes('db20as')) {
+      const accSpec = CABINET_ACCESSORY_CATALOG.find(
+        (acc) =>
+          itemLower.includes(acc.sku.toLowerCase()) ||
+          itemLower.includes(acc.name.toLowerCase())
+      );
+      const match = accSpec
+        ? supplies.find(
+            (s) =>
+              s.id === accSpec.supplyId ||
+              s.code.toLowerCase() === accSpec.sku.toLowerCase()
+          )
+        : supplies.find(
+            (s) =>
+              s.code.toLowerCase() === 'db20as' ||
+              s.name.toLowerCase().includes('basurero')
+          );
+      unitPrice = match ? getEffectiveSupplyPrice(match) : (accSpec?.priceClp ?? 53900);
+    }
     // 1. TORNILLOS Y FIJACIONES (Deben evaluarse ANTES que bisagra, corredera, pata o tirador)
-    if (itemLower.includes('tornillo') || (itemLower.includes('perno') && !itemLower.includes('minifix'))) {
+    else if (itemLower.includes('tornillo') || (itemLower.includes('perno') && !itemLower.includes('minifix'))) {
       if (itemLower.includes('m4') || itemLower.includes('tirador')) {
         const match = supplies.find((s) => s.id === 'tornillo-m4x22' || s.name.toLowerCase().includes('m4'));
         unitPrice = match ? getEffectiveSupplyPrice(match) : 35;

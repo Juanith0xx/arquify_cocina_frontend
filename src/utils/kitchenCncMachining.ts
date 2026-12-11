@@ -2,6 +2,10 @@ import { Part } from './manufacturing';
 import { CabinetType } from '../store/kitchenStore';
 import { KitchenHandleConfig } from '../types/handle';
 import {
+  getAccessorySpecById,
+  computeAccessoryFloorDrillsMm,
+} from '../types/accessories';
+import {
   HAFELE_MINIFIX_SPEC,
   computeEdgeMinifixLayout,
   computeMelamineBackBoltAxisXMm,
@@ -577,6 +581,34 @@ export function calculateCncMachiningForPart(
           }
         });
       }
+    }
+
+    // 3.3 Perforaciones de fijación en Piso para Accesorios Interiores (ej. Basurero Extraíble 40L DPH DB20AS)
+    if (isPiso && cab && Array.isArray(cab.accessories) && cab.accessories.length > 0) {
+      const resolvedDoorHingeSide: 'left' | 'right' =
+        cab.doorHingeSides?.['door-0'] || cab.hingeSide || 'left';
+      cab.accessories.forEach((accId) => {
+        const accSpec = getAccessorySpecById(accId);
+        if (!accSpec?.cncFloorDrilling) return;
+        const floorPoints = computeAccessoryFloorDrillsMm(
+          accSpec,
+          pw,
+          pl,
+          resolvedDoorHingeSide
+        );
+        floorPoints.forEach((pt, idx) => {
+          drills.push({
+            id: `dr-acc-${accSpec.id}-${pt.railTag}-${pt.rowTag}-${idx}`,
+            type: 'slide_hole_5',
+            face: 'face_A',
+            x: pt.x,
+            y: pt.y,
+            diameter: accSpec.cncFloorDrilling!.pilotDiameterMm,
+            depth: accSpec.cncFloorDrilling!.pilotDepthMm,
+            label: `Fijación ${accSpec.shortLabel} (${accSpec.sku}) Ø${accSpec.cncFloorDrilling!.pilotDiameterMm} · ${accSpec.cncFloorDrilling!.screwSpec}`
+          });
+        });
+      });
     }
   }
 

@@ -751,6 +751,20 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     stockRef: 150,
     notes: 'Cierre lateral hermético hacia muro estructural'
   },
+  {
+    id: 'dph-basurero-40l-db20as',
+    category: 'herrajes',
+    name: 'BASURERO RECICLAJE 2 CONTENEDORES EXTRAÍBLES (40 LITROS)',
+    code: 'DB20AS',
+    spec: 'Basurero extraíble 40L (2×20L) con correderas telescópicas y fijación a piso para puerta con bisagras. Medidas mín. interior 335×480×420 mm (módulo ≥ 400 mm). Valor c/IVA $53.900',
+    unit: 'Unid.',
+    priceClp: 53900,
+    providerNetPriceClp: 45294,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 50,
+    notes: 'Proveedor DPH · SKU DB20AS · Incluye 6 tornillos M4×25 para fijación a piso · Valor con IVA incluido'
+  },
 
   // Cubiertas y Marmolería Qstone / SYSPROTEC (Cuarzos & Sinterizados Oficiales)
   {
@@ -2755,6 +2769,17 @@ export const DEFAULT_CUSTOM_TEXTURES: CustomTextureItem[] = [
 ];
 
 export const DEFAULT_PROVIDERS: ProviderItem[] = [
+  {
+    id: 'prov-dph',
+    name: 'DPH',
+    rut: '',
+    email: 'contacto@dph.cl',
+    phone: '',
+    address: 'Chile',
+    commissionPercentage: 15,
+    active: true,
+    createdAt: '2026-12-11'
+  },
   {
     id: 'prov-ignis-terra',
     name: 'Ignis Terra',
