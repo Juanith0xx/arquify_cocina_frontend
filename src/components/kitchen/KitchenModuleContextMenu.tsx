@@ -4,6 +4,7 @@ import { useStore, PartType } from '../../store';
 import { useAdminStore, isSupplyOfferValid, getEffectiveSupplyPrice } from '../../store/adminStore';
 import {
   CabinetAccessorySpec,
+  getAccessorySpecById,
   getCompatibleAccessoriesForCabinet,
   hasCabinetAccessory,
   validateAccessoryFitForCabinet,
@@ -109,6 +110,8 @@ interface DimensionMmControlProps {
   stepMm?: number;
   onChangeCm: (valCm: number) => void;
   isLight: boolean;
+  clampMinCm?: number;
+  onMinLimitBlocked?: (attemptedMm: number, minAllowedMm: number) => void;
 }
 
 function DimensionMmControl({
@@ -118,11 +121,14 @@ function DimensionMmControl({
   maxCm,
   stepMm = 1,
   onChangeCm,
-  isLight
+  isLight,
+  clampMinCm,
+  onMinLimitBlocked
 }: DimensionMmControlProps) {
   const valueMm = Math.round((valueCm || 0) * 10);
   const minMm = Math.round(minCm * 10);
   const maxMm = Math.round(maxCm * 10);
+  const clampMinMm = clampMinCm !== undefined ? Math.max(minMm, Math.round(clampMinCm * 10)) : minMm;
   const [localText, setLocalText] = useState(String(valueMm));
   const isFocused = useRef(false);
 
@@ -135,7 +141,14 @@ function DimensionMmControl({
   const commitValue = (valStr: string) => {
     const parsed = parseFloat(valStr);
     if (!isNaN(parsed) && parsed > 0) {
-      const clampedMm = Math.max(minMm, Math.min(maxMm, Math.round(parsed)));
+      const rounded = Math.round(parsed);
+      if (clampMinCm !== undefined && rounded < clampMinMm) {
+        onChangeCm(clampMinMm / 10);
+        setLocalText(String(clampMinMm));
+        onMinLimitBlocked?.(rounded, clampMinMm);
+        return;
+      }
+      const clampedMm = Math.max(minMm, Math.min(maxMm, rounded));
       onChangeCm(clampedMm / 10);
       setLocalText(String(clampedMm));
     } else {
@@ -161,13 +174,19 @@ function DimensionMmControl({
             onChange={(e) => {
               setLocalText(e.target.value);
               const parsed = parseFloat(e.target.value);
-              if (!isNaN(parsed) && parsed >= minMm && parsed <= maxMm) {
+              if (!isNaN(parsed) && parsed >= clampMinMm && parsed <= maxMm) {
                 onChangeCm(parsed / 10);
               }
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 (e.target as HTMLInputElement).blur();
+              } else if (e.key === 'ArrowDown' && clampMinCm !== undefined) {
+                const curr = parseFloat(localText);
+                if (!isNaN(curr) && curr <= clampMinMm) {
+                  e.preventDefault();
+                  onMinLimitBlocked?.(Math.round(curr - stepMm), clampMinMm);
+                }
               }
             }}
             className={`w-20 px-2 py-0.5 text-right font-mono font-bold text-xs rounded border outline-none transition-all ${
@@ -187,6 +206,14 @@ function DimensionMmControl({
         value={valueMm}
         onChange={(e) => {
           const newMm = Number(e.target.value);
+          if (clampMinCm !== undefined && newMm < clampMinMm) {
+            if (valueMm !== clampMinMm) {
+              onChangeCm(clampMinMm / 10);
+            }
+            setLocalText(String(clampMinMm));
+            onMinLimitBlocked?.(newMm, clampMinMm);
+            return;
+          }
           onChangeCm(newMm / 10);
           setLocalText(String(newMm));
         }}
@@ -231,6 +258,13 @@ export function KitchenModuleContextMenu({
   const adminSupplies = useAdminStore((s) => s.supplies);
   const [targetZone, setTargetZone] = useState<PartType>('doors');
   const [moduleStockAlert, setModuleStockAlert] = useState<{ textureName: string; stock: number } | null>(null);
+  const [accessoryWidthAlert, setAccessoryWidthAlert] = useState<{
+    mode: 'reduce_blocked' | 'install_blocked';
+    accessoryName: string;
+    accessoryWidthMm: number;
+    minOuterWidthMm: number;
+    currentWidthMm?: number;
+  } | null>(null);
   const [selectedDoorSection, setSelectedDoorSection] = useState<'lower' | 'upper'>('lower');
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     dimensions: true,
@@ -933,6 +967,26 @@ export function KitchenModuleContextMenu({
     hasCabinetAccessory(activeCabinet, acc.id)
   ).length;
   const currentSocleHeightCm = useKitchenStore.getState().socleHeight ?? 10;
+  const currentThicknessMm = Math.round((globalStore.thickness || 1.8) * 10);
+
+  const activeAccessoryMinWidth = (() => {
+    if (!activeCabinet.accessories || activeCabinet.accessories.length === 0) return null;
+    let maxMinMm = 0;
+    let limitingSpec: CabinetAccessorySpec | null = null;
+    activeCabinet.accessories.forEach((accId) => {
+      const spec = getAccessorySpecById(accId);
+      if (!spec) return;
+      const requiredOuterMm = Math.max(
+        spec.recommendedMinOuterWidthMm,
+        spec.minInnerWidthMm + currentThicknessMm * 2
+      );
+      if (requiredOuterMm > maxMinMm) {
+        maxMinMm = requiredOuterMm;
+        limitingSpec = spec;
+      }
+    });
+    return limitingSpec ? { minWidthMm: maxMinMm, spec: limitingSpec as CabinetAccessorySpec } : null;
+  })();
 
   const handleToggleAccessory = (spec: CabinetAccessorySpec) => {
     const currentList = activeCabinet.accessories || [];
@@ -949,6 +1003,21 @@ export function KitchenModuleContextMenu({
           : {}),
       });
     } else {
+      const requiredOuterMm = Math.max(
+        spec.recommendedMinOuterWidthMm,
+        spec.minInnerWidthMm + currentThicknessMm * 2
+      );
+      const currentWidthMm = Math.round((activeCabinet.width || 0) * 10);
+      if (currentWidthMm < requiredOuterMm) {
+        setAccessoryWidthAlert({
+          mode: 'install_blocked',
+          accessoryName: spec.shortLabel,
+          accessoryWidthMm: spec.dimensionsMm.width,
+          minOuterWidthMm: requiredOuterMm,
+          currentWidthMm,
+        });
+        return;
+      }
       const nextList = [...currentList, spec.id];
       updateCabinet(activeCabinet.id, {
         accessories: nextList,
@@ -1532,6 +1601,19 @@ export function KitchenModuleContextMenu({
                  activeCabinet.variant === 'tall_microwave_niche') ? 60 : 120
               }
               stepMm={1}
+              clampMinCm={activeAccessoryMinWidth ? activeAccessoryMinWidth.minWidthMm / 10 : undefined}
+              onMinLimitBlocked={
+                activeAccessoryMinWidth
+                  ? (_attemptedMm, minAllowedMm) => {
+                      setAccessoryWidthAlert({
+                        mode: 'reduce_blocked',
+                        accessoryName: activeAccessoryMinWidth.spec.shortLabel,
+                        accessoryWidthMm: activeAccessoryMinWidth.spec.dimensionsMm.width,
+                        minOuterWidthMm: minAllowedMm,
+                      });
+                    }
+                  : undefined
+              }
               onChangeCm={(val) => {
                 if (activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind') {
                   handleUpdateCornerBlind({ newTotalWidth: val });
@@ -3837,6 +3919,83 @@ export function KitchenModuleContextMenu({
                   type="button"
                   onClick={() => setModuleStockAlert(null)}
                   className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl cursor-pointer transition-all shadow-md shadow-red-500/20"
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Advertencia de Ancho Mínimo por Accesorio Incorporado (ej. Basurero) */}
+        {accessoryWidthAlert && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200">
+            <div className={`max-w-md w-full p-5 rounded-2xl border shadow-2xl space-y-4 ${
+              isLight ? 'bg-white border-amber-300 text-slate-800' : 'bg-zinc-900 border-amber-500/50 text-white'
+            }`}>
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 bg-amber-500/20 text-amber-500 rounded-xl shrink-0 mt-0.5 border border-amber-500/30">
+                  <AlertTriangle size={24} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className={`text-sm font-bold uppercase tracking-wider ${
+                      isLight ? 'text-amber-700' : 'text-amber-400'
+                    }`}>
+                      {accessoryWidthAlert.mode === 'reduce_blocked'
+                        ? 'Ancho Mínimo Alcanzado'
+                        : 'Ancho Insuficiente para Accesorio'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setAccessoryWidthAlert(null)}
+                      className={`p-1 rounded-lg cursor-pointer ${
+                        isLight ? 'text-slate-400 hover:text-slate-700' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <p className={`text-xs mt-1.5 leading-relaxed ${
+                    isLight ? 'text-slate-600' : 'text-zinc-300'
+                  }`}>
+                    {accessoryWidthAlert.mode === 'reduce_blocked' ? (
+                      <>
+                        No se puede reducir más el ancho del mueble porque tiene incorporado el{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.accessoryName}
+                        </strong>{' '}
+                        (ancho físico fijo de <strong className={isLight ? 'text-slate-900' : 'text-white'}>{accessoryWidthAlert.accessoryWidthMm} mm</strong>). El ancho mínimo permitido para este módulo es{' '}
+                        <strong className={isLight ? 'text-amber-700' : 'text-amber-400'}>
+                          {accessoryWidthAlert.minOuterWidthMm} mm
+                        </strong>
+                        . Para reducirlo aún más, primero retira el basurero en la sección de Accesorios.
+                      </>
+                    ) : (
+                      <>
+                        No se puede incorporar el{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.accessoryName}
+                        </strong>{' '}
+                        (ancho físico fijo de <strong className={isLight ? 'text-slate-900' : 'text-white'}>{accessoryWidthAlert.accessoryWidthMm} mm</strong>) porque el ancho actual del mueble es{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.currentWidthMm} mm
+                        </strong>
+                        . Aumenta el ancho del módulo a al menos{' '}
+                        <strong className={isLight ? 'text-amber-700' : 'text-amber-400'}>
+                          {accessoryWidthAlert.minOuterWidthMm} mm
+                        </strong>{' '}
+                        para poder instalarlo.
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAccessoryWidthAlert(null)}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-extrabold text-xs uppercase tracking-wider rounded-xl cursor-pointer transition-all shadow-md shadow-amber-500/20"
                 >
                   Entendido
                 </button>

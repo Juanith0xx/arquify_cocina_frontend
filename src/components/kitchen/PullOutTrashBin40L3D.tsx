@@ -32,9 +32,9 @@ export const PullOutTrashBin40L3D: React.FC<PullOutTrashBin40L3DProps> = ({
 }) => {
   const slideGroupRef = useRef<THREE.Group>(null);
 
-  // Dimensiones reales ficha técnica (cm), acotadas suavemente si el mueble es más angosto/corto
+  // Dimensiones reales fijas según ficha técnica (cm): el ancho del basurero (335 mm) es estable y no se reduce
   const availableDepth = Math.max(20, carcassFrontZ - carcassRearZ - 1.0);
-  const binW = Math.min(33.5, Math.max(20, innerW - 0.3));
+  const binW = 33.5;
   const binD = Math.min(48.0, availableDepth);
   const binH = 42.0;
 
