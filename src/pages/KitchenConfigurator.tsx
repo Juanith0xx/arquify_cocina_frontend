@@ -569,6 +569,57 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           break;
         }
 
+        case 'control_camera': {
+          useStore.getState().setIsPrinting(false);
+          if (useKitchenStore.getState().viewMode !== '3d') {
+            setViewMode('3d');
+          }
+          window.dispatchEvent(
+            new CustomEvent('arquify:kitchen-camera-command', { detail: action })
+          );
+          const presetLabels: Record<string, string> = {
+            isometric_aerial: 'Vista isométrica aérea',
+            aerial_top: 'Vista aérea cenital 3D',
+            front: 'Vista frontal',
+            back: 'Vista trasera',
+            left: 'Vista lateral izquierda',
+            right: 'Vista lateral derecha',
+            eye_level: 'Vista altura peatonal',
+            reset: 'Vista inicial restablecida',
+          };
+          const camParts: string[] = [];
+          if (action.preset && presetLabels[action.preset]) {
+            camParts.push(presetLabels[action.preset]);
+          }
+          if (action.wallLabel) {
+            camParts.push(`Enfoque a Muro ${String(action.wallLabel).toUpperCase()}`);
+          }
+          if (typeof action.deltaAzimuthDeg === 'number' && action.deltaAzimuthDeg !== 0) {
+            camParts.push(
+              `Giro ${Math.abs(Math.round(action.deltaAzimuthDeg))}° a la ${action.deltaAzimuthDeg > 0 ? 'derecha' : 'izquierda'}`
+            );
+          }
+          if (typeof action.deltaElevationDeg === 'number' && action.deltaElevationDeg !== 0) {
+            camParts.push(
+              `${action.deltaElevationDeg > 0 ? 'Elevación +' : 'Descenso '}${Math.round(action.deltaElevationDeg)}°`
+            );
+          }
+          if (typeof action.azimuthDeg === 'number') {
+            camParts.push(`Azimut ${Math.round(action.azimuthDeg)}°`);
+          }
+          if (typeof action.elevationDeg === 'number') {
+            camParts.push(`Elevación ${Math.round(action.elevationDeg)}°`);
+          }
+          if (action.focusTarget === 'island') {
+            camParts.push('Enfoque en isla');
+          }
+          if (typeof action.zoomFactor === 'number' && action.zoomFactor !== 1) {
+            camParts.push(action.zoomFactor < 1 ? 'Acercamiento' : 'Alejamiento');
+          }
+          applied.push(`Cámara 3D: ${camParts.length > 0 ? camParts.join(' · ') : 'Posición actualizada'}`);
+          break;
+        }
+
         case 'set_theme': {
           const nextTheme: 'dark' | 'light' =
             action.theme === 'toggle'

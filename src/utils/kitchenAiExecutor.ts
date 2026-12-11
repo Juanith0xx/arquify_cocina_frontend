@@ -379,8 +379,31 @@ export type AiDownloadReportId =
   | 'bim_obj'
   | 'bim_dxf_3d';
 
+export type AiCameraPreset =
+  | 'isometric_aerial'
+  | 'aerial_top'
+  | 'front'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'eye_level'
+  | 'reset';
+
+export interface AiCameraControlAction {
+  type: 'control_camera';
+  preset?: AiCameraPreset;
+  deltaAzimuthDeg?: number;
+  deltaElevationDeg?: number;
+  azimuthDeg?: number;
+  elevationDeg?: number;
+  zoomFactor?: number;
+  focusTarget?: 'room' | 'island';
+  wallLabel?: string;
+}
+
 export type AiUiAction =
   | { type: 'set_view_mode'; mode: '2d' | '3d' }
+  | AiCameraControlAction
   | { type: 'set_theme'; theme: 'light' | 'dark' | 'toggle' }
   | { type: 'open_blueprints' }
   | { type: 'close_blueprints' }

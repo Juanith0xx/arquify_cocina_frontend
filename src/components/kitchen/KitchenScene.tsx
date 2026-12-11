@@ -186,6 +186,278 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     return [];
   }, [walls, roomConfig]);
 
+  // Controlador aislado de cámara 3D para comandos de Ettore (grados, presets y enfoque suave)
+  const cameraAnimRef = useRef<{
+    startTime: number;
+    duration: number;
+    startRadius: number;
+    endRadius: number;
+    startPhi: number;
+    endPhi: number;
+    startTheta: number;
+    endTheta: number;
+    startTarget: THREE.Vector3;
+    endTarget: THREE.Vector3;
+  } | null>(null);
+  const pendingCameraCmdRef = useRef<any>(null);
+  const camTmpTargetRef = useRef(new THREE.Vector3());
+  const camTmpOffsetRef = useRef(new THREE.Vector3());
+
+  const applyAiCameraCommand = React.useCallback((cmd: any) => {
+    if (!cmd || typeof cmd !== 'object') return;
+    const controls = controls3dRef.current;
+    if (is2D || !controls || !camera) {
+      pendingCameraCmdRef.current = cmd;
+      return;
+    }
+
+    const degToRad = (d: number) => (d * Math.PI) / 180;
+    const clampElevationDeg = (d: number) => Math.max(5, Math.min(85, d));
+    const normalizeShortestDelta = (delta: number) => {
+      let d = delta % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    };
+
+    const startTarget = controls.target.clone();
+    const startOffset = camera.position.clone().sub(startTarget);
+    const startSpherical = new THREE.Spherical().setFromVector3(
+      startOffset.lengthSq() > 1 ? startOffset : new THREE.Vector3(460, 360, 560)
+    );
+
+    const roomDiag = Math.hypot(
+      Math.max(roomBounds.width || 500, 260),
+      Math.max(roomBounds.height || 400, 260)
+    );
+    const roomFitRadius = Math.max(580, Math.min(2400, roomDiag * 1.25));
+
+    let endTarget = startTarget.clone();
+    let endRadius = Math.max(120, startSpherical.radius || roomFitRadius);
+    let endPhi = startSpherical.phi;
+    let endTheta = startSpherical.theta;
+    let useShortestTheta = false;
+
+    switch (cmd.preset) {
+      case 'isometric_aerial':
+        endTheta = degToRad(42);
+        endPhi = degToRad(90 - 48);
+        endRadius = roomFitRadius * 1.05;
+        endTarget.set(roomBounds.centerX, 45, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'aerial_top':
+        endTheta = degToRad(0);
+        endPhi = degToRad(90 - 82);
+        endRadius = roomFitRadius * 1.15;
+        endTarget.set(roomBounds.centerX, 20, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'front':
+        endTheta = degToRad(0);
+        endPhi = degToRad(90 - 20);
+        endRadius = roomFitRadius * 0.95;
+        endTarget.set(roomBounds.centerX, 85, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'back':
+        endTheta = degToRad(180);
+        endPhi = degToRad(90 - 20);
+        endRadius = roomFitRadius * 0.95;
+        endTarget.set(roomBounds.centerX, 85, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'right':
+        endTheta = degToRad(90);
+        endPhi = degToRad(90 - 20);
+        endRadius = roomFitRadius * 0.95;
+        endTarget.set(roomBounds.centerX, 85, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'left':
+        endTheta = degToRad(-90);
+        endPhi = degToRad(90 - 20);
+        endRadius = roomFitRadius * 0.95;
+        endTarget.set(roomBounds.centerX, 85, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'eye_level':
+        endPhi = degToRad(90 - 10);
+        endRadius = Math.max(260, Math.min(roomFitRadius * 0.68, 560));
+        endTarget.set(roomBounds.centerX, 115, roomBounds.centerZ);
+        break;
+      case 'reset':
+        endTheta = degToRad(39.4);
+        endPhi = degToRad(90 - 26.4);
+        endRadius = roomFitRadius;
+        endTarget.set(roomBounds.centerX, 30, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+    }
+
+    if (typeof cmd.wallLabel === 'string' && cmd.wallLabel.trim()) {
+      const wanted = cmd.wallLabel.trim().toUpperCase();
+      const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let perimIdx = 0;
+      let intIdx = 0;
+      const poly = roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
+      let matchedWall: any = null;
+      for (const w of effectiveWalls) {
+        const isInterior = Boolean(
+          (w as any).isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id))
+        );
+        let label = '';
+        if (isInterior) {
+          const tMatch = w.id?.match(/wall_interior_(T\d+)/i);
+          label = tMatch?.[1] ? tMatch[1].toUpperCase() : `T${intIdx + 1}`;
+          intIdx++;
+        } else {
+          const vMatch = w.id?.match(/^wall_v_(\d+)$/i);
+          const idx = vMatch ? parseInt(vMatch[1], 10) : perimIdx;
+          label = idx < 26 ? letters[idx] : letters[Math.floor(idx / 26) - 1] + letters[idx % 26];
+          perimIdx++;
+        }
+        if (label === wanted) {
+          matchedWall = w;
+          break;
+        }
+      }
+      if (matchedWall) {
+        const [x1, z1] = matchedWall.start;
+        const [x2, z2] = matchedWall.end;
+        const inward = getWallInwardNormal(x1, z1, x2, z2, poly);
+        endTheta = Math.atan2(inward[0], inward[1]);
+        endPhi = degToRad(90 - 18);
+        endTarget.set((x1 + x2) / 2, 100, (z1 + z2) / 2);
+        endRadius = Math.max(320, Math.min(roomFitRadius, Math.hypot(x2 - x1, z2 - z1) * 1.15));
+        useShortestTheta = true;
+      }
+    }
+
+    if (cmd.focusTarget === 'island') {
+      const islandCabs = cabinets.filter((c) => c.type === 'island');
+      if (islandCabs.length > 0) {
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        let sumX = 0, sumZ = 0;
+        islandCabs.forEach((c) => {
+          const [cx, , cz] = c.position;
+          sumX += cx;
+          sumZ += cz;
+          if (cx < minX) minX = cx;
+          if (cx > maxX) maxX = cx;
+          if (cz < minZ) minZ = cz;
+          if (cz > maxZ) maxZ = cz;
+        });
+        endTarget.set(sumX / islandCabs.length, 65, sumZ / islandCabs.length);
+        if (!cmd.preset) {
+          const span = Math.hypot(maxX - minX + 90, maxZ - minZ + 90);
+          endRadius = Math.min(endRadius, Math.max(300, span * 1.6));
+        }
+      }
+    } else if (cmd.focusTarget === 'room' && !cmd.preset && !cmd.wallLabel) {
+      endTarget.set(roomBounds.centerX, 60, roomBounds.centerZ);
+    }
+
+    if (typeof cmd.azimuthDeg === 'number' && Number.isFinite(cmd.azimuthDeg)) {
+      endTheta = degToRad(cmd.azimuthDeg);
+      useShortestTheta = true;
+    }
+    if (typeof cmd.elevationDeg === 'number' && Number.isFinite(cmd.elevationDeg)) {
+      endPhi = degToRad(90 - clampElevationDeg(cmd.elevationDeg));
+    }
+
+    if (useShortestTheta) {
+      endTheta = startSpherical.theta + normalizeShortestDelta(endTheta - startSpherical.theta);
+    }
+    if (typeof cmd.deltaAzimuthDeg === 'number' && Number.isFinite(cmd.deltaAzimuthDeg)) {
+      endTheta += degToRad(cmd.deltaAzimuthDeg);
+    }
+    if (typeof cmd.deltaElevationDeg === 'number' && Number.isFinite(cmd.deltaElevationDeg)) {
+      const currentElevDeg = 90 - (endPhi * 180) / Math.PI;
+      endPhi = degToRad(90 - clampElevationDeg(currentElevDeg + cmd.deltaElevationDeg));
+    }
+    if (typeof cmd.zoomFactor === 'number' && Number.isFinite(cmd.zoomFactor) && cmd.zoomFactor > 0) {
+      const safeFactor = Math.max(0.25, Math.min(4.0, cmd.zoomFactor));
+      endRadius = Math.max(120, Math.min(8000, endRadius * safeFactor));
+    }
+
+    endPhi = Math.max(degToRad(5), Math.min(Math.PI / 2 - 0.08, endPhi));
+
+    cameraAnimRef.current = {
+      startTime: performance.now(),
+      duration: 620,
+      startRadius: startSpherical.radius || roomFitRadius,
+      endRadius,
+      startPhi: startSpherical.phi,
+      endPhi,
+      startTheta: startSpherical.theta,
+      endTheta,
+      startTarget,
+      endTarget,
+    };
+  }, [is2D, camera, roomBounds, effectiveWalls, roomConfig, cabinets]);
+
+  const applyAiCameraCommandRef = useRef(applyAiCameraCommand);
+  applyAiCameraCommandRef.current = applyAiCameraCommand;
+
+  useEffect(() => {
+    const handleCameraEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail) {
+        applyAiCameraCommandRef.current(detail);
+      }
+    };
+    window.addEventListener('arquify:kitchen-camera-command', handleCameraEvent);
+    return () => {
+      window.removeEventListener('arquify:kitchen-camera-command', handleCameraEvent);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (is2D) {
+      cameraAnimRef.current = null;
+      return;
+    }
+    const controls = controls3dRef.current;
+    if (!controls) return;
+    const cancelAnim = () => {
+      cameraAnimRef.current = null;
+    };
+    controls.addEventListener('start', cancelAnim);
+    return () => {
+      controls.removeEventListener('start', cancelAnim);
+    };
+  }, [is2D]);
+
+  useFrame(() => {
+    if (is2D || !controls3dRef.current) return;
+    if (pendingCameraCmdRef.current) {
+      const pending = pendingCameraCmdRef.current;
+      pendingCameraCmdRef.current = null;
+      applyAiCameraCommandRef.current(pending);
+    }
+    const anim = cameraAnimRef.current;
+    if (!anim) return;
+
+    const rawT = Math.min(1, (performance.now() - anim.startTime) / anim.duration);
+    const t = 1 - Math.pow(1 - rawT, 3);
+
+    const r = anim.startRadius + (anim.endRadius - anim.startRadius) * t;
+    const phi = anim.startPhi + (anim.endPhi - anim.startPhi) * t;
+    const theta = anim.startTheta + (anim.endTheta - anim.startTheta) * t;
+
+    const target = camTmpTargetRef.current.lerpVectors(anim.startTarget, anim.endTarget, t);
+    const offset = camTmpOffsetRef.current.setFromSphericalCoords(r, phi, theta);
+
+    controls3dRef.current.target.copy(target);
+    camera.position.copy(target).add(offset);
+    controls3dRef.current.update();
+
+    if (rawT >= 1) {
+      cameraAnimRef.current = null;
+    }
+  });
+
   // Clamping y alineación no-rebote contra muros perimetrales exteriores con contacto a ras
   const clampWallAgainstPerimeters = React.useCallback((
     start: [number, number],
