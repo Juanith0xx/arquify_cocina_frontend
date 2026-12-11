@@ -45,11 +45,27 @@ import {
   resolveApprovedTexture,
   resolveApprovedModuleTool,
   resolveApprovedCountertop,
+  resolveApprovedAuxWoodCountertop,
   resolveWallColorHex,
   resolveFloorTypeId,
   resolveHandleConfig,
 } from './kitchenAiCatalog';
 import { SinkModelId, CooktopModelId, BacksplashMode } from '../types/countertop';
+import {
+  AuxiliaryAlignMode,
+  AuxiliaryAttachSide,
+  AuxiliaryCountertopItem,
+  AuxiliaryCountertopShape,
+  AuxiliarySupportType,
+  AuxiliaryWrapFace,
+  AUX_MAX_CANTILEVER_WITHOUT_LEG_CM,
+  AUX_MAX_PANEL_LENGTH_CM,
+  AUX_MAX_PANEL_WIDTH_CM,
+} from '../types/auxiliaryCountertop';
+import {
+  getAvailableRunsForAuxCountertop,
+  inspectIslandFlushRequirementForAuxL,
+} from './auxiliaryCountertopGeometry';
 import { MepPoint, MepType, MepPresetType, MEP_TYPE_CONFIGS, MEP_PRESETS } from '../types/mep';
 import { startKitchenBuildAnimation } from './kitchenBuildAnimation';
 
@@ -217,10 +233,35 @@ export interface AiFinishesSpec {
   floorType?: string;
 }
 
+export interface AiAuxiliaryCountertopSpec {
+  shape?: AuxiliaryCountertopShape;
+  targetRunId?: string | null;
+  targetType?: 'island' | 'base';
+  attachSide?: AuxiliaryAttachSide;
+  wrapFace?: AuxiliaryWrapFace;
+  alignMode?: AuxiliaryAlignMode;
+  offsetAlongFaceCm?: number;
+  heightCm?: number;
+  lengthCm?: number;
+  widthCm?: number;
+  wingDepthCm?: number;
+  wingLengthCm?: number;
+  supportType?: AuxiliarySupportType;
+  supportSetbackCm?: number;
+  materialTextureId?: string;
+  showBrackets?: boolean;
+  name?: string;
+}
+
+export interface AiAuxiliaryCountertopUpdateSpec extends AiAuxiliaryCountertopSpec {
+  auxId: string;
+}
+
 export interface AiFullDesignAction {
   wallRuns: AiWallRunSpec[];
   island?: AiIslandSpec;
   finishes?: AiFinishesSpec;
+  auxiliaryCountertops?: AiAuxiliaryCountertopSpec[];
   replaceExistingCabinets?: boolean;
   targetZone?: string;
   preserveOtherZones?: boolean;
@@ -299,6 +340,9 @@ export interface AiPatchDesignAction {
   removeArchitecturalElementIds?: string[];
   addOpenings?: AiFloorPlanOpening[];
   addMepPoints?: AiFloorPlanMep[];
+  addAuxiliaryCountertops?: AiAuxiliaryCountertopSpec[];
+  updateAuxiliaryCountertops?: AiAuxiliaryCountertopUpdateSpec[];
+  removeAuxiliaryCountertopIds?: string[];
   clearIsland?: boolean;
 }
 
@@ -3362,6 +3406,15 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     applyFinishesToStore(finishesWithCountertop, sinkCabinetId, cooktopCabinetId, appliedSummary, warnings, adaptations);
   }
 
+  if (Array.isArray(design.auxiliaryCountertops) && design.auxiliaryCountertops.length > 0) {
+    applyAuxiliaryCountertopActions(
+      { add: design.auxiliaryCountertops },
+      appliedSummary,
+      warnings,
+      adaptations
+    );
+  }
+
   if (animatedIds.length > 0) {
     startKitchenBuildAnimation(animatedIds, {
       animateFinishing: !preserveOtherRooms && !isClosetOnlyRun,
@@ -4444,6 +4497,23 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
 
   applyFinishesToStore(patch.finishes, null, null, appliedSummary, warnings, adaptations);
 
+  if (
+    (Array.isArray(patch.removeAuxiliaryCountertopIds) && patch.removeAuxiliaryCountertopIds.length > 0) ||
+    (Array.isArray(patch.addAuxiliaryCountertops) && patch.addAuxiliaryCountertops.length > 0) ||
+    (Array.isArray(patch.updateAuxiliaryCountertops) && patch.updateAuxiliaryCountertops.length > 0)
+  ) {
+    applyAuxiliaryCountertopActions(
+      {
+        removeIds: patch.removeAuxiliaryCountertopIds,
+        add: patch.addAuxiliaryCountertops,
+        update: patch.updateAuxiliaryCountertops,
+      },
+      appliedSummary,
+      warnings,
+      adaptations
+    );
+  }
+
   if (addedModuleIds.length > 0) {
     startKitchenBuildAnimation(addedModuleIds, { animateFinishing: false });
   }
@@ -4459,6 +4529,375 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     adaptations,
     mepClashesCount: criticalClashes.length,
   };
+}
+
+function applyIslandFlushForAuxL(
+  targetRun: ReturnType<typeof getAvailableRunsForAuxCountertop>[number],
+  appliedSummary: string[]
+) {
+  const state = useKitchenStore.getState();
+  const flushCheck = inspectIslandFlushRequirementForAuxL(
+    targetRun,
+    state.countertopConfig,
+    state.islandBackConfig
+  );
+  if (!flushCheck?.needsFlushAdjustment) return;
+
+  const runs = getAvailableRunsForAuxCountertop(
+    state.cabinets,
+    state.countertopConfig,
+    state.walls,
+    state.architecturalElements,
+    state.roomConfig,
+    state.islandBackConfig
+  );
+  const islandRunsCount = runs.filter((r) => r.type === 'island').length;
+
+  // 1. Dejar la cubierta de la isla sin voladizo posterior (0 cm, a tope con el mueble)
+  if (islandRunsCount <= 1) {
+    const existingOverrides = state.countertopConfig.runOverrides;
+    const nextRunOverrides =
+      existingOverrides && existingOverrides[flushCheck.runId]
+        ? {
+            ...existingOverrides,
+            [flushCheck.runId]: {
+              ...existingOverrides[flushCheck.runId],
+              overhangBackCm: 0,
+            },
+          }
+        : existingOverrides;
+
+    state.setCountertopConfig({
+      islandOverhangBackCm: 0,
+      islandOverhangCm: 0,
+      overhangBackCm: 0,
+      ...(nextRunOverrides ? { runOverrides: nextRunOverrides } : {}),
+    });
+  } else {
+    state.setCountertopConfig({
+      runOverrides: {
+        ...(state.countertopConfig.runOverrides || {}),
+        [flushCheck.runId]: {
+          ...(state.countertopConfig.runOverrides?.[flushCheck.runId] || {}),
+          overhangBackCm: 0,
+        },
+      },
+    });
+  }
+
+  // 2. Ajustar tapas laterales individuales de módulos extremos si sobresalían hacia atrás
+  if (flushCheck.extendedSideCabinetIds.length > 0) {
+    flushCheck.extendedSideCabinetIds.forEach(({ id, side }) => {
+      const cab = useKitchenStore.getState().cabinets.find((c) => c.id === id);
+      if (!cab) return;
+      if (side === 'left' && cab.leftCoverPanel?.enabled) {
+        useKitchenStore.getState().updateCabinet(id, {
+          leftCoverPanel: {
+            ...cab.leftCoverPanel,
+            depth: flushCheck.maxCabDepthCm,
+          },
+        });
+      } else if (side === 'right' && cab.rightCoverPanel?.enabled) {
+        useKitchenStore.getState().updateCabinet(id, {
+          rightCoverPanel: {
+            ...cab.rightCoverPanel,
+            depth: flushCheck.maxCabDepthCm,
+          },
+        });
+      }
+    });
+  }
+
+  // 3. Activar placa trasera exterior de la isla y dejar costados decorativos a tope
+  const currentBack = useKitchenStore.getState().islandBackConfig;
+  const needsSideDepthClamp =
+    currentBack.materialType !== 'countertop' &&
+    Boolean(currentBack.sidesEnabled) &&
+    (currentBack.sideDepthCm ?? flushCheck.maxCabDepthCm) > flushCheck.maxCabDepthCm + 0.05;
+
+  useKitchenStore.getState().setIslandBackConfig({
+    enabled: true,
+    ...(needsSideDepthClamp ? { sideDepthCm: flushCheck.maxCabDepthCm } : {}),
+  });
+
+  appliedSummary.push(
+    `Ajustada isla (${flushCheck.runName}) a tope (0 cm de voladizo posterior y placa trasera exterior activa) para fijación estructural de cubierta auxiliar en L`
+  );
+}
+
+function buildValidatedAuxCountertopUpdates(
+  spec: AiAuxiliaryCountertopSpec,
+  baseItem: AuxiliaryCountertopItem,
+  adaptations: string[]
+): Partial<AuxiliaryCountertopItem> {
+  const updates: Partial<AuxiliaryCountertopItem> = {};
+
+  const nextShape: AuxiliaryCountertopShape =
+    spec.shape === 'l_shape' || spec.shape === 'straight' ? spec.shape : baseItem.shape;
+  if (spec.shape === 'l_shape' || spec.shape === 'straight') {
+    updates.shape = nextShape;
+  }
+
+  let nextAttachSide: AuxiliaryAttachSide = baseItem.attachSide;
+  if (spec.attachSide === 'left' || spec.attachSide === 'right' || spec.attachSide === 'back') {
+    nextAttachSide = spec.attachSide;
+  }
+  if (nextShape === 'l_shape' && nextAttachSide === 'back') {
+    nextAttachSide = 'left';
+  }
+  if (nextAttachSide !== baseItem.attachSide || spec.attachSide !== undefined) {
+    updates.attachSide = nextAttachSide;
+  }
+
+  if (spec.wrapFace === 'back' || spec.wrapFace === 'front') {
+    updates.wrapFace = spec.wrapFace;
+  } else if (nextShape === 'l_shape' && !baseItem.wrapFace) {
+    updates.wrapFace = 'back';
+  }
+
+  if (
+    spec.alignMode === 'center' ||
+    spec.alignMode === 'flush_back' ||
+    spec.alignMode === 'flush_front'
+  ) {
+    updates.alignMode = spec.alignMode;
+    if (spec.offsetAlongFaceCm === undefined && spec.alignMode === 'center') {
+      updates.offsetAlongFaceCm = 0;
+    }
+  }
+
+  if (spec.offsetAlongFaceCm !== undefined && Number.isFinite(Number(spec.offsetAlongFaceCm))) {
+    updates.offsetAlongFaceCm = Math.round(clamp(Number(spec.offsetAlongFaceCm), -120, 120) * 10) / 10;
+  }
+
+  if (spec.heightCm !== undefined && Number.isFinite(Number(spec.heightCm))) {
+    updates.heightCm = Math.round(clamp(Number(spec.heightCm), 70, 90));
+  }
+
+  const maxLengthCm =
+    nextShape === 'straight' && nextAttachSide === 'back'
+      ? AUX_MAX_PANEL_WIDTH_CM
+      : AUX_MAX_PANEL_LENGTH_CM;
+  const rawLength =
+    spec.lengthCm !== undefined && Number.isFinite(Number(spec.lengthCm))
+      ? Number(spec.lengthCm)
+      : baseItem.lengthCm;
+  const clampedLength = Math.round(clamp(rawLength, 35, maxLengthCm));
+  if (spec.lengthCm !== undefined || clampedLength !== baseItem.lengthCm) {
+    updates.lengthCm = clampedLength;
+    if (spec.lengthCm !== undefined && Math.abs(Number(spec.lengthCm) - clampedLength) >= 1) {
+      adaptations.push(
+        `Largo de cubierta auxiliar ajustado a ${clampedLength} cm (límite panel Lenga 100×240 cm)`
+      );
+    }
+  }
+
+  if (spec.widthCm !== undefined && Number.isFinite(Number(spec.widthCm))) {
+    const clampedWidth = Math.round(clamp(Number(spec.widthCm), 40, AUX_MAX_PANEL_WIDTH_CM));
+    updates.widthCm = clampedWidth;
+    if (Math.abs(Number(spec.widthCm) - clampedWidth) >= 1) {
+      adaptations.push(
+        `Ancho de cubierta auxiliar ajustado a ${clampedWidth} cm (máximo 100 cm del panel Lenga)`
+      );
+    }
+  }
+
+  if (spec.wingDepthCm !== undefined && Number.isFinite(Number(spec.wingDepthCm))) {
+    updates.wingDepthCm = Math.round(clamp(Number(spec.wingDepthCm), 20, 60));
+  }
+
+  if (spec.wingLengthCm !== undefined && Number.isFinite(Number(spec.wingLengthCm))) {
+    updates.wingLengthCm = Math.round(clamp(Number(spec.wingLengthCm), 0, AUX_MAX_PANEL_LENGTH_CM));
+  }
+
+  let nextSupportType: AuxiliarySupportType =
+    spec.supportType === 'wood_panel' ||
+    spec.supportType === 'metal_frame' ||
+    spec.supportType === 'none'
+      ? spec.supportType
+      : baseItem.supportType;
+
+  if (clampedLength > AUX_MAX_CANTILEVER_WITHOUT_LEG_CM && nextSupportType === 'none') {
+    nextSupportType = 'wood_panel';
+    adaptations.push(
+      `Se activó pata de apoyo en madera Lenga porque la proyección (${clampedLength} cm) supera el voladizo máximo sin pata (${AUX_MAX_CANTILEVER_WITHOUT_LEG_CM} cm)`
+    );
+  }
+  if (spec.supportType !== undefined || nextSupportType !== baseItem.supportType) {
+    updates.supportType = nextSupportType;
+  }
+
+  if (spec.supportSetbackCm !== undefined && Number.isFinite(Number(spec.supportSetbackCm))) {
+    updates.supportSetbackCm = Math.round(clamp(Number(spec.supportSetbackCm), 0, 45));
+  }
+
+  if (spec.showBrackets !== undefined) {
+    updates.showBrackets = Boolean(spec.showBrackets);
+  }
+
+  if (spec.materialTextureId !== undefined) {
+    const resolvedMat = resolveApprovedAuxWoodCountertop(spec.materialTextureId);
+    updates.materialTextureId = resolvedMat.material.id;
+    updates.thicknessMm = resolvedMat.material.thicknessMm;
+    if (resolvedMat.wasFallback) {
+      adaptations.push(
+        `Material de cubierta auxiliar "${spec.materialTextureId}" adaptado a ${resolvedMat.material.name}`
+      );
+    }
+  }
+
+  if (typeof spec.name === 'string' && spec.name.trim()) {
+    updates.name = spec.name.trim();
+  }
+
+  return updates;
+}
+
+function applyAuxiliaryCountertopActions(
+  actions: {
+    removeIds?: string[];
+    add?: AiAuxiliaryCountertopSpec[];
+    update?: AiAuxiliaryCountertopUpdateSpec[];
+  },
+  appliedSummary: string[],
+  warnings: string[],
+  adaptations: string[]
+) {
+  if (Array.isArray(actions.removeIds) && actions.removeIds.length > 0) {
+    const st = useKitchenStore.getState();
+    const existingList = st.auxiliaryCountertops || [];
+    let removedCount = 0;
+    for (const rawId of actions.removeIds) {
+      const target =
+        existingList.find((a) => a.id === rawId) ||
+        (existingList.length === 1 && actions.removeIds.length === 1 ? existingList[0] : undefined);
+      if (target) {
+        useKitchenStore.getState().removeAuxiliaryCountertop(target.id);
+        removedCount += 1;
+      }
+    }
+    if (removedCount > 0) {
+      appliedSummary.push(`Eliminada(s) ${removedCount} cubierta(s) auxiliar(es) de lenga`);
+    }
+  }
+
+  if (Array.isArray(actions.add) && actions.add.length > 0) {
+    for (const spec of actions.add) {
+      const st = useKitchenStore.getState();
+      const runs = getAvailableRunsForAuxCountertop(
+        st.cabinets,
+        st.countertopConfig,
+        st.walls,
+        st.architecturalElements,
+        st.roomConfig,
+        st.islandBackConfig
+      );
+      if (runs.length === 0) {
+        warnings.push(
+          'No se pudo agregar la cubierta auxiliar de lenga porque no existe ningún mueble base ni isla en la escena.'
+        );
+        continue;
+      }
+
+      const reqRunId = (spec.targetRunId || '').trim().toLowerCase();
+      let targetRun = reqRunId
+        ? runs.find((r) => r.id.toLowerCase() === reqRunId || r.name.toLowerCase().includes(reqRunId))
+        : undefined;
+      if (!targetRun && (spec.targetType === 'island' || spec.targetType === 'base')) {
+        targetRun = runs.find((r) => r.type === spec.targetType);
+      }
+      if (!targetRun) {
+        targetRun = runs[0];
+      }
+
+      const shape: AuxiliaryCountertopShape = spec.shape === 'l_shape' ? 'l_shape' : 'straight';
+      if (shape === 'l_shape' && targetRun.type === 'island') {
+        applyIslandFlushForAuxL(targetRun, appliedSummary);
+      }
+
+      const newId = useKitchenStore.getState().addAuxiliaryCountertop(shape, targetRun.id);
+      const created = (useKitchenStore.getState().auxiliaryCountertops || []).find((a) => a.id === newId);
+      if (created) {
+        const defaultMat = resolveApprovedAuxWoodCountertop().material;
+        const updates = buildValidatedAuxCountertopUpdates(
+          {
+            ...spec,
+            shape,
+            materialTextureId: spec.materialTextureId ?? defaultMat.id,
+          },
+          created,
+          adaptations
+        );
+        useKitchenStore.getState().updateAuxiliaryCountertop(newId, updates);
+
+        const finalItem =
+          (useKitchenStore.getState().auxiliaryCountertops || []).find((a) => a.id === newId) || created;
+        const shapeLabel = finalItem.shape === 'l_shape' ? 'en L' : 'recta';
+        appliedSummary.push(
+          `Agregada cubierta auxiliar de Lenga ${shapeLabel} (${finalItem.lengthCm}×${finalItem.widthCm} cm, alt. ${finalItem.heightCm} cm) adherida a ${targetRun.type === 'island' ? 'Isla' : 'Base'} ${targetRun.name}`
+        );
+      }
+    }
+  }
+
+  if (Array.isArray(actions.update) && actions.update.length > 0) {
+    for (const spec of actions.update) {
+      const st = useKitchenStore.getState();
+      const existingList = st.auxiliaryCountertops || [];
+      const existing =
+        existingList.find((a) => a.id === spec.auxId) ||
+        (existingList.length === 1 ? existingList[0] : undefined);
+      if (!existing) {
+        warnings.push(`No se encontró la cubierta auxiliar "${spec.auxId}" para modificar.`);
+        continue;
+      }
+
+      const runs = getAvailableRunsForAuxCountertop(
+        st.cabinets,
+        st.countertopConfig,
+        st.walls,
+        st.architecturalElements,
+        st.roomConfig,
+        st.islandBackConfig
+      );
+
+      let nextTargetRunId = existing.targetRunId;
+      if (spec.targetRunId) {
+        const reqRunId = spec.targetRunId.trim().toLowerCase();
+        const foundRun = runs.find(
+          (r) => r.id.toLowerCase() === reqRunId || r.name.toLowerCase().includes(reqRunId)
+        );
+        if (foundRun) nextTargetRunId = foundRun.id;
+      } else if (spec.targetType === 'island' || spec.targetType === 'base') {
+        const foundRun = runs.find((r) => r.type === spec.targetType);
+        if (foundRun) nextTargetRunId = foundRun.id;
+      }
+
+      const nextShape: AuxiliaryCountertopShape =
+        spec.shape === 'l_shape' || spec.shape === 'straight' ? spec.shape : existing.shape;
+      const resolvedRun =
+        (nextTargetRunId ? runs.find((r) => r.id === nextTargetRunId) : undefined) || runs[0];
+
+      if (nextShape === 'l_shape' && resolvedRun?.type === 'island') {
+        applyIslandFlushForAuxL(resolvedRun, appliedSummary);
+      }
+
+      const updates = buildValidatedAuxCountertopUpdates(spec, existing, adaptations);
+      if (nextTargetRunId !== existing.targetRunId) {
+        updates.targetRunId = nextTargetRunId;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        useKitchenStore.getState().updateAuxiliaryCountertop(existing.id, updates);
+        const updated =
+          (useKitchenStore.getState().auxiliaryCountertops || []).find((a) => a.id === existing.id) ||
+          existing;
+        appliedSummary.push(
+          `Actualizada cubierta auxiliar de Lenga (${updated.shape === 'l_shape' ? 'en L' : 'recta'}, ${updated.lengthCm}×${updated.widthCm} cm, alt. ${updated.heightCm} cm)`
+        );
+      }
+    }
+  }
 }
 
 function buildCabinetObject(

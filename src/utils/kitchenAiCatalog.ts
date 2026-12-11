@@ -17,6 +17,8 @@ import {
 } from '../types/countertop';
 import { HANDLE_CATALOG, HandleModelId, HandleFinish } from '../types/handle';
 import { MEP_TYPE_CONFIGS, MEP_PRESETS, MepType, MepPresetType } from '../types/mep';
+import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
+import { getAvailableRunsForAuxCountertop } from './auxiliaryCountertopGeometry';
 import { analyzeRoomWalls, calculatePolygonArea } from './roomGeometry';
 
 export interface AiModuleCatalogEntry {
@@ -59,10 +61,23 @@ export interface AiCountertopEntry {
   finish: string;
 }
 
+export interface AiAuxiliaryWoodCountertopEntry {
+  id: string;
+  name: string;
+  brand: string;
+  code: string;
+  species: string;
+  thicknessMm: number;
+  panelWidthCm: number;
+  panelLengthCm: number;
+  finish: string;
+}
+
 export interface AiCatalogSnapshot {
   modules: AiModuleCatalogEntry[];
   boardTextures: AiBoardTextureEntry[];
   countertops: AiCountertopEntry[];
+  auxiliaryWoodCountertops: AiAuxiliaryWoodCountertopEntry[];
   sinks: Array<{ id: SinkModelId; name: string; bowls: number; minCabinetWidthCm: number }>;
   cooktops: Array<{ id: CooktopModelId; name: string; burners: number; minCabinetWidthCm: number }>;
   handles: Array<{
@@ -184,7 +199,8 @@ export function getApprovedBoardTextures(): AiBoardTextureEntry[] {
       b.includes('qstone') ||
       b.includes('sysprotec');
     const isCountertopHpl = t.thicknessMm === 8 || n.includes('cubierta') || cat === 'cubiertas_hpl';
-    if (isStone || isCountertopHpl) continue;
+    const isAuxWood = cat === 'cubiertas_madera';
+    if (isStone || isCountertopHpl || isAuxWood) continue;
 
     const url = t.url || t.previewUrl || '#CCCCCC';
     const isHpl =
@@ -214,9 +230,76 @@ export function getApprovedBoardTextures(): AiBoardTextureEntry[] {
   return filtered.length > 0 ? filtered : DEFAULT_FALLBACK_TEXTURES;
 }
 
+export function getApprovedAuxWoodCountertops(): AiAuxiliaryWoodCountertopEntry[] {
+  const adminTextures = useAdminStore.getState().textures || [];
+  const approved = adminTextures.filter(
+    (t) =>
+      t.category === 'cubiertas_madera' &&
+      t.active &&
+      (t.approvalStatus === 'approved' || !t.approvalStatus)
+  );
+  if (approved.length > 0) {
+    return approved.map((t) => ({
+      id: t.id,
+      name: t.name,
+      brand: t.brand || t.providerName || IGNIS_TERRA_LENGA_SPECS.providerName,
+      code: t.code || IGNIS_TERRA_LENGA_SPECS.code,
+      species: t.materialSpecies || IGNIS_TERRA_LENGA_SPECS.species,
+      thicknessMm: t.thicknessMm || IGNIS_TERRA_LENGA_SPECS.thicknessMm,
+      panelWidthCm: t.sheetWidthM ? Math.round(t.sheetWidthM * 100) : 100,
+      panelLengthCm: t.sheetHeightM ? Math.round(t.sheetHeightM * 100) : 240,
+      finish: t.finish || IGNIS_TERRA_LENGA_SPECS.finish,
+    }));
+  }
+  return [
+    {
+      id: IGNIS_TERRA_LENGA_SPECS.textureId,
+      name: IGNIS_TERRA_LENGA_SPECS.name,
+      brand: IGNIS_TERRA_LENGA_SPECS.providerName,
+      code: IGNIS_TERRA_LENGA_SPECS.code,
+      species: IGNIS_TERRA_LENGA_SPECS.species,
+      thicknessMm: IGNIS_TERRA_LENGA_SPECS.thicknessMm,
+      panelWidthCm: 100,
+      panelLengthCm: 240,
+      finish: IGNIS_TERRA_LENGA_SPECS.finish,
+    },
+  ];
+}
+
+export function resolveApprovedAuxWoodCountertop(idOrName?: string): {
+  material: AiAuxiliaryWoodCountertopEntry;
+  wasFallback: boolean;
+} {
+  const catalog = getApprovedAuxWoodCountertops();
+  if (!idOrName || !idOrName.trim()) {
+    return { material: catalog[0], wasFallback: false };
+  }
+  const q = idOrName.trim().toLowerCase();
+  const exact = catalog.find(
+    (m) =>
+      m.id.toLowerCase() === q ||
+      m.code.toLowerCase() === q ||
+      m.name.toLowerCase() === q
+  );
+  if (exact) return { material: exact, wasFallback: false };
+
+  const partial = catalog.find(
+    (m) =>
+      m.name.toLowerCase().includes(q) ||
+      m.species.toLowerCase().includes(q) ||
+      m.brand.toLowerCase().includes(q) ||
+      q.includes(m.species.toLowerCase()) ||
+      q.includes('lenga')
+  );
+  if (partial) return { material: partial, wasFallback: false };
+
+  return { material: catalog[0], wasFallback: true };
+}
+
 export function buildAiCatalogSnapshot(): AiCatalogSnapshot {
   const kitchenState = useKitchenStore.getState();
   const boardTextures = getApprovedBoardTextures();
+  const auxiliaryWoodCountertops = getApprovedAuxWoodCountertops();
   const activeQstone = (kitchenState.qstoneCatalog?.length ? kitchenState.qstoneCatalog : DEFAULT_QSTONE_CATALOG).filter(
     (q) => q.active !== false
   );
@@ -232,6 +315,7 @@ export function buildAiCatalogSnapshot(): AiCatalogSnapshot {
       colorHex: q.colorHex,
       finish: q.finish,
     })),
+    auxiliaryWoodCountertops,
     sinks: Object.values(QSTONE_SINKS)
       .filter((s): s is NonNullable<typeof s> => Boolean(s))
       .map((s) => ({
@@ -558,6 +642,21 @@ export function buildCurrentKitchenStateSummary() {
   const islandBackTexMatch = approvedBoardTextures.find(
     (t) => t.url.toLowerCase() === (s.islandBackConfig.decorativeColor || '').toLowerCase()
   );
+  const availableAuxRuns = getAvailableRunsForAuxCountertop(
+    s.cabinets || [],
+    s.countertopConfig,
+    s.walls || [],
+    s.architecturalElements || [],
+    s.roomConfig,
+    s.islandBackConfig
+  ).map((run) => ({
+    id: run.id,
+    name: run.name,
+    type: run.type,
+    lengthCm: Math.round((run.totalLengthMm || 0) / 10),
+    depthCm: Math.round((run.depthMm || 0) / 10),
+    cabinetIds: (run.cabinets || []).map((c) => c.id),
+  }));
 
   return {
     room: {
@@ -691,6 +790,27 @@ export function buildCurrentKitchenStateSummary() {
         sideHeightMode: s.islandBackConfig.sideHeightMode || s.islandBackConfig.heightMode,
       },
     },
+    auxiliaryCountertops: (s.auxiliaryCountertops || []).map((aux) => ({
+      id: aux.id,
+      name: aux.name,
+      targetRunId: aux.targetRunId,
+      shape: aux.shape,
+      attachSide: aux.attachSide,
+      wrapFace: aux.wrapFace,
+      alignMode: aux.alignMode,
+      offsetAlongFaceCm: aux.offsetAlongFaceCm ?? 0,
+      heightCm: aux.heightCm,
+      lengthCm: aux.lengthCm,
+      widthCm: aux.widthCm,
+      wingDepthCm: aux.wingDepthCm,
+      wingLengthCm: aux.wingLengthCm,
+      supportType: aux.supportType,
+      supportSetbackCm: aux.supportSetbackCm,
+      materialTextureId: aux.materialTextureId,
+      thicknessMm: aux.thicknessMm,
+      showBrackets: aux.showBrackets,
+    })),
+    availableAuxRuns,
   };
 }
 

@@ -151,6 +151,11 @@ function buildSystemInstruction(catalog: any): string {
     (c: any) => `${c.id} | ${c.name} | ${c.materialType} ${c.thicknessMm}mm | ${c.colorHex} | ${c.finish}`
   );
 
+  const compactAuxWoodCountertops = (catalog?.auxiliaryWoodCountertops || []).map(
+    (w: any) =>
+      `${w.id} | ${w.name} | ${w.brand} (${w.species}) ${w.thicknessMm}mm | panel:${w.panelWidthCm}x${w.panelLengthCm}cm | ${w.finish}`
+  );
+
   const compactHandles = (catalog?.handles || []).map(
     (h: any) => `${h.id} | ${h.name} | acabados:[${(h.finishes || []).join(',')}] | largos:[${(h.lengths || []).join(',')}]`
   );
@@ -200,7 +205,7 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
        - Cuando apoyes muebles o clósets contra un **tabique interior (\`T1\`, \`T2\`...)**, un mismo tabique tiene dos caras: especifica SIEMPRE \`faceTowardZone\` (nombre exacto de la zona hacia donde miran las puertas/cajones) y/o \`facingDirection\` (\`"north" | "south" | "east" | "west"\`, donde north=-Z/arriba, south=+Z/abajo, east=+X/derecha, west=-X/izquierda).
        - Para diseñar **clósets, roperos o walk-in closets** en dormitorios o vestidores, utiliza EXCLUSIVAMENTE los módulos \`place_closet_*\` del catálogo (\`place_closet_hanger\`, \`place_closet_mixed\`, \`place_closet_shelves\`, \`place_closet_drawers\`, \`place_closet_2_doors\`, \`place_closet_walkin\`, \`place_closet_inner_drawers\`) colocándolos en \`wallRuns[].baseAndTallModules\`. Respeta el largo real del nicho/muro, no tapes puertas ni ventanas, deja al menos 75 cm de paso libre frente al clóset y, cuando diseñes solo clósets en un proyecto que ya tiene cocina, NO sobrescribas cubierta/lavaplatos/encimera de la cocina.
    - **ETAPA 3 (Iteración sobre diseño existente):**
-     * Si ya existen muebles en currentState.cabinets y el usuario pide cambios puntuales —cambiar colores, cubierta, tiradores/gola, agregar/quitar/mover/**girar isla en 90° o 180°**, agregar/quitar/redimensionar/mover módulos, **modificar altura/elevación o alinear muebles aéreos**, **agregar/quitar tapas laterales en melamina/HPL (leftCoverPanel / rightCoverPanel)**, **activar/quitar cascadas laterales con el mismo material de la cubierta en isla o muebles base (islandWaterfallLeft / islandWaterfallRight / baseWaterfallLeft / baseWaterfallRight en finishes)**, **reducir, quitar o ajustar el borde posterior (voladizo trasero / barra) de la cubierta en isla (islandOverhangBackCm en finishes)**, **activar/desactivar y configurar la placa trasera exterior de la isla y sus costados laterales decorativos (islandBack en finishes)**, **cambiar cantidad de repisas interiores (shelvesCount, shelvesCountLower, shelvesCountUpper)**, o **abrir/cerrar puertas y cajones (isOpen, openElements, setAllOpenState)**— usa actionType = "patch_design" y stage = "iterating" para conservar el resto del trabajo manual.
+     * Si ya existen muebles en currentState.cabinets y el usuario pide cambios puntuales —cambiar colores, cubierta, tiradores/gola, agregar/quitar/mover/**girar isla en 90° o 180°**, agregar/quitar/redimensionar/mover módulos, **modificar altura/elevación o alinear muebles aéreos**, **agregar/quitar tapas laterales en melamina/HPL (leftCoverPanel / rightCoverPanel)**, **activar/quitar cascadas laterales con el mismo material de la cubierta en isla o muebles base (islandWaterfallLeft / islandWaterfallRight / baseWaterfallLeft / baseWaterfallRight en finishes)**, **reducir, quitar o ajustar el borde posterior (voladizo trasero / barra) de la cubierta en isla (islandOverhangBackCm en finishes)**, **activar/desactivar y configurar la placa trasera exterior de la isla y sus costados laterales decorativos (islandBack en finishes)**, **agregar, ajustar o quitar cubiertas auxiliares de madera Lenga (addAuxiliaryCountertops / updateAuxiliaryCountertops / removeAuxiliaryCountertopIds)**, **cambiar cantidad de repisas interiores (shelvesCount, shelvesCountLower, shelvesCountUpper)**, o **abrir/cerrar puertas y cajones (isOpen, openElements, setAllOpenState)**— usa actionType = "patch_design" y stage = "iterating" para conservar el resto del trabajo manual.
      * **Posicionamiento y alturas (Y):** En planta, X es eje horizontal y Z es eje vertical. En módulos de piso (base, tall, island) NUNCA cambies Y. En **muebles aéreos (wall) y campanas (deco_hood)**, SÍ puedes modificar su alto (heightCm), su elevación desde el piso (elevationCm = cota inferior, topElevationCm = cota superior, o deltaYCm = subir/bajar en cm) y alinearlos vertical u horizontalmente usando patchDesign.alignWallCabinets (por ejemplo: alinear por arriba con las torres verticalMode = "match_tall_top", igualar borde inferior verticalMode = "bottom", igualar alto y tope verticalMode = "match_height_and_top", juntarlos sin huecos horizontalMode = "pack_contiguous", o centrar campana/aéreo sobre un módulo base horizontalMode = "align_over_cabinet"). Lee siempre bottomElevationCm y topElevationCm de currentState.cabinets.
      * **Tapas laterales en melamina/HPL (leftCoverPanel / rightCoverPanel):** SÍ puedes agregar o quitar tapas laterales de terminación en melamina o HPL de muebles (base, wall, tall e island) usando leftCoverPanel y/o rightCoverPanel en patchDesign.updateCabinets (visto de frente al mueble: izquierda = costado izquierdo, derecha = costado derecho). Si el usuario pide que la tapa baje hasta el piso / cubra el zócalo, marca extendToFloor: true. Si pide un color/textura específico de catálogo de melaminas, indícalo en texture; si no especifica, omite texture (quedará igual al color de puertas). En **módulos isla**, puedes enviar además \`depthCm\` para extender la profundidad de la tapa lateral desde la profundidad del módulo hasta cubrir el voladizo posterior de la cubierta (lee el tope superior en \`currentState.finishes.islandBack.sideDepthRangeCm[1]\`, que corresponde a profundidad máxima de la isla + voladizo trasero efectivo; si el usuario pide que la tapa llegue hasta el fondo del voladizo de la cubierta, envía \`depthCm\` igual a ese tope superior).
      * **Cascadas laterales en material de cubierta (waterfall en isla o base):** Cuando el usuario pida una **cascada / pata cascada / bajada lateral con el mismo material de la cubierta** (cuarzo, piedra sinterizada o HPL de cubierta), NO uses leftCoverPanel ni rightCoverPanel (esos son solo para tapas de melamina/HPL de muebles). Usa SIEMPRE \`finishes\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`):
@@ -215,6 +220,14 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
        - \`heightMode\`: \`"to_floor"\` (hasta el piso, sin zócalo, cubre patas) o \`"with_socle"\` (con zócalo libre, solo permitido en \`materialType = "decorative"\`). **Regla técnica estricta:** cuando \`materialType = "countertop"\`, el encuentro inferior es OBLIGATORIAMENTE \`"to_floor"\` (sin zócalo).
        - \`grainDirection\`: \`"vertical"\` o \`"horizontal"\` (sentido de veta en modo \`"decorative"\`).
        - **Costados laterales decorativos de isla** (solo en modo \`"decorative"\`): \`sidesEnabled\` (\`true/false\`), \`sideLeftEnabled\` (\`true/false\`), \`sideRightEnabled\` (\`true/false\`), \`sideDepthCm\` (profundidad en cm dentro del rango \`currentState.finishes.islandBack.sideDepthRangeCm\`, desde profundidad del módulo hasta cubrir el voladizo trasero) y \`sideHeightMode\` (\`"to_floor" | "with_socle"\`). No confundir con cascadas en piedra (\`islandWaterfallLeft\`/\`islandWaterfallRight\`) ni con tapas individuales por módulo (\`leftCoverPanel\`/\`rightCoverPanel\`).
+     * **Cubierta Auxiliar de madera Lenga (Ignis Terra 32 mm — mesa comedor adherida a isla o mueble base):** SÍ puedes agregar, modificar y eliminar **cubiertas auxiliares de lenga** usando \`patchDesign.addAuxiliaryCountertops\`, \`patchDesign.updateAuxiliaryCountertops\` y \`patchDesign.removeAuxiliaryCountertopIds\` (y también incluir \`fullDesign.auxiliaryCountertops\` en un diseño completo si el cliente la pide desde el inicio). Lee siempre \`currentState.availableAuxRuns\` (corridas disponibles, ej. \`ISL-1\`, \`BASE-1\`) y \`currentState.auxiliaryCountertops\` (las ya colocadas):
+       - \`shape\`: \`"straight"\` (mesa recta saliendo desde un costado \`left\`/\`right\` o respaldo \`back\`, default si no pide en L) o \`"l_shape"\` (cubierta en L que envuelve respaldo/cara adyacente + mesa lateral, solo \`attachSide: "left" | "right"\`).
+       - \`targetRunId\`: ID exacto de \`currentState.availableAuxRuns\` (ej. \`"ISL-1"\` o \`"BASE-1"\`). Si no hay run especificado, puedes indicar \`targetType: "island" | "base"\` (por defecto se adhiere a la primera isla disponible, o al primer mueble base si no hay isla). Requiere al menos un mueble base o isla en la escena.
+       - \`attachSide\`: \`"left" | "right" | "back"\` (en \`"l_shape"\` solo \`"left" | "right"\`; default \`"left"\`). En \`"l_shape"\`, \`wrapFace\`: \`"back"\` (default) o \`"front"\`. En \`"straight"\`, \`alignMode\`: \`"center" | "flush_back" | "flush_front"\` y opcional \`offsetAlongFaceCm\`.
+       - **Límites reales de panel Lenga Ignis Terra (100×240 cm, espesor 32 mm):** \`heightCm\` entre \`70\` y \`90\` cm (default \`75\` cm altura mesa comedor; \`90\` cm nivel isla), \`lengthCm\` entre \`35\` y \`240\` cm (máx. \`100\` cm si \`shape = "straight"\` y \`attachSide = "back"\`; default \`140\` recta / \`130\` en L), \`widthCm\` entre \`40\` y \`100\` cm (default \`90\` cm), y en \`"l_shape"\` \`wingDepthCm\` entre \`20\` y \`60\` cm (default \`35\` cm) y \`wingLengthCm\` entre \`0\` y \`240\` cm (\`0\` = auto al largo de la corrida).
+       - **Apoyo estructural obligatorio:** \`supportType\`: \`"wood_panel"\` (pata madera Lenga, default), \`"metal_frame"\` (marco metálico negro) o \`"none"\` (sin pata, **solo permitido si \`lengthCm <= 45\` cm**; sobre 45 cm el ejecutor exige apoyo). \`supportSetbackCm\` entre \`0\` y \`45\` cm (default \`15\` cm). \`showBrackets\`: \`true\` (ángulos L metálicos inferiores, default \`true\`).
+       - \`materialTextureId\`: ID exacto de \`[CUBIERTAS AUXILIARES DE MADERA]\` (por defecto \`"tex-ignis-terra-lenga-32"\`).
+       - **Regla constructiva automática en Isla con formato en L:** Si se instala o cambia una cubierta auxiliar a \`shape: "l_shape"\` sobre una isla con voladizo trasero o sin placa trasera activa, el ejecutor dejará automáticamente la cubierta de la isla a tope (\`0 cm\` de voladizo posterior) y activará la placa trasera exterior para dar apoyo real a los ángulos L; menciónalo brevemente en \`reply\`.
      * **Repisas interiores (shelvesCount):** SÍ puedes modificar la cantidad de repisas en módulos con puertas o repisas abiertas usando shelvesCount (0 a 8) en patchDesign.updateCabinets, o shelvesCountLower (0 a 4) y shelvesCountUpper (0 a 6; máx. 3 en torre horno, máx. 5 en torre micro) en torres divididas (shelves.split === true en currentState.cabinets).
      * **Abrir o cerrar puertas y cajones (isOpen / openElements / setAllOpenState):** SÍ puedes abrir o cerrar puertas y cajones en 3D. Para abrir/cerrar todo un módulo usa isOpen: true/false en updateCabinets; para abrir/cerrar una hoja o cajón puntual usa openElements con las claves exactas listadas en currentState.cabinets[].interactiveElements (ej. { "door-0": true }, { "drawer-0": true }, { "door-upper": true }, { "hood-visor": true }); para acciones masivas (ej. "abre todas las puertas", "abre todos los cajones", "cierra todo") usa patchDesign.setAllOpenState.
      * **Ventanales, ventanas, puertas y pilares (crear, modificar medidas, mover en el muro y eliminar):** SÍ puedes agregar, redimensionar, cambiar altura/antepecho, mover en el muro, cambiar de muro y eliminar ventanales, ventanas, puertas y pilares en cualquier momento usando patch_design:
@@ -274,6 +287,9 @@ ${compactTextures.join('\n')}
 
 [CUBIERTAS QSTONE / ABET HPL (id | nombre | tipo | hex)]
 ${compactCountertops.join('\n')}
+
+[CUBIERTAS AUXILIARES DE MADERA (LENGA / IGNIS TERRA)]
+${compactAuxWoodCountertops.length > 0 ? compactAuxWoodCountertops.join('\n') : 'tex-ignis-terra-lenga-32 | Panel Lenga Natural EGP Finger 32mm | Ignis Terra (Lenga) 32mm | panel:100x240cm'}
 
 [LAVAPLATOS]
 - none
@@ -427,7 +443,27 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       "socleHeightCm": 10,
       "wallColor": "<id exacto de wallColors>",
       "floorType": "<id exacto de floorTypes>"
-    }
+    },
+    "auxiliaryCountertops": [
+      {
+        "shape": "straight | l_shape",
+        "targetRunId": "<opcional: ej. ISL-1 o BASE-1>",
+        "targetType": "island | base",
+        "attachSide": "left | right | back",
+        "wrapFace": "back | front",
+        "alignMode": "center | flush_back | flush_front",
+        "offsetAlongFaceCm": 0,
+        "heightCm": 75,
+        "lengthCm": 140,
+        "widthCm": 90,
+        "wingDepthCm": 35,
+        "wingLengthCm": 0,
+        "supportType": "wood_panel | metal_frame | none",
+        "supportSetbackCm": 15,
+        "materialTextureId": "tex-ignis-terra-lenga-32",
+        "showBrackets": true
+      }
+    ]
   },
   "patchDesign": {
     "finishes": {
@@ -537,6 +573,49 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       }
     ],
     "addMepPoints": [],
+    "addAuxiliaryCountertops": [
+      {
+        "shape": "straight | l_shape",
+        "targetRunId": "<opcional ID de currentState.availableAuxRuns, ej. ISL-1 o BASE-1>",
+        "targetType": "island | base",
+        "attachSide": "left | right | back",
+        "wrapFace": "back | front",
+        "alignMode": "center | flush_back | flush_front",
+        "offsetAlongFaceCm": 0,
+        "heightCm": 75,
+        "lengthCm": 140,
+        "widthCm": 90,
+        "wingDepthCm": 35,
+        "wingLengthCm": 0,
+        "supportType": "wood_panel | metal_frame | none",
+        "supportSetbackCm": 15,
+        "materialTextureId": "tex-ignis-terra-lenga-32",
+        "showBrackets": true,
+        "name": "<opcional>"
+      }
+    ],
+    "updateAuxiliaryCountertops": [
+      {
+        "auxId": "<id de currentState.auxiliaryCountertops>",
+        "shape": "straight | l_shape",
+        "targetRunId": "<opcional>",
+        "attachSide": "left | right | back",
+        "wrapFace": "back | front",
+        "alignMode": "center | flush_back | flush_front",
+        "offsetAlongFaceCm": 0,
+        "heightCm": 75,
+        "lengthCm": 160,
+        "widthCm": 90,
+        "wingDepthCm": 35,
+        "wingLengthCm": 0,
+        "supportType": "wood_panel | metal_frame | none",
+        "supportSetbackCm": 15,
+        "materialTextureId": "tex-ignis-terra-lenga-32",
+        "showBrackets": true,
+        "name": "<opcional>"
+      }
+    ],
+    "removeAuxiliaryCountertopIds": [],
     "clearIsland": false
   },
   "uiActions": [
