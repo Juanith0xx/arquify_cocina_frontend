@@ -1,6 +1,6 @@
 import { CountertopConfig, QstoneProductItem, DEFAULT_QSTONE_CATALOG, QSTONE_SINKS, FDV_COOKTOPS, IslandBackConfig } from '../types/countertop';
 import { CabinetType, ArchitecturalElement } from '../store/kitchenStore';
-import { getPillarsBox2D } from './kitchenCollision';
+import { getPillarsBox2D, detectPeninsulaWings, PeninsulaConnectorWingMatch } from './kitchenCollision';
 
 export interface CountertopPiece {
   id: string;
@@ -77,6 +77,10 @@ export interface ContinuousRunInfo {
   overhangRightMm?: number;
   leftCoverThickMm?: number;
   rightCoverThickMm?: number;
+  isPeninsulaRun?: boolean;
+  peninsulaConnectorId?: string;
+  peninsulaBackExtLeftMm?: number;
+  peninsulaBackExtRightMm?: number;
 }
 
 export interface CountertopBOM {
@@ -420,6 +424,108 @@ export function resolveCornerEncounters(runs: ContinuousRunInfo[]) {
     for (let j = i + 1; j < runs.length; j++) {
       const runA = runs[i];
       const runB = runs[j];
+
+      // Encuentro en L entre corrida base contra muro y corrida península (tipo isla) acoplada al conector esquinero
+      const isBasePeninsulaPair =
+        (runA.type === 'base' && runB.type === 'island' && runB.isPeninsulaRun) ||
+        (runB.type === 'base' && runA.type === 'island' && runA.isPeninsulaRun);
+
+      if (isBasePeninsulaPair) {
+        const runWall = runA.type === 'base' ? runA : runB;
+        const runPen = runA.type === 'island' ? runA : runB;
+
+        if (!runPen.peninsulaConnectorId || !runWall.cabinets.some((c) => c.id === runPen.peninsulaConnectorId)) {
+          continue;
+        }
+
+        const rotW = runWall.rotation || 0;
+        const rotP = runPen.rotation || 0;
+        if (Math.abs(Math.cos(rotW - rotP)) > 0.45) continue;
+
+        const uLW: [number, number] = [Math.cos(rotW), -Math.sin(rotW)];
+        const uRW: [number, number] = [-Math.sin(rotW), -Math.cos(rotW)];
+        const DcabW = runWall.cabinets[0]?.depth || 60;
+        const PrearW: [number, number] = [
+          runWall.centerWorld[0] + (DcabW / 2) * uRW[0],
+          runWall.centerWorld[2] + (DcabW / 2) * uRW[1],
+        ];
+
+        const uLP: [number, number] = [Math.cos(rotP), -Math.sin(rotP)];
+        const uRP: [number, number] = [-Math.sin(rotP), -Math.cos(rotP)];
+        const DcabP = Math.max(...runPen.cabinets.map((c) => c.depth || 60));
+        const overhangRearP = (runPen.overhangRearMm || 0) / 10;
+        const PouterP: [number, number] = [
+          runPen.centerWorld[0] + (DcabP / 2 + overhangRearP) * uRP[0],
+          runPen.centerWorld[2] + (DcabP / 2 + overhangRearP) * uRP[1],
+        ];
+
+        const detP = uLW[0] * uLP[1] - uLW[1] * uLP[0];
+        if (Math.abs(detP) < 0.1) continue;
+
+        const dxP = PouterP[0] - PrearW[0];
+        const dyP = PouterP[1] - PrearW[1];
+        const tCornerW = (dxP * uLP[1] - dyP * uLP[0]) / detP;
+        const sCornerP = (dxP * uLW[1] - dyP * uLW[0]) / detP;
+
+        const LcmW = runWall.totalLengthMm / 10;
+        const LcmP = runPen.totalLengthMm / 10;
+        const distW = Math.max(0, -LcmW / 2 - tCornerW, tCornerW - LcmW / 2);
+        const distP = Math.max(0, -LcmP / 2 - sCornerP, sCornerP - LcmP / 2);
+        const maxPenDist = Math.max(DcabW, DcabP) + overhangRearP + 45;
+
+        if (distW <= maxPenDist && distP <= maxPenDist) {
+          const isLeftW = tCornerW < 0;
+          const isLeftP = sCornerP < 0;
+          const DtotalWCm = (runWall.depthMm || 620) / 10;
+
+          // Corrida contra muro (Dominante): conserva respaldo en muro y extiende cubierta/respaldo para empalmar con el voladizo trasero de la península
+          if (isLeftW) {
+            const extCm = Math.max(0, -LcmW / 2 - tCornerW);
+            runWall.cornerExtensionLeftMm = Math.round(extCm * 10);
+            runWall.backsplashExtLeftMm = Math.round(extCm * 10);
+            runWall.canWaterfallLeft = false;
+          } else {
+            const extCm = Math.max(0, tCornerW - LcmW / 2);
+            runWall.cornerExtensionRightMm = Math.round(extCm * 10);
+            runWall.backsplashExtRightMm = Math.round(extCm * 10);
+            runWall.canWaterfallRight = false;
+          }
+
+          // Corrida península (A tope, sin respaldo): remata limpiamente contra el frente de la cubierta del muro
+          if (isLeftP) {
+            const sAbutP = sCornerP + DtotalWCm;
+            const flankS = -LcmP / 2;
+            if (flankS < sAbutP - 0.5) {
+              runPen.cornerTrimLeftMm = Math.round((sAbutP - flankS) * 10);
+              runPen.cornerExtensionLeftMm = 0;
+            } else if (flankS > sAbutP + 0.5) {
+              runPen.cornerExtensionLeftMm = Math.round((flankS - sAbutP) * 10);
+              runPen.cornerTrimLeftMm = 0;
+            } else {
+              runPen.cornerExtensionLeftMm = 0;
+              runPen.cornerTrimLeftMm = 0;
+            }
+            runPen.backsplashExtLeftMm = 0;
+            runPen.canWaterfallLeft = false;
+          } else {
+            const sAbutP = sCornerP - DtotalWCm;
+            const flankS = LcmP / 2;
+            if (flankS > sAbutP + 0.5) {
+              runPen.cornerTrimRightMm = Math.round((flankS - sAbutP) * 10);
+              runPen.cornerExtensionRightMm = 0;
+            } else if (flankS < sAbutP - 0.5) {
+              runPen.cornerExtensionRightMm = Math.round((sAbutP - flankS) * 10);
+              runPen.cornerTrimRightMm = 0;
+            } else {
+              runPen.cornerExtensionRightMm = 0;
+              runPen.cornerTrimRightMm = 0;
+            }
+            runPen.backsplashExtRightMm = 0;
+            runPen.canWaterfallRight = false;
+          }
+        }
+        continue;
+      }
 
       // Ambos deben ser de tipo base
       if (runA.type !== 'base' || runB.type !== 'base') continue;
@@ -849,11 +955,38 @@ export function detectContinuousCabinetRuns(
   );
   if (eligible.length === 0) return [];
 
+  const peninsulaWings = detectPeninsulaWings(cabinets);
+  const peninsulaWingIds = new Set<string>();
+  const peninsulaMatchByCabId = new Map<string, PeninsulaConnectorWingMatch>();
+  for (const w of peninsulaWings) {
+    for (const cid of w.wingCabinetIds) {
+      peninsulaWingIds.add(cid);
+      peninsulaMatchByCabId.set(cid, w);
+    }
+  }
+  const isEffectivelyIsland = (c: CabinetType) => c.type === 'island' || peninsulaWingIds.has(c.id);
+
+  const getPeninsulaConnectedSide = (
+    cabList: CabinetType[],
+    runRot: number
+  ): { match: PeninsulaConnectorWingMatch; side: 'left' | 'right' } | null => {
+    const match = cabList.map((c) => peninsulaMatchByCabId.get(c.id)).find(Boolean);
+    if (!match) return null;
+    const uRunX = Math.cos(runRot);
+    const uRunZ = -Math.sin(runRot);
+    const avgX = cabList.reduce((acc, c) => acc + c.position[0], 0) / cabList.length;
+    const avgZ = cabList.reduce((acc, c) => acc + c.position[2], 0) / cabList.length;
+    const dx = match.connector.position[0] - avgX;
+    const dz = match.connector.position[2] - avgZ;
+    return { match, side: dx * uRunX + dz * uRunZ < 0 ? 'left' : 'right' };
+  };
+
   const resolveEndCoverThickCm = (
     cab: CabinetType,
     side: 'left' | 'right',
     isIsland: boolean,
-    runId: string
+    runId: string,
+    isPeninsulaConnectedEnd = false
   ) => {
     const panel = side === 'left' ? cab.leftCoverPanel : cab.rightCoverPanel;
     if (panel?.enabled) {
@@ -861,6 +994,7 @@ export function detectContinuousCabinetRuns(
     }
     if (
       isIsland &&
+      !isPeninsulaConnectedEnd &&
       islandBackConfig?.enabled &&
       islandBackConfig.materialType !== 'countertop' &&
       islandBackConfig.sidesEnabled
@@ -913,7 +1047,7 @@ export function detectContinuousCabinetRuns(
     Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
 
   const areCollinear = (c1: CabinetType, c2: CabinetType) => {
-    if (c1.type !== c2.type) return false;
+    if (isEffectivelyIsland(c1) !== isEffectivelyIsland(c2)) return false;
     const diffRot = Math.abs((c1.rotation || 0) - (c2.rotation || 0));
     const isRotAligned = Math.cos(diffRot) > 0.92;
     const isHeightAligned =
@@ -925,12 +1059,13 @@ export function detectContinuousCabinetRuns(
   const findRightNeighbor = (cab: CabinetType, list: CabinetType[]) => {
     if (!cab.position) return undefined;
     const { right, frontRight } = getFlanks(cab);
+    const cabIsIsland = isEffectivelyIsland(cab);
     return list.find((other) => {
       if (other.id === cab.id || !other.position || !areCollinear(cab, other)) return false;
       const otherFlanks = getFlanks(other);
       return (
         dist(right, otherFlanks.left) < 4.5 ||
-        (cab.type === 'island' && dist(frontRight, otherFlanks.frontLeft) < 4.5)
+        (cabIsIsland && dist(frontRight, otherFlanks.frontLeft) < 4.5)
       );
     });
   };
@@ -939,12 +1074,13 @@ export function detectContinuousCabinetRuns(
   const findLeftNeighbor = (cab: CabinetType, list: CabinetType[]) => {
     if (!cab.position) return undefined;
     const { left, frontLeft } = getFlanks(cab);
+    const cabIsIsland = isEffectivelyIsland(cab);
     return list.find((other) => {
       if (other.id === cab.id || !other.position || !areCollinear(cab, other)) return false;
       const otherFlanks = getFlanks(other);
       return (
         dist(left, otherFlanks.right) < 4.5 ||
-        (cab.type === 'island' && dist(frontLeft, otherFlanks.frontRight) < 4.5)
+        (cabIsIsland && dist(frontLeft, otherFlanks.frontRight) < 4.5)
       );
     });
   };
@@ -973,7 +1109,7 @@ export function detectContinuousCabinetRuns(
       }
 
       // Procesar esta corrida
-      const isIsland = chain[0].type === 'island';
+      const isIsland = isEffectivelyIsland(chain[0]);
       const overhangFront = isIsland
         ? (config?.islandOverhangFrontCm ?? config?.overhangFrontCm ?? 2)
         : (config?.baseOverhangFrontCm ?? config?.overhangFrontCm ?? 2);
@@ -994,8 +1130,10 @@ export function detectContinuousCabinetRuns(
       const runId = `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`;
       const firstCab = chain[0];
       const lastCab = chain[chain.length - 1];
-      const leftCoverThickCm = resolveEndCoverThickCm(firstCab, 'left', isIsland, runId);
-      const rightCoverThickCm = resolveEndCoverThickCm(lastCab, 'right', isIsland, runId);
+      const runRot = firstCab.rotation || 0;
+      const penConn = getPeninsulaConnectedSide(chain, runRot);
+      const leftCoverThickCm = resolveEndCoverThickCm(firstCab, 'left', isIsland, runId, penConn?.side === 'left');
+      const rightCoverThickCm = resolveEndCoverThickCm(lastCab, 'right', isIsland, runId, penConn?.side === 'right');
       const leftCoverThickMm = Math.round(leftCoverThickCm * 10);
       const rightCoverThickMm = Math.round(rightCoverThickCm * 10);
 
@@ -1004,7 +1142,6 @@ export function detectContinuousCabinetRuns(
 
       const firstFlanks = getFlanks(firstCab);
       const lastFlanks = getFlanks(lastCab);
-      const runRot = firstCab.rotation || 0;
       const runCos = Math.cos(runRot);
       const runSin = Math.sin(runRot);
 
@@ -1045,8 +1182,27 @@ export function detectContinuousCabinetRuns(
       const isRightBlockedByAny = isFlankBlockedByAnyCabinet(effectiveEndFlank, runCabIds, cabinets);
       const isRightBlockedByPillar = isFlankBlockedByPillar(effectiveEndFlank, architecturalElements, walls);
 
-      const canWaterfallLeft = !isLeftBlockedByTall && !isLeftBlockedByAny && !isLeftBlockedByPillar;
-      const canWaterfallRight = !isRightBlockedByTall && !isRightBlockedByAny && !isRightBlockedByPillar;
+      const canWaterfallLeft = !isLeftBlockedByTall && !isLeftBlockedByAny && !isLeftBlockedByPillar && penConn?.side !== 'left';
+      const canWaterfallRight = !isRightBlockedByTall && !isRightBlockedByAny && !isRightBlockedByPillar && penConn?.side !== 'right';
+
+      let peninsulaBackExtLeftMm = 0;
+      let peninsulaBackExtRightMm = 0;
+      if (penConn && penConn.match.frame.mode === 'corner_blind') {
+        const { connector: conn, frame } = penConn.match;
+        const connRearX = conn.position[0] - ((conn.depth || 60) / 2) * frame.uOut[0];
+        const connRearZ = conn.position[2] - ((conn.depth || 60) / 2) * frame.uOut[1];
+        if (penConn.side === 'left') {
+          const extCm =
+            (effectiveStartFlank[0] - connRearX) * frame.uOut[0] +
+            (effectiveStartFlank[1] - connRearZ) * frame.uOut[1];
+          if (extCm > 0.5) peninsulaBackExtLeftMm = Math.round(extCm * 10);
+        } else {
+          const extCm =
+            (effectiveEndFlank[0] - connRearX) * frame.uOut[0] +
+            (effectiveEndFlank[1] - connRearZ) * frame.uOut[1];
+          if (extCm > 0.5) peninsulaBackExtRightMm = Math.round(extCm * 10);
+        }
+      }
 
       // Segmentación según criterio logístico de transporte (Casa <= 2500mm, Edificio <= 2000mm),
       // evitando que cualquier junta de corte atraviese el calado de un lavaplatos o encimera.
@@ -1096,6 +1252,14 @@ export function detectContinuousCabinetRuns(
         overhangRightMm: 0,
         leftCoverThickMm,
         rightCoverThickMm,
+        ...(penConn
+          ? {
+              isPeninsulaRun: true,
+              peninsulaConnectorId: penConn.match.connector.id,
+              peninsulaBackExtLeftMm,
+              peninsulaBackExtRightMm,
+            }
+          : {}),
       });
     }
   }
@@ -1104,7 +1268,7 @@ export function detectContinuousCabinetRuns(
   for (const cab of eligible) {
     if (visited.has(cab.id)) continue;
     visited.add(cab.id);
-    const isIsland = cab.type === 'island';
+    const isIsland = isEffectivelyIsland(cab);
     const overhangFront = isIsland
       ? (config?.islandOverhangFrontCm ?? config?.overhangFrontCm ?? 2)
       : (config?.baseOverhangFrontCm ?? config?.overhangFrontCm ?? 2);
@@ -1116,14 +1280,15 @@ export function detectContinuousCabinetRuns(
     const heightMm = Math.round(cabTopCm * 10);
 
     const runId = `${isIsland ? 'ISL' : 'BASE'}-RUN-${runs.length + 1}`;
-    const leftCoverThickCm = resolveEndCoverThickCm(cab, 'left', isIsland, runId);
-    const rightCoverThickCm = resolveEndCoverThickCm(cab, 'right', isIsland, runId);
+    const cabRot = cab.rotation || 0;
+    const penConn = getPeninsulaConnectedSide([cab], cabRot);
+    const leftCoverThickCm = resolveEndCoverThickCm(cab, 'left', isIsland, runId, penConn?.side === 'left');
+    const rightCoverThickCm = resolveEndCoverThickCm(cab, 'right', isIsland, runId, penConn?.side === 'right');
     const leftCoverThickMm = Math.round(leftCoverThickCm * 10);
     const rightCoverThickMm = Math.round(rightCoverThickCm * 10);
 
     const totalLengthMm = Math.round(cab.width * 10) + leftCoverThickMm + rightCoverThickMm;
     const flanks = getFlanks(cab);
-    const cabRot = cab.rotation || 0;
     const cabCos = Math.cos(cabRot);
     const cabSin = Math.sin(cabRot);
 
@@ -1144,6 +1309,25 @@ export function detectContinuousCabinetRuns(
     const isRightBlockedByTall = isFlankBlockedByTall(effectiveEndFlank, cabinets);
     const isRightBlockedByAny = isFlankBlockedByAnyCabinet(effectiveEndFlank, cabIds, cabinets);
     const isRightBlockedByPillar = isFlankBlockedByPillar(effectiveEndFlank, architecturalElements, walls);
+
+    let peninsulaBackExtLeftMm = 0;
+    let peninsulaBackExtRightMm = 0;
+    if (penConn && penConn.match.frame.mode === 'corner_blind') {
+      const { connector: conn, frame } = penConn.match;
+      const connRearX = conn.position[0] - ((conn.depth || 60) / 2) * frame.uOut[0];
+      const connRearZ = conn.position[2] - ((conn.depth || 60) / 2) * frame.uOut[1];
+      if (penConn.side === 'left') {
+        const extCm =
+          (effectiveStartFlank[0] - connRearX) * frame.uOut[0] +
+          (effectiveStartFlank[1] - connRearZ) * frame.uOut[1];
+        if (extCm > 0.5) peninsulaBackExtLeftMm = Math.round(extCm * 10);
+      } else {
+        const extCm =
+          (effectiveEndFlank[0] - connRearX) * frame.uOut[0] +
+          (effectiveEndFlank[1] - connRearZ) * frame.uOut[1];
+        if (extCm > 0.5) peninsulaBackExtRightMm = Math.round(extCm * 10);
+      }
+    }
 
     const centerWorld: [number, number, number] = [
       (effectiveStartFlank[0] + effectiveEndFlank[0]) / 2,
@@ -1167,8 +1351,8 @@ export function detectContinuousCabinetRuns(
       endFlankWorld: effectiveEndFlank,
       centerWorld,
       rotation: cabRot,
-      canWaterfallLeft: !isLeftBlockedByTall && !isLeftBlockedByAny && !isLeftBlockedByPillar,
-      canWaterfallRight: !isRightBlockedByTall && !isRightBlockedByAny && !isRightBlockedByPillar,
+      canWaterfallLeft: !isLeftBlockedByTall && !isLeftBlockedByAny && !isLeftBlockedByPillar && penConn?.side !== 'left',
+      canWaterfallRight: !isRightBlockedByTall && !isRightBlockedByAny && !isRightBlockedByPillar && penConn?.side !== 'right',
       cornerExtensionLeftMm: 0,
       cornerExtensionRightMm: 0,
       cornerTrimLeftMm: 0,
@@ -1183,7 +1367,31 @@ export function detectContinuousCabinetRuns(
       overhangRightMm: 0,
       leftCoverThickMm,
       rightCoverThickMm,
+      ...(penConn
+        ? {
+            isPeninsulaRun: true,
+            peninsulaConnectorId: penConn.match.connector.id,
+            peninsulaBackExtLeftMm,
+            peninsulaBackExtRightMm,
+          }
+        : {}),
     });
+  }
+
+  // 2.5 Aplicar sobreescrituras de voladizo frontal/posterior por tramo antes de resolver encuentros en L
+  for (const run of runs) {
+    const isIsland = run.type === 'island';
+    const override = config?.runOverrides?.[run.id];
+    if (override?.overhangFrontCm !== undefined) {
+      run.overhangFrontMm = Math.round(override.overhangFrontCm * 10);
+    }
+    if (override?.overhangBackCm !== undefined && isIsland) {
+      run.overhangRearMm = Math.round(override.overhangBackCm * 10);
+    }
+    const cabDepth = isIsland
+      ? Math.max(...run.cabinets.map((c) => c.depth || 60))
+      : (run.cabinets[0]?.depth || 60);
+    run.depthMm = Math.round(cabDepth * 10) + (run.overhangFrontMm || 0) + (run.overhangRearMm || 0);
   }
 
   // 3. Resolver de forma coordinada todos los encuentros en L entre esquinas
@@ -1779,7 +1987,10 @@ export function generateCountertopPieces(
     // 5. Panel Trasero Trasdosado Continuo de Isla (en material de cubierta, siempre a piso)
     if (isIsland && islandBackConfig?.enabled && islandBackConfig.materialType === 'countertop') {
       const { leftTrimMm, rightTrimMm } = computeIslandBackPanelEndTrimsMm(run, config, islandBackConfig);
-      const panelLengthMm = Math.max(100, run.totalLengthMm - leftTrimMm - rightTrimMm);
+      const panelLengthMm = Math.max(
+        100,
+        run.totalLengthMm - leftTrimMm - rightTrimMm + (run.peninsulaBackExtLeftMm || 0) + (run.peninsulaBackExtRightMm || 0)
+      );
       const panelHeightMm = run.heightMm; // estrictamente a piso
       pieces.push({
         id: `${prefix}-TRASERA-ISLA`,

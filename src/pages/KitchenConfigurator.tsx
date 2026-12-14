@@ -239,10 +239,12 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       state.architecturalElements
     );
 
+    const effectiveType = placement.dockedAsPeninsula ? 'island' : specs.type;
+
     state.addCabinet({
       id: newId,
       name: specs.name,
-      type: specs.type,
+      type: effectiveType,
       variant: specs.variant,
       width: specs.width,
       height: specs.height,

@@ -11,7 +11,8 @@ import {
   findSmartWallPlacement,
   isCandidateValid,
   getCabinetBox2D,
-  checkOBBCollision
+  checkOBBCollision,
+  detectPeninsulaWings
 } from '../utils/kitchenCollision';
 import {
   findConflictingOpenElements,
@@ -626,8 +627,11 @@ function resolveCabinetsWithResize(
       const sin = Math.sin(rot);
       const cos = Math.cos(rot);
       // For wall, base, tall, and deco cabinets: keep the rear face stationary against the wall (+deltaD/2 * [sin, cos]).
-      // For freestanding islands: keep the front face (doors/drawers line) stationary (-deltaD/2 * [sin, cos]).
-      if (updatedTarget.type !== 'island') {
+      // For freestanding islands and peninsula wing cabinets: keep the front face (doors/drawers line) stationary (-deltaD/2 * [sin, cos]).
+      const isPeninsulaWingTarget = detectPeninsulaWings(cabinets).some((w) =>
+        w.wingCabinetIds.has(updatedTarget.id)
+      );
+      if (updatedTarget.type !== 'island' && !isPeninsulaWingTarget) {
         updatedTarget.position = [
           updatedTarget.position[0] + (deltaD / 2) * sin,
           updatedTarget.position[1],
@@ -1621,11 +1625,29 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             : []);
       const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
 
+      const peninsulaWingIds = new Set<string>();
+      for (const w of detectPeninsulaWings(resolved)) {
+        w.wingCabinetIds.forEach((wid) => peninsulaWingIds.add(wid));
+      }
+
       const aligned = resolved.map((c) => {
+        // Si un mueble base regular se acopla en el ala de una península, promoverlo a comportamiento isla/península
+        if (
+          c.id === id &&
+          c.type === 'base' &&
+          !c.isPeninsulaConnector &&
+          !c.variant?.startsWith('corner_') &&
+          updates.position !== undefined &&
+          peninsulaWingIds.has(c.id)
+        ) {
+          return { ...c, type: 'island' as const };
+        }
+
         // Enforce flush wall alignment ONLY on the updated cabinet when it is a wall cabinet or when depth was modified on a wall-bound cabinet
         if (
           effectiveWalls.length > 0 &&
           c.id === id &&
+          !peninsulaWingIds.has(c.id) &&
           !(c.isPeninsulaConnector && c.peninsulaConnectorMode !== 'corner_blind') &&
           (c.type === 'wall' || (updates.depth !== undefined && (c.type === 'base' || c.type === 'tall' || c.variant === 'deco_hood')))
         ) {
@@ -1668,6 +1690,9 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
               const curNZ = nZ * dir;
 
               const dot = curNX * cabSin + curNZ * cabCos;
+              if (updates.depth !== undefined && dot <= 0.7) {
+                continue;
+              }
               const normDist = (c.position[0] - x1) * curNX + (c.position[2] - z1) * curNZ;
               if (
                 updates.depth === undefined &&

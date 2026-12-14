@@ -90,6 +90,94 @@ export function getPeninsulaConnectorFrame(conn: CabinetType): {
   return { mode, backSide, wallRot, uOut, uRight, islandRot, computeIslandDockPos };
 }
 
+export interface PeninsulaConnectorWingMatch {
+  connector: CabinetType;
+  frame: ReturnType<typeof getPeninsulaConnectorFrame>;
+  wingCabinetIds: Set<string>;
+}
+
+/**
+ * Identifica las alas de península conectadas ortogonalmente a un módulo Conexión Base Península.
+ * Reconoce tanto módulos `island` como módulos `base` que continúen el ala de la península.
+ */
+export function detectPeninsulaWings(cabinets: CabinetType[]): PeninsulaConnectorWingMatch[] {
+  const connectors = cabinets.filter((c) => c.isPeninsulaConnector);
+  if (connectors.length === 0) return [];
+
+  const candidates = cabinets.filter(
+    (c) =>
+      (c.type === 'island' || c.type === 'base') &&
+      !c.isPeninsulaConnector &&
+      !c.variant?.startsWith('deco_')
+  );
+
+  const matches: PeninsulaConnectorWingMatch[] = [];
+
+  for (const conn of connectors) {
+    const frame = getPeninsulaConnectorFrame(conn);
+    const wingIds = new Set<string>();
+    const penCos = Math.cos(frame.islandRot);
+    const penSin = Math.sin(frame.islandRot);
+
+    const aligned = candidates.filter((c) => {
+      const diffRot = Math.abs((c.rotation || 0) - frame.islandRot);
+      return Math.cos(diffRot) > 0.92;
+    });
+
+    const queue: CabinetType[] = [];
+    for (const c of aligned) {
+      const expectedDock = frame.computeIslandDockPos(c.width, c.depth || 60, c.position[1]);
+      const dx = c.position[0] - expectedDock[0];
+      const dz = c.position[2] - expectedDock[2];
+      const alongOut = dx * frame.uOut[0] + dz * frame.uOut[1];
+      const alongRight = dx * frame.uRight[0] + dz * frame.uRight[1];
+      const maxPerpTol = Math.max(25, Math.abs((conn.depth || 60) - (c.depth || 60)) + 15);
+      if (Math.abs(alongOut) <= 12 && Math.abs(alongRight) <= maxPerpTol) {
+        wingIds.add(c.id);
+        queue.push(c);
+      }
+    }
+
+    const getFlanks = (cab: CabinetType) => {
+      const halfW = cab.width / 2;
+      const halfD = (cab.depth || 60) / 2;
+      const left: [number, number] = [cab.position[0] - halfW * penCos, cab.position[2] + halfW * penSin];
+      const right: [number, number] = [cab.position[0] + halfW * penCos, cab.position[2] - halfW * penSin];
+      const frontLeft: [number, number] = [left[0] + halfD * penSin, left[1] + halfD * penCos];
+      const frontRight: [number, number] = [right[0] + halfD * penSin, right[1] + halfD * penCos];
+      const backLeft: [number, number] = [left[0] - halfD * penSin, left[1] - halfD * penCos];
+      const backRight: [number, number] = [right[0] - halfD * penSin, right[1] - halfD * penCos];
+      return { left, right, frontLeft, frontRight, backLeft, backRight };
+    };
+
+    const ptDist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      const fA = getFlanks(curr);
+      for (const other of aligned) {
+        if (wingIds.has(other.id)) continue;
+        const fB = getFlanks(other);
+        const adjacent =
+          ptDist(fA.right, fB.left) < 6 ||
+          ptDist(fA.left, fB.right) < 6 ||
+          ptDist(fA.frontRight, fB.frontLeft) < 6 ||
+          ptDist(fA.frontLeft, fB.frontRight) < 6 ||
+          ptDist(fA.backRight, fB.backLeft) < 6 ||
+          ptDist(fA.backLeft, fB.backRight) < 6;
+        if (adjacent) {
+          wingIds.add(other.id);
+          queue.push(other);
+        }
+      }
+    }
+
+    matches.push({ connector: conn, frame, wingCabinetIds: wingIds });
+  }
+
+  return matches;
+}
+
 export interface Box2D {
   corners: [number, number][]; // 4 corners in XZ
   center: [number, number];
@@ -1347,8 +1435,14 @@ export function resolvePlacement({
       }
     }
 
-    // Acople ortogonal de península (90°) para muebles Isla sobre Conexión Base Península
-    if (cabType === 'island' && cab.isPeninsulaConnector) {
+    // Acople ortogonal de península (90°) para muebles Isla o Base regulares sobre Conexión Base Península
+    const isRegularBaseForPeninsula =
+      cabType === 'base' &&
+      !movingCab?.isPeninsulaConnector &&
+      !isCornerBlindVariant(variant) &&
+      variant !== 'corner_l' &&
+      variant !== 'base_corner_l';
+    if ((cabType === 'island' || isRegularBaseForPeninsula) && cab.isPeninsulaConnector) {
       const frame = getPeninsulaConnectorFrame(cab);
       const dockPos = frame.computeIslandDockPos(cabWidth, cabDepth, defaultY);
       const distDock = Math.hypot(mouseX - dockPos[0], mouseZ - dockPos[2]);
@@ -2215,7 +2309,7 @@ export function findSmartWallPlacement(
   walls: any[] = [],
   roomVertices: { x: number; y: number }[] = [],
   architecturalElements: ArchitecturalElement[] = []
-): { position: [number, number, number]; rotation: number; peninsulaBackSide?: 'left' | 'right' } {
+): { position: [number, number, number]; rotation: number; peninsulaBackSide?: 'left' | 'right'; dockedAsPeninsula?: boolean } {
   let roomPoly: [number, number][] = [];
   if (roomVertices && roomVertices.length >= 3) {
     roomPoly = roomVertices.map((v) => [v.x, v.y]);
@@ -2524,6 +2618,94 @@ export function findSmartWallPlacement(
     const cornerSnap = findCornerSnapForCabinet(dummyCab, currentCabinets, effectiveWalls, roomPoly);
     if (cornerSnap) {
       return { position: cornerSnap.position, rotation: cornerSnap.rotation };
+    }
+  }
+
+  // Continuación automática de península al insertar Muebles Base regulares después de Conexión Base Península
+  if (
+    specs.type === 'base' &&
+    !specs.isPeninsulaConnector &&
+    !isCornerBlindVariant(specs.variant) &&
+    specs.variant !== 'corner_l' &&
+    specs.variant !== 'base_corner_l'
+  ) {
+    const peninsulaWings = detectPeninsulaWings(currentCabinets);
+    if (peninsulaWings.length > 0) {
+      const baseOrIslandCabs = currentCabinets.filter(
+        (c) => (c.type === 'base' || c.type === 'island') && !c.variant?.startsWith('deco_')
+      );
+      const lastRelevant = baseOrIslandCabs[baseOrIslandCabs.length - 1];
+      const activeWing =
+        peninsulaWings.find(
+          (w) =>
+            lastRelevant &&
+            (w.connector.id === lastRelevant.id || w.wingCabinetIds.has(lastRelevant.id))
+        ) || null;
+
+      if (activeWing) {
+        const { frame, wingCabinetIds } = activeWing;
+        const wingCabs = currentCabinets.filter((c) => wingCabinetIds.has(c.id));
+
+        if (wingCabs.length > 0) {
+          const lastWing = wingCabs[wingCabs.length - 1];
+          const penRot = frame.islandRot;
+          const penSin = Math.sin(penRot);
+          const penCos = Math.cos(penRot);
+          const stepOutDist = (lastWing.width + specs.width) / 2;
+          const frontAlignOffset = ((Number(lastWing.depth) || 60) - specs.depth) / 2;
+          const candOut: [number, number, number] = [
+            lastWing.position[0] + stepOutDist * frame.uOut[0] + frontAlignOffset * penSin,
+            defaultY,
+            lastWing.position[2] + stepOutDist * frame.uOut[1] + frontAlignOffset * penCos,
+          ];
+          const constrainedOut = constrainInsideRoomAndWalls(
+            candOut,
+            penRot,
+            specs.width,
+            specs.depth,
+            specs.height,
+            effectiveWalls,
+            roomPoly,
+            architecturalElements
+          );
+          if (
+            isCandidateValid(
+              { position: constrainedOut, width: specs.width, depth: specs.depth, height: specs.height, rotation: penRot, type: 'island' },
+              currentCabinets,
+              effectiveWalls,
+              null,
+              roomPoly,
+              architecturalElements
+            )
+          ) {
+            return { position: constrainedOut, rotation: penRot, dockedAsPeninsula: true };
+          }
+        } else {
+          const rawDockPos = frame.computeIslandDockPos(specs.width, specs.depth, defaultY);
+          const dockPos = constrainInsideRoomAndWalls(
+            rawDockPos,
+            frame.islandRot,
+            specs.width,
+            specs.depth,
+            specs.height,
+            effectiveWalls,
+            roomPoly,
+            architecturalElements
+          );
+          if (
+            isCandidateValid(
+              { position: dockPos, width: specs.width, depth: specs.depth, height: specs.height, rotation: frame.islandRot, type: 'island' },
+              currentCabinets,
+              effectiveWalls,
+              null,
+              roomPoly,
+              architecturalElements
+            )
+          ) {
+            return { position: dockPos, rotation: frame.islandRot, dockedAsPeninsula: true };
+          }
+        }
+      }
     }
   }
 

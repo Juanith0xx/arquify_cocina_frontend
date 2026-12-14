@@ -245,8 +245,10 @@ export function KitchenIslandBackPanel() {
         const rightTrimCm = rightTrimMm / 10;
         const backLeftCoverExtCm = Math.max(0, leftCoverThickCm - leftTrimCm);
         const backRightCoverExtCm = Math.max(0, rightCoverThickCm - rightTrimCm);
-        const flatBackLeftX = -totalLengthCm / 2 + leftTrimCm;
-        const flatBackRightX = totalLengthCm / 2 - rightTrimCm;
+        const penExtLeftCm = (run.peninsulaBackExtLeftMm || 0) / 10;
+        const penExtRightCm = (run.peninsulaBackExtRightMm || 0) / 10;
+        const flatBackLeftX = -totalLengthCm / 2 + leftTrimCm - penExtLeftCm;
+        const flatBackRightX = totalLengthCm / 2 - rightTrimCm + penExtRightCm;
         const flatBackLengthCm = Math.max(0.1, flatBackRightX - flatBackLeftX);
         const flatBackCenterX = (flatBackLeftX + flatBackRightX) / 2;
         const effectiveNeedsSplits = flatBackLengthCm > maxMonolithicLenCm;
@@ -270,8 +272,8 @@ export function KitchenIslandBackPanel() {
             const rawLeft = relX - cab.width / 2;
             const rawRight = relX + cab.width / 2;
 
-            const xLeft = idx === 0 ? rawLeft - backLeftCoverExtCm : rawLeft;
-            const xRight = idx === run.cabinets.length - 1 ? rawRight + backRightCoverExtCm : rawRight;
+            const xLeft = idx === 0 ? rawLeft - backLeftCoverExtCm - penExtLeftCm : rawLeft;
+            const xRight = idx === run.cabinets.length - 1 ? rawRight + backRightCoverExtCm + penExtRightCm : rawRight;
 
             const prev = depthGroups[depthGroups.length - 1];
             if (prev && Math.abs(prev.depthCm - cabD) <= 0.5) {
@@ -484,8 +486,8 @@ export function KitchenIslandBackPanel() {
                   return run.cabinets.map((cab, idx) => {
                     const segLen =
                       cab.width +
-                      (idx === 0 ? backLeftCoverExtCm : 0) +
-                      (idx === run.cabinets.length - 1 ? backRightCoverExtCm : 0);
+                      (idx === 0 ? backLeftCoverExtCm + penExtLeftCm : 0) +
+                      (idx === run.cabinets.length - 1 ? backRightCoverExtCm + penExtRightCm : 0);
                     const segCenterX = accumulatedX + segLen / 2;
                     const segOffsetFromRightCm = Math.max(0, flatBackRightX - (accumulatedX + segLen));
                     accumulatedX += segLen;
@@ -526,8 +528,8 @@ export function KitchenIslandBackPanel() {
                   return run.cabinets.map((cab, idx) => {
                     const segLen =
                       cab.width +
-                      (idx === 0 ? backLeftCoverExtCm : 0) +
-                      (idx === run.cabinets.length - 1 ? backRightCoverExtCm : 0);
+                      (idx === 0 ? backLeftCoverExtCm + penExtLeftCm : 0) +
+                      (idx === run.cabinets.length - 1 ? backRightCoverExtCm + penExtRightCm : 0);
                     const segCenterX = accumulatedX + segLen / 2;
                     accumulatedX += segLen;
                     return (
@@ -639,8 +641,10 @@ export function KitchenIslandBackPanel() {
               }
 
               const socleZ = -maxCabDepthCm / 2 + 2;
-              const socleFlatLen = Math.max(0.1, totalLengthCm - leftCoverThickCm - rightCoverThickCm);
-              const socleFlatCenterX = (leftCoverThickCm - rightCoverThickCm) / 2;
+              const socleFlatLeft = -totalLengthCm / 2 + leftCoverThickCm - penExtLeftCm;
+              const socleFlatRight = totalLengthCm / 2 - rightCoverThickCm + penExtRightCm;
+              const socleFlatLen = Math.max(0.1, socleFlatRight - socleFlatLeft);
+              const socleFlatCenterX = (socleFlatLeft + socleFlatRight) / 2;
               return renderSoclePiece(
                 `socle-flat-${run.id}`,
                 [socleFlatCenterX, socleH / 2, socleZ],
@@ -664,11 +668,13 @@ export function KitchenIslandBackPanel() {
               const sideLeft =
                 islandBackConfig.sideLeftEnabled !== false &&
                 !isWaterLeft &&
-                !firstCab?.leftCoverPanel?.enabled;
+                !firstCab?.leftCoverPanel?.enabled &&
+                !(run.isPeninsulaRun && !run.canWaterfallLeft);
               const sideRight =
                 islandBackConfig.sideRightEnabled !== false &&
                 !isWaterRight &&
-                !lastCab?.rightCoverPanel?.enabled;
+                !lastCab?.rightCoverPanel?.enabled &&
+                !(run.isPeninsulaRun && !run.canWaterfallRight);
               const sideDepthCm = islandBackConfig.sideDepthCm ?? maxCabDepthCm;
               const sideHeightMode = islandBackConfig.sideHeightMode || effectiveHeightMode;
 
