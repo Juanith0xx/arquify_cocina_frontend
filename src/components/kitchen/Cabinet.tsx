@@ -14,6 +14,7 @@ import { StoveFDVUnique90 } from './decoration/StoveFDVUnique90';
 import { FridgeFDVSignatureSBS } from './decoration/FridgeFDVSignatureSBS';
 import { PlantDecoration } from './decoration/PlantDecoration';
 import { DishwasherFDVActive12C } from './decoration/DishwasherFDVActive12C';
+import { BarStoolDecoration } from './decoration/BarStoolDecoration';
 import { KitchenHandle3D } from './KitchenHandle3D';
 import { GolaCornerJoint3D } from './GolaCornerJoint3D';
 import { PullOutTrashBin40L3D } from './PullOutTrashBin40L3D';
@@ -2196,7 +2197,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
 
    const renderParametricBody = () => {
       // 1. Renderizado de Elementos de Decoración & Electrodomésticos Especializados
-      if (type === 'decoration' || variant === 'deco_stove' || variant === 'deco_fridge' || variant === 'deco_hood' || variant === 'deco_plant' || variant === 'deco_dishwasher') {
+      if (type === 'decoration' || variant === 'deco_stove' || variant === 'deco_fridge' || variant === 'deco_hood' || variant === 'deco_plant' || variant === 'deco_dishwasher' || variant === 'deco_barstool') {
          if (variant === 'deco_stove') {
             return <StoveFDVUnique90 width={width} height={height} depth={depth} />;
          }
@@ -2211,6 +2212,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
          }
          if (variant === 'deco_dishwasher') {
             return <DishwasherFDVActive12C width={width} height={height} depth={depth} />;
+         }
+         if (variant === 'deco_barstool') {
+            return <BarStoolDecoration width={width} height={height} depth={depth} />;
          }
       }
 
@@ -5346,6 +5350,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                    variant === 'deco_fridge' ? 'REFRIGERADOR SBS' :
                    variant === 'deco_plant' ? 'PLANTA INTERIOR' :
                    variant === 'deco_dishwasher' ? 'LAVAVAJILLAS 12C' :
+                   variant === 'deco_barstool' ? 'PISO BARRA' :
                    variant === 'closet_hanger' ? 'CLÓSET BARRA + MALETERO' :
                    variant === 'closet_mixed' ? 'CLÓSET MIXTO' :
                    variant === 'closet_shelves' ? 'CLÓSET LENCERO' :

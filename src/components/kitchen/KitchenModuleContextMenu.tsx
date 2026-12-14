@@ -320,6 +320,8 @@ export function KitchenModuleContextMenu({
         ? 'Lavavajillas FDV Active 12C'
         : activeCabinet.variant === 'deco_plant'
         ? 'Planta Decorativa'
+        : activeCabinet.variant === 'deco_barstool'
+        ? 'Piso Barra'
         : 'Elemento de Equipamiento';
 
     return (

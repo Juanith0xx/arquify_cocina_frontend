@@ -43,7 +43,7 @@ import { calculatePolygonArea } from '../utils/roomGeometry';
 import { KitchenMepPanel } from '../components/kitchen/KitchenMepPanel';
 import { detectMepClashes } from '../utils/mepClashDetection';
 import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan } from '../utils/kitchenCollision';
-import { ArrowLeft, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock } from 'lucide-react';
+import { ArrowLeft, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Armchair, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock } from 'lucide-react';
 import { HandlesSection } from '../components/kitchen/HandlesSection';
 import { useAdminStore } from '../store/adminStore';
 import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
@@ -1986,7 +1986,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                      const cubiertaAuxHasMatch = !searchQ || ['cubierta auxiliar', 'mesa comedor', 'madera', 'lenga', 'ignis terra', 'mesa recta', 'mesa en l', 'barra'].some(s => s.includes(searchQ));
                      const closetsHasMatch = !searchQ || ['barra + maletero', 'mixto', 'lencero', 'cajonera', 'clóset 2 puertas', 'walk-in', 'cajones ocultos', 'closet', 'ropéro'].some(s => s.includes(searchQ));
                      const archHasMatch = !searchQ || ['puerta', 'ventana', 'pilar', 'muro corto', 'arquitectónicos'].some(s => s.includes(searchQ));
-                     const decoHasMatch = !searchQ || ['cocina fdv 90', 'refrigerador sbs', 'campana fdv conic 90', 'planta interior', 'lavavajillas', 'decoración'].some(s => s.includes(searchQ));
+                     const decoHasMatch = !searchQ || ['cocina fdv 90', 'refrigerador sbs', 'campana fdv conic 90', 'planta interior', 'lavavajillas', 'piso barra', 'taburete', 'decoración'].some(s => s.includes(searchQ));
                      const hasAnyMatch = basesHasMatch || torresHasMatch || muralesHasMatch || islaHasMatch || cubiertaAuxHasMatch || closetsHasMatch || archHasMatch || decoHasMatch;
 
                      return (
@@ -2201,11 +2201,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                            <ModuleCategoryAccordion
                              id="deco"
                              title="7. Decoración"
-                             count={5}
+                             count={6}
                              icon={<Sparkles size={14} />}
                              isOpen={Boolean(moduleAccordions.deco || searchQ)}
                              onToggle={() => toggleModuleAccordion('deco')}
-                             hasActiveTool={['place_deco_stove', 'place_deco_fridge', 'place_deco_hood', 'place_deco_plant', 'place_deco_dishwasher'].includes(toolMode)}
+                             hasActiveTool={['place_deco_stove', 'place_deco_fridge', 'place_deco_hood', 'place_deco_plant', 'place_deco_dishwasher', 'place_deco_barstool'].includes(toolMode)}
                              isLight={isLight}
                            >
                              {matchesQ('1. Cocina FDV 90') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_stove'} onClick={() => handleInsertModule('place_deco_stove')} previewToolId="place_deco_stove" onHoverPreview={setHoveredModulePreview} icon={<Flame size={14}/>} label="1. Cocina FDV 90" />}
@@ -2213,6 +2213,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              {matchesQ('3. Campana FDV Conic 90') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_hood'} onClick={() => handleInsertModule('place_deco_hood')} previewToolId="place_deco_hood" onHoverPreview={setHoveredModulePreview} icon={<Sparkles size={14}/>} label="3. Campana FDV Conic 90" />}
                              {matchesQ('4. Planta Interior') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_plant'} onClick={() => handleInsertModule('place_deco_plant')} previewToolId="place_deco_plant" onHoverPreview={setHoveredModulePreview} icon={<Flower2 size={14}/>} label="4. Planta Interior" />}
                              {matchesQ('5. Lavavajillas FDV 12C') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_dishwasher'} onClick={() => handleInsertModule('place_deco_dishwasher')} previewToolId="place_deco_dishwasher" onHoverPreview={setHoveredModulePreview} icon={<Utensils size={14}/>} label="5. Lavavajillas FDV 12C" />}
+                             {matchesQ('6. Piso Barra') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_barstool'} onClick={() => handleInsertModule('place_deco_barstool')} previewToolId="place_deco_barstool" onHoverPreview={setHoveredModulePreview} icon={<Armchair size={14}/>} label="6. Piso Barra" />}
                            </ModuleCategoryAccordion>
                          )}
                        </>

@@ -950,7 +950,8 @@ export function repositionCabinetsOnRoomChange(
           cab.variant === 'deco_stove' ||
           cab.variant === 'deco_fridge' ||
           cab.variant === 'deco_dishwasher' ||
-          cab.variant === 'deco_plant'
+          cab.variant === 'deco_plant' ||
+          cab.variant === 'deco_barstool'
         ) {
           newY = cab.height / 2;
         } else if (cab.type === 'wall') {
@@ -1295,6 +1296,7 @@ export function resolvePlacement({
   }
 
   const pillarBoxes = getPillarsBox2D(architecturalElements, effectiveWalls, roomPoly);
+  const isFreeFloorBarStool = variant === 'deco_barstool';
 
   // 1. Detección y atracción magnética a otros muebles adyacentes y pilares (Snapping Flanco a Flanco suave)
   const snapThreshold = cabType === 'island' ? 26 : 16;
@@ -1317,7 +1319,7 @@ export function resolvePlacement({
     }
   }
 
-  for (const cab of otherCabinets) {
+  for (const cab of isFreeFloorBarStool ? [] : otherCabinets) {
     const rot = cab.rotation || 0;
     const isCornerBlind = isCornerBlindVariant(cab.variant);
     const isRightBlind = cab.variant !== 'corner_blind_left' && cab.variant !== 'wall_corner_blind_left';
@@ -1617,7 +1619,7 @@ export function resolvePlacement({
   }
 
   // Snapping magnético lateral contra pilares arquitectónicos
-  if (cabType !== 'island' && pillarBoxes.length > 0 && effectiveWalls.length > 0) {
+  if (!isFreeFloorBarStool && cabType !== 'island' && pillarBoxes.length > 0 && effectiveWalls.length > 0) {
     for (const pBox of pillarBoxes) {
       for (const w of effectiveWalls) {
         const x1 = w.start[0];
@@ -1706,16 +1708,17 @@ export function resolvePlacement({
   // 2. Detección y atracción magnética directa al muro para muebles
   // Los muebles base, despensa (tall), murales (wall) y electrodomésticos se anclan SIEMPRE a muro por su cara posterior
   const isWallBound =
-    cabType === 'base' ||
-    cabType === 'tall' ||
-    cabType === 'wall' ||
-    cabType === 'closet' ||
-    cabType === 'decoration' ||
-    variant === 'deco_hood' ||
-    variant === 'deco_stove' ||
-    variant === 'deco_fridge' ||
-    variant === 'deco_dishwasher';
-  const wallSnapThreshold = isWallBound ? Infinity : (cabType === 'island' ? 0 : 50);
+    !isFreeFloorBarStool &&
+    (cabType === 'base' ||
+      cabType === 'tall' ||
+      cabType === 'wall' ||
+      cabType === 'closet' ||
+      cabType === 'decoration' ||
+      variant === 'deco_hood' ||
+      variant === 'deco_stove' ||
+      variant === 'deco_fridge' ||
+      variant === 'deco_dishwasher');
+  const wallSnapThreshold = isWallBound ? Infinity : (cabType === 'island' || isFreeFloorBarStool ? 0 : 50);
   let bestWallSnap: {
     pos: [number, number, number];
     rot: number;
@@ -1724,7 +1727,7 @@ export function resolvePlacement({
     isColliding: boolean;
   } | null = null;
 
-  if (effectiveWalls.length > 0) {
+  if (!isFreeFloorBarStool && effectiveWalls.length > 0) {
     for (const w of effectiveWalls) {
       const x1 = w.start[0];
       const z1 = w.start[1];
@@ -1787,7 +1790,8 @@ export function resolvePlacement({
         const wallSpanW = isMovingRotatedPeninsula ? cabDepth : cabWidth;
         const wallDepthD = isMovingRotatedPeninsula ? cabWidth : cabDepth;
         const isWallMountedDeco = variant === 'deco_hood' || variant === 'deco_stove' || variant === 'deco_fridge' || variant === 'deco_dishwasher';
-        const flushDist = (cabType === 'decoration' && !isWallMountedDeco && variant !== 'deco_plant') ? 0 : (variant === 'deco_plant' ? 0 : wallThickness / 2 + wallDepthD / 2);
+        const isFreeFloorDeco = variant === 'deco_plant' || variant === 'deco_barstool';
+        const flushDist = (cabType === 'decoration' && !isWallMountedDeco && !isFreeFloorDeco) ? 0 : (isFreeFloorDeco ? 0 : wallThickness / 2 + wallDepthD / 2);
 
         // La rotación asegura que la trasera (-Z) esté contra la pared y el frente (+Z) hacia la habitación
         const baseWallRot = Math.atan2(curNormX, curNormZ);
@@ -2294,6 +2298,7 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
   if (toolMode === 'place_deco_hood') return { type: 'decoration', variant: 'deco_hood', name: 'Campana FDV Conic 90', width: 89.8, height: 70, depth: 50 };
   if (toolMode === 'place_deco_plant') return { type: 'decoration', variant: 'deco_plant', name: 'Planta Interior', width: 40, height: 95, depth: 40 };
   if (toolMode === 'place_deco_dishwasher') return { type: 'decoration', variant: 'deco_dishwasher', name: 'Lavavajillas FDV 12C', width: 59.8, height: 84.5, depth: 60 };
+  if (toolMode === 'place_deco_barstool') return { type: 'decoration', variant: 'deco_barstool', name: 'Piso Barra', width: 48, height: 89, depth: 46.5 };
 
   return { type: 'base', variant: '1_door', name: 'Módulo Base', width: 60, height: 80, depth: 60 };
 }

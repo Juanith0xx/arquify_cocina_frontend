@@ -110,6 +110,7 @@ export type ToolMode =
   | 'place_deco_hood'
   | 'place_deco_plant'
   | 'place_deco_dishwasher'
+  | 'place_deco_barstool'
   | 'place_arch_door'
   | 'place_arch_window'
   | 'place_arch_pillar'
@@ -239,6 +240,7 @@ export function getCabinetLabel(cab: Partial<CabinetType>, index: number): strin
   if (cab.variant === 'deco_fridge') return 'Refrigerador SBS 513L';
   if (cab.variant === 'deco_plant') return 'Planta Interior';
   if (cab.variant === 'deco_dishwasher') return 'Lavavajillas FDV Active 12C';
+  if (cab.variant === 'deco_barstool') return 'Piso Barra';
   if (cab.isPeninsulaConnector) return 'Conexión Base Península';
   if (cab.variant === 'sink_u_drawer') return 'Fregadero Cajón en U';
   if (cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') {

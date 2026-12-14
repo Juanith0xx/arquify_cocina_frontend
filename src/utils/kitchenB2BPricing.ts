@@ -125,7 +125,7 @@ export function calculateKitchenDualQuote(
   const subtotalManufacturingClp = Math.round(netPanelsAreaM2 * manufacturingRatePerM2);
 
   // 4. PRE-ARMADO / ENSAMBLE EN FÁBRICA
-  const cabinetsCount = cabinets.length;
+  const cabinetsCount = cabinets.filter((c) => c.variant !== 'deco_barstool').length;
   const preAssemblyRatePerCabinet = rates.preAssemblyPricePerCabinet || 8500;
   const subtotalPreAssemblyClp = rates.enablePreAssembly ? cabinetsCount * preAssemblyRatePerCabinet : 0;
 
