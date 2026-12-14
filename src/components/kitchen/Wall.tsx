@@ -836,7 +836,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index, onP
 
              {/* Letra principal normalizada del muro (A, B, C, D...) */}
              <Text 
-               position={[0, isThisDecoWallSelected ? 2.5 : 2, 0.05]} 
+               position={[0, 0, 0.05]} 
                fontSize={isThisDecoWallSelected ? 10.5 : 8.5} 
                color={isThisDecoWallSelected ? '#000000' : '#ffffff'} 
                anchorX="center" 
@@ -849,21 +849,6 @@ export function Wall({ id, start, end, thickness, height, isInterior, index, onP
                renderOrder={1005}
              >
                {wallLabel}
-             </Text>
-
-             {/* Subtítulo indicando número de muro */}
-             <Text 
-               position={[0, isThisDecoWallSelected ? -5.5 : -4.5, 0.05]} 
-               fontSize={isThisDecoWallSelected ? 4.4 : 3.6} 
-               color={isThisDecoWallSelected ? '#18181b' : '#94a3b8'} 
-               anchorX="center" 
-               anchorY="middle" 
-               fontWeight="bold" 
-               material-depthTest={false} 
-               material-toneMapped={false} 
-               renderOrder={1005}
-             >
-               {`MURO ${wallIndex + 1}`}
              </Text>
            </Billboard>
          </group>

@@ -513,7 +513,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       }`}
                     >
                       <div className="flex items-center justify-center gap-1.5 mb-0.5">
-                        <span className="font-bold text-xs">Muro {index + 1}</span>
+                        <span className="font-bold text-xs">Muro</span>
                         <span className={`text-[10px] px-1.5 py-0.2 rounded font-black ${
                           isSelected ? 'bg-black text-white' : 'bg-orange-500/20 text-orange-400 border border-orange-500/30'
                         }`}>
@@ -546,7 +546,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       const curLabel = curIdx >= 0 ? getWallLabel(curIdx) : 'A';
                       return (
                         <h4 className="font-bold text-xs uppercase text-orange-400 flex items-center gap-1.5">
-                          <span>Muro Seleccionado: Muro {curIdx >= 0 ? curIdx + 1 : 1}</span>
+                          <span>Muro Seleccionado: Muro</span>
                           <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-400 border border-orange-500/30 text-[10px] font-black">
                             {curLabel}
                           </span>
