@@ -2142,6 +2142,8 @@ export interface CabinetToolSpecs {
   peninsulaBackSide?: 'left' | 'right';
 }
 
+export const DEFAULT_BASE_ISLAND_HEIGHT_CM = 88.2; // 90 cm finales con cubierta de cuarzo estándar 18 mm (1.8 cm)
+
 export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[] = []): CabinetToolSpecs {
   // Clósets & Roperos
   if (toolMode.startsWith('place_closet_')) {
@@ -2194,7 +2196,7 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
     else if (v === 'peninsula_connector') {
       const refBase = existingCabinets.find((c: any) => c.type === 'base' && !c.isPeninsulaConnector);
       const refDepth = refBase?.depth || 60;
-      const refHeight = refBase?.height || 80;
+      const refHeight = refBase?.height || DEFAULT_BASE_ISLAND_HEIGHT_CM;
       return {
         type: 'base',
         variant: '1_door',
@@ -2213,7 +2215,7 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
       variant, 
       name, 
       width: w, 
-      height: 80, 
+      height: DEFAULT_BASE_ISLAND_HEIGHT_CM, 
       depth: d, 
       blindWidth: v === 'corner_blind' ? 60 : undefined,
       cornerFillerFront: v === 'corner_blind' ? 5 : undefined,
@@ -2276,7 +2278,7 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
   if (toolMode.startsWith('place_island')) {
     const existingIsland = existingCabinets.find((c: any) => c.type === 'island');
     const defaultIslandDepth = existingIsland?.depth || 80;
-    const defaultIslandHeight = existingIsland?.height || 80;
+    const defaultIslandHeight = existingIsland?.height || DEFAULT_BASE_ISLAND_HEIGHT_CM;
     let v = '2_pot_drawers';
     let w = 90;
     let name = 'Isla 2 Olleros';
@@ -2300,7 +2302,7 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
   if (toolMode === 'place_deco_dishwasher') return { type: 'decoration', variant: 'deco_dishwasher', name: 'Lavavajillas FDV 12C', width: 59.8, height: 84.5, depth: 60 };
   if (toolMode === 'place_deco_barstool') return { type: 'decoration', variant: 'deco_barstool', name: 'Piso Barra', width: 48, height: 89, depth: 46.5 };
 
-  return { type: 'base', variant: '1_door', name: 'Módulo Base', width: 60, height: 80, depth: 60 };
+  return { type: 'base', variant: '1_door', name: 'Módulo Base', width: 60, height: DEFAULT_BASE_ISLAND_HEIGHT_CM, depth: 60 };
 }
 
 /**
