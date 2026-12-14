@@ -16,6 +16,7 @@ import { IslandBackPanelConfigSection } from './IslandBackPanelConfigSection';
 import { DottedDepthSlider } from './DottedDepthSlider';
 import { findCornerSnapForCabinet, findPerpendicularCabinetForCorner, getCornerFillerDims, getPeninsulaConnectorFrame, normalizeAngleRad } from '../../utils/kitchenCollision';
 import { detectContinuousCabinetRuns } from '../../utils/countertopNesting';
+import { isRibbedTextureRecord } from '../../utils/ribbedCladdingTextures';
 
 interface AccordionSectionProps {
   id: string;
@@ -788,7 +789,7 @@ export function KitchenModuleContextMenu({
       const n = (t.name || '').toLowerCase();
       const b = (t.brand || '').toLowerCase();
       const p = (t.providerName || '').toLowerCase();
-      return !n.includes('qstone') && !b.includes('qstone') && !p.includes('qstone') && !b.includes('sysprotec') && t.category !== 'piedras_marmoles';
+      return !n.includes('qstone') && !b.includes('qstone') && !p.includes('qstone') && !b.includes('sysprotec') && t.category !== 'piedras_marmoles' && !isRibbedTextureRecord(t);
     })
     .map((t) => ({
       id: t.id,
