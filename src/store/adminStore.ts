@@ -8,7 +8,7 @@ import {
   saveCloudTexture,
   deleteCloudTexture,
 } from '../utils/texturesApiService';
-import { MASISA_RIBBED_CLADDING_SPECS, getRibbedPreviewUrl } from '../utils/ribbedCladdingTextures';
+import { MASISA_RIBBED_CLADDING_SPECS, getRibbedPreviewUrl, extractRibbedIdFromString } from '../utils/ribbedCladdingTextures';
 
 export type ProjectType = 'closet' | 'kitchen' | 'special' | 'hpl-bathroom' | 'office' | 'chair';
 export type ProjectStatus = 'designed' | 'quoted' | 'sold' | 'in_production';
@@ -2924,7 +2924,7 @@ export function textureToSupplyItem(tex: CustomTextureItem): SupplyItem {
     stockRef: tex.stock ?? 50,
     providerId: tex.providerId,
     notes: isRibbedCladding ? `Revestimiento ripado vertical (${tex.characteristics || tex.finish || 'Masisa'})` : `Decorativo 3D sincronizado automáticamente`,
-    ...(isRibbedCladding ? { unitFormat: 'caja' as SupplyUnitFormat, coveragePerUnitM2: ribbedSpec?.boxCoverageM2 ?? (tex.thicknessMm === 15 ? 1.56 : 2.16), imageUrl: tex.previewUrl || tex.url } : {}),
+    ...(isRibbedCladding ? { unitFormat: 'caja' as SupplyUnitFormat, coveragePerUnitM2: ribbedSpec?.boxCoverageM2 ?? (tex.thicknessMm === 15 ? 1.56 : 2.16), imageUrl: (ribbedSpec && (!tex.previewUrl || tex.previewUrl === '#CCCCCC' || tex.previewUrl === tex.id)) ? getRibbedPreviewUrl(ribbedSpec.id) : (tex.previewUrl || tex.url) } : {}),
     isOfferActive: tex.isOfferActive,
     offerDiscountPercent: tex.offerDiscountPercent,
     offerPriceClp: tex.offerPriceClp,
@@ -2995,6 +2995,22 @@ const DEMO_PROJECT_IDS = new Set([
   'proj-chair-parametric-01',
 ]);
 
+const RIBBED_SPEC_IDS = new Set(MASISA_RIBBED_CLADDING_SPECS.map((s) => s.id));
+
+function restoreRibbedTextureUrls(tex: CustomTextureItem): CustomTextureItem {
+  if (!RIBBED_SPEC_IDS.has(tex.id)) return tex;
+  const fallbackPreview = getRibbedPreviewUrl(tex.id);
+  const isCorruptedOrCompact = (v?: string) =>
+    !v ||
+    v === '#CCCCCC' ||
+    v === tex.id ||
+    (!v.startsWith('data:image/svg+xml') && !v.startsWith('http') && !v.startsWith('/'));
+  const nextUrl = isCorruptedOrCompact(tex.url) ? fallbackPreview : tex.url;
+  const nextPreview = isCorruptedOrCompact(tex.previewUrl) ? nextUrl : tex.previewUrl;
+  if (nextUrl === tex.url && nextPreview === tex.previewUrl) return tex;
+  return { ...tex, url: nextUrl, previewUrl: nextPreview };
+}
+
 const getInitialState = () => {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -3009,14 +3025,16 @@ const getInitialState = () => {
           const def = map.get(t.id);
           map.set(t.id, def ? { ...def, ...t } : t);
         });
-        return Array.from(map.values()).map((t) => ({
-          ...t,
-          providerName:
-            t.providerName?.includes('Provelcar') && t.providerName?.includes('Abet')
-              ? 'Abet Laminati'
-              : t.providerName,
-          approvalStatus: t.approvalStatus || 'approved'
-        }));
+        return Array.from(map.values()).map((t) =>
+          restoreRibbedTextureUrls({
+            ...t,
+            providerName:
+              t.providerName?.includes('Provelcar') && t.providerName?.includes('Abet')
+                ? 'Abet Laminati'
+                : t.providerName,
+            approvalStatus: t.approvalStatus || 'approved'
+          })
+        );
       })();
 
       const parsedSupplies: SupplyItem[] = (() => {
@@ -3122,6 +3140,8 @@ const getInitialState = () => {
 
 function sanitizeStringForStorage(val: string | undefined, maxLen = 4000): string {
   if (!val) return '';
+  const ribbedId = extractRibbedIdFromString(val);
+  if (ribbedId) return ribbedId;
   if (val.startsWith('data:image') || val.length > maxLen) {
     if (val.startsWith('#')) return val;
     return '#CCCCCC';
@@ -3132,8 +3152,12 @@ function sanitizeStringForStorage(val: string | undefined, maxLen = 4000): strin
 function sanitizeObjectForStorage(obj: any, depth = 0): any {
   if (depth > 5) return undefined;
   if (!obj || typeof obj !== 'object') {
-    if (typeof obj === 'string' && (obj.startsWith('data:image') || obj.length > 4000)) {
-      return '#CCCCCC';
+    if (typeof obj === 'string') {
+      const ribbedId = extractRibbedIdFromString(obj);
+      if (ribbedId) return ribbedId;
+      if (obj.startsWith('data:image') || obj.length > 4000) {
+        return '#CCCCCC';
+      }
     }
     return obj;
   }
@@ -4335,7 +4359,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         .map((t) => {
           cloudIds.add(t.id);
           const def = defaultMap.get(t.id);
-          return def ? { ...def, ...t } : t;
+          return restoreRibbedTextureUrls(def ? { ...def, ...t } : t);
         });
 
       const remainingDefaults = DEFAULT_CUSTOM_TEXTURES.filter((t) => !cloudIds.has(t.id));

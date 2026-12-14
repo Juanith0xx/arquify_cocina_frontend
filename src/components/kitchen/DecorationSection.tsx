@@ -20,7 +20,7 @@ import { useKitchenStore, FloorZoneDecoration, WallDecorationItem } from '../../
 import { useAdminStore, SupplyItem } from '../../store/adminStore';
 import { calculatePolygonArea, getWallLabel } from '../../utils/roomGeometry';
 import { WALL_COLOR_OPTIONS } from '../../utils/kitchenMaterials';
-import { resolveRibbedCladdingSpec } from '../../utils/ribbedCladdingTextures';
+import { resolveRibbedCladdingSpec, getRibbedPreviewUrl } from '../../utils/ribbedCladdingTextures';
 
 interface DecorationSectionProps {
   theme?: 'dark' | 'light';
@@ -258,6 +258,30 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
     if (match) return match.hex;
 
     return '#94A3B8';
+  };
+
+  const getWallSupplyVisual = (s: SupplyItem) => {
+    const ribbed =
+      resolveRibbedCladdingSpec(s.id, adminTextures) ||
+      resolveRibbedCladdingSpec(s.imageUrl, adminTextures);
+    if (ribbed) {
+      const hasCustomImg =
+        Boolean(s.imageUrl) &&
+        !s.imageUrl!.startsWith('#') &&
+        !s.imageUrl!.startsWith('rgb') &&
+        s.imageUrl !== ribbed.id;
+      return {
+        ribbed,
+        previewSrc: hasCustomImg ? s.imageUrl! : getRibbedPreviewUrl(ribbed.id),
+        colorHex: ribbed.baseColor,
+      };
+    }
+    const hasImg = Boolean(s.imageUrl && !s.imageUrl.startsWith('#') && !s.imageUrl.startsWith('rgb'));
+    return {
+      ribbed: null,
+      previewSrc: hasImg ? s.imageUrl : undefined,
+      colorHex: getSupplyColorHex(s),
+    };
   };
 
   const menuItems = [
@@ -631,25 +655,41 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                             : 'bg-slate-800/90 border-white/15 text-slate-100 hover:border-orange-500/50'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {selectedSupply ? (
-                            <>
-                              {selectedSupply.imageUrl && !selectedSupply.imageUrl.startsWith('#') && !selectedSupply.imageUrl.startsWith('rgb') ? (
-                                <img
-                                  src={selectedSupply.imageUrl}
-                                  alt={selectedSupply.name}
-                                  className="w-4.5 h-4.5 rounded-md object-cover shrink-0 border border-black/30 shadow-sm"
-                                />
-                              ) : (
-                                <span
-                                  className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/40 shadow-sm flex-none"
-                                  style={{ backgroundColor: getSupplyColorHex(selectedSupply) }}
-                                  title={`Color: ${getSupplyColorHex(selectedSupply)}`}
-                                />
-                              )}
-                              <span className="truncate font-bold text-xs">{selectedSupply.name}</span>
-                            </>
-                          ) : (
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          {selectedSupply ? (() => {
+                            const visual = getWallSupplyVisual(selectedSupply);
+                            const isRibbedSel = Boolean(visual.ribbed);
+                            return (
+                              <>
+                                {visual.previewSrc ? (
+                                  <img
+                                    src={visual.previewSrc}
+                                    alt={selectedSupply.name}
+                                    className={`${isRibbedSel ? 'w-7 h-7' : 'w-4.5 h-4.5'} rounded-md object-cover shrink-0 border border-black/30 shadow-sm`}
+                                  />
+                                ) : (
+                                  <span
+                                    className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/40 shadow-sm flex-none"
+                                    style={{ backgroundColor: visual.colorHex }}
+                                    title={`Color: ${visual.colorHex}`}
+                                  />
+                                )}
+                                <div className="min-w-0 flex-1 text-left">
+                                  <span
+                                    className={`font-bold text-xs block ${isRibbedSel ? 'leading-snug line-clamp-2' : 'truncate'}`}
+                                    title={selectedSupply.name}
+                                  >
+                                    {selectedSupply.name}
+                                  </span>
+                                  {visual.ribbed && (
+                                    <span className="text-[10px] font-medium text-slate-400 block truncate">
+                                      {visual.ribbed.finish} · {visual.ribbed.boxCoverageM2.toFixed(2)} m²/caja
+                                    </span>
+                                  )}
+                                </div>
+                              </>
+                            );
+                          })() : (
                             <span className="text-slate-400 text-xs italic">{placeholderLabel}</span>
                           )}
                         </div>
@@ -694,8 +734,8 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
 
                             {filteredWallSupplies.map((s) => {
                               const isSelected = spaceDecoration.wallDecorations[selectedWallId]?.supplyId === s.id;
-                              const colorHex = getSupplyColorHex(s);
-                              const hasImage = s.imageUrl && !s.imageUrl.startsWith('#') && !s.imageUrl.startsWith('rgb');
+                              const visual = getWallSupplyVisual(s);
+                              const isDetailedCladding = activeType === 'revestimiento' || Boolean(visual.ribbed);
 
                               return (
                                 <button
@@ -703,7 +743,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                   type="button"
                                   onClick={() => {
                                     const currentDeco = spaceDecoration.wallDecorations[selectedWallId] || { wallId: selectedWallId };
-                                    const matchedRibbed = resolveRibbedCladdingSpec(s.id, adminTextures) || resolveRibbedCladdingSpec(s.imageUrl, adminTextures);
+                                    const matchedRibbed = visual.ribbed;
                                     const wallLenCm = currentWall
                                       ? Math.max(30, Math.round(Math.hypot(currentWall.end[0] - currentWall.start[0], currentWall.end[1] - currentWall.start[1])))
                                       : 300;
@@ -716,7 +756,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                       priceClp: s.priceClp,
                                       unitFormat: s.unitFormat || (activeType === 'pintura' ? 'galon' : activeType === 'papel_mural' ? 'rollo' : 'unidad'),
                                       coveragePerUnitM2: s.coveragePerUnitM2 || 10,
-                                      imageUrl: s.imageUrl,
+                                      imageUrl: visual.previewSrc || s.imageUrl,
                                       textureId: matchedRibbed ? matchedRibbed.id : undefined,
                                       coverageMode: matchedRibbed ? (currentDeco.coverageMode || 'full') : 'full',
                                       sectionWidthCm: matchedRibbed ? Math.min(wallLenCm, currentDeco.sectionWidthCm || wallLenCm) : undefined,
@@ -724,32 +764,54 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                     });
                                     setIsWallSupplyDropdownOpen(false);
                                   }}
-                                  className={`w-full flex items-center justify-between p-2 rounded-lg text-left text-xs transition-all cursor-pointer ${
+                                  className={`w-full flex ${isDetailedCladding ? 'items-start' : 'items-center'} justify-between p-2 rounded-lg text-left text-xs transition-all cursor-pointer ${
                                     isSelected
                                       ? 'bg-orange-500 text-black font-extrabold shadow-sm'
                                       : isLight
                                       ? 'hover:bg-slate-100 text-slate-800 font-semibold'
                                       : 'hover:bg-white/10 text-slate-200 font-semibold'
                                   }`}
+                                  title={s.name}
                                 >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    {/* Cuadradito de color al principio del nombre */}
-                                    {hasImage ? (
+                                  <div className={`flex ${isDetailedCladding ? 'items-start' : 'items-center'} gap-2.5 min-w-0 flex-1`}>
+                                    {/* Miniatura / Cuadradito de color al principio del nombre */}
+                                    {visual.previewSrc ? (
                                       <img
-                                        src={s.imageUrl}
+                                        src={visual.previewSrc}
                                         alt={s.name}
-                                        className="w-4.5 h-4.5 rounded-md object-cover shrink-0 border border-black/30 shadow-sm"
+                                        className={`${isDetailedCladding ? 'w-8 h-8 mt-0.5' : 'w-4.5 h-4.5'} rounded-md object-cover shrink-0 border border-black/30 shadow-sm`}
                                       />
                                     ) : (
                                       <span
                                         className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/40 shadow-sm flex-none"
-                                        style={{ backgroundColor: colorHex }}
-                                        title={`Color: ${colorHex}`}
+                                        style={{ backgroundColor: visual.colorHex }}
+                                        title={`Color: ${visual.colorHex}`}
                                       />
                                     )}
-                                    <span className="truncate font-bold">{s.name}</span>
+                                    {isDetailedCladding ? (
+                                      <div className="min-w-0 flex-1">
+                                        <span className="font-bold leading-snug block break-words">
+                                          {visual.ribbed ? `${visual.ribbed.brand} · ${visual.ribbed.name.replace(/^Tableado\s+/i, '')}` : s.name}
+                                        </span>
+                                        <span
+                                          className={`text-[10px] leading-tight block mt-0.5 ${
+                                            isSelected
+                                              ? 'text-black/75 font-semibold'
+                                              : isLight
+                                              ? 'text-slate-500 font-medium'
+                                              : 'text-slate-400 font-medium'
+                                          }`}
+                                        >
+                                          {visual.ribbed
+                                            ? `${visual.ribbed.finish} · Caja ${visual.ribbed.boxCoverageM2.toFixed(2)} m² (${visual.ribbed.unitsPerBox} unid.)`
+                                            : (s.spec || s.unit)}
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <span className="truncate font-bold">{s.name}</span>
+                                    )}
                                   </div>
-                                  <span className={`text-[10px] font-mono shrink-0 ml-2 ${isSelected ? 'text-black/80 font-black' : 'text-orange-400 font-extrabold'}`}>
+                                  <span className={`text-[10px] font-mono shrink-0 ml-2 ${isDetailedCladding ? 'mt-0.5' : ''} ${isSelected ? 'text-black/80 font-black' : 'text-orange-400 font-extrabold'}`}>
                                     ${s.priceClp.toLocaleString('es-CL')}/{s.unitFormat || 'unid'}
                                   </span>
                                 </button>
@@ -1002,21 +1064,28 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       isLight ? 'bg-orange-100/70 border-orange-200 text-slate-900' : 'bg-orange-500/20 border-orange-500/40 text-orange-200'
                     }`}>
                       <div className="flex items-center gap-2.5">
-                        {sup.imageUrl && (
-                          sup.imageUrl.startsWith('#') ? (
-                            <div
-                              className="w-7 h-7 rounded-lg shrink-0 border border-white/20 shadow-sm"
-                              style={{ backgroundColor: sup.imageUrl }}
-                              title={`Color: ${sup.imageUrl}`}
-                            />
-                          ) : (
-                            <img
-                              src={sup.imageUrl}
-                              alt={sup.name}
-                              className="w-7 h-7 rounded-lg object-cover shrink-0 border border-white/20 shadow-sm"
-                            />
-                          )
-                        )}
+                        {(() => {
+                          const sumVisual = getWallSupplyVisual(sup);
+                          if (sumVisual.previewSrc) {
+                            return (
+                              <img
+                                src={sumVisual.previewSrc}
+                                alt={sup.name}
+                                className="w-7 h-7 rounded-lg object-cover shrink-0 border border-white/20 shadow-sm"
+                              />
+                            );
+                          }
+                          if (sup.imageUrl && sup.imageUrl.startsWith('#')) {
+                            return (
+                              <div
+                                className="w-7 h-7 rounded-lg shrink-0 border border-white/20 shadow-sm"
+                                style={{ backgroundColor: sumVisual.colorHex }}
+                                title={`Color: ${sumVisual.colorHex}`}
+                              />
+                            );
+                          }
+                          return null;
+                        })()}
                         <div>
                           <span className="font-bold block">{sup.name}</span>
                           <span className="text-[10px] opacity-80">
