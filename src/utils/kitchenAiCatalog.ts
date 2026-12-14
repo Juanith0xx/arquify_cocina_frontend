@@ -159,6 +159,7 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_deco_stove', category: 'decoration', name: 'Cocina Libre FDV 90', variant: 'deco_stove', defaultWidth: 90, minWidth: 90, maxWidth: 90, defaultHeight: 90, minHeight: 90, maxHeight: 90, defaultDepth: 60, minDepth: 60, maxDepth: 60, fixedWidth: true, fixedDimensions: true, notes: 'MEDIDAS FIJAS 90x90x60cm' },
   { tool: 'place_deco_hood', category: 'decoration', name: 'Campana Mural FDV Conic 90', variant: 'deco_hood', defaultWidth: 89.8, minWidth: 89.8, maxWidth: 89.8, defaultHeight: 70, minHeight: 70, maxHeight: 70, defaultDepth: 50, minDepth: 50, maxDepth: 50, fixedWidth: true, fixedDimensions: true, notes: 'MEDIDAS FIJAS 90x70x50cm (centrar sobre cocina/encimera)' },
   { tool: 'place_deco_plant', category: 'decoration', name: 'Planta Interior Decorativa', variant: 'deco_plant', defaultWidth: 40, minWidth: 40, maxWidth: 40, defaultHeight: 95, minHeight: 95, maxHeight: 95, defaultDepth: 40, minDepth: 40, maxDepth: 40, fixedWidth: true, fixedDimensions: true },
+  { tool: 'place_deco_barstool', category: 'decoration', name: 'Piso Barra Decorativo', variant: 'deco_barstool', defaultWidth: 48, minWidth: 48, maxWidth: 48, defaultHeight: 89, minHeight: 89, maxHeight: 89, defaultDepth: 46.5, minDepth: 46.5, maxDepth: 46.5, fixedWidth: true, fixedDimensions: true, notes: 'MEDIDAS FIJAS 48x89x46.5cm (ubicación libre en piso; frente asiento +Z, respaldo -Z; ideal junto a barra/isla/península/cubierta auxiliar)' },
 ];
 
 const DEFAULT_FALLBACK_TEXTURES: AiBoardTextureEntry[] = [
@@ -878,6 +879,23 @@ export function resolveApprovedModuleTool(toolOrVariant?: string): {
   );
   if (byVariant) {
     return { entry: byVariant, specs: getCabinetSpecsFromTool(byVariant.tool), wasFallback: false };
+  }
+
+  if (
+    normalized === 'piso' ||
+    normalized.includes('barstool') ||
+    normalized.includes('piso_barra') ||
+    normalized.includes('piso_decorativo') ||
+    normalized.includes('taburete') ||
+    normalized.includes('banqueta') ||
+    normalized.includes('silla_barra')
+  ) {
+    const stool = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_deco_barstool')!;
+    return { entry: stool, specs: getCabinetSpecsFromTool(stool.tool), wasFallback: false };
+  }
+  if (normalized.includes('planta') || normalized.includes('plant') || normalized.includes('maceta')) {
+    const plant = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_deco_plant')!;
+    return { entry: plant, specs: getCabinetSpecsFromTool(plant.tool), wasFallback: false };
   }
 
   if (normalized.includes('wall') || normalized.includes('aereo')) {

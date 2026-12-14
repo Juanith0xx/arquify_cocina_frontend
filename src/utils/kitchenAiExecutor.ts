@@ -257,11 +257,36 @@ export interface AiAuxiliaryCountertopUpdateSpec extends AiAuxiliaryCountertopSp
   auxId: string;
 }
 
+export type AiDecorationPlacementTarget =
+  | 'island_back'
+  | 'island_front'
+  | 'island_left'
+  | 'island_right'
+  | 'room_center'
+  | 'wall';
+
+export type AiAddModuleItem = AiDesignModuleItem & {
+  wallLabel?: string;
+  isIsland?: boolean;
+  facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+  faceTowardZone?: string;
+  wallSide?: 'positive' | 'negative';
+  xCm?: number;
+  zCm?: number;
+  position?: [number, number, number];
+  rotationDeg?: number;
+  count?: number;
+  spacingCm?: number;
+  placementTarget?: AiDecorationPlacementTarget;
+  targetCabinetId?: string;
+};
+
 export interface AiFullDesignAction {
   wallRuns: AiWallRunSpec[];
   island?: AiIslandSpec;
   finishes?: AiFinishesSpec;
   auxiliaryCountertops?: AiAuxiliaryCountertopSpec[];
+  decorations?: AiAddModuleItem[];
   replaceExistingCabinets?: boolean;
   targetZone?: string;
   preserveOtherZones?: boolean;
@@ -269,15 +294,7 @@ export interface AiFullDesignAction {
 
 export interface AiPatchDesignAction {
   finishes?: AiFinishesSpec;
-  addModules?: Array<
-    AiDesignModuleItem & {
-      wallLabel?: string;
-      isIsland?: boolean;
-      facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
-      faceTowardZone?: string;
-      wallSide?: 'positive' | 'negative';
-    }
-  >;
+  addModules?: AiAddModuleItem[];
   addInteriorWalls?: AiInteriorWallSpec[];
   removeInteriorWallLabels?: string[];
   removeWallLabels?: string[];
@@ -316,6 +333,13 @@ export interface AiPatchDesignAction {
     xCm?: number;
     zCm?: number;
     position?: [number, number, number];
+    wallLabel?: string;
+    offsetFromStartCm?: number;
+    facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+    faceTowardZone?: string;
+    wallSide?: 'positive' | 'negative';
+    placementTarget?: AiDecorationPlacementTarget;
+    targetCabinetId?: string;
   }>;
   alignWallCabinets?: AiAlignWallCabinetsSpec | AiAlignWallCabinetsSpec[];
   setAllOpenState?: {
@@ -949,12 +973,22 @@ function getThreeCabinetBox2D(cab: {
   };
 }
 
+function isDecorationCabinet(cab: { type?: string; variant?: string }): boolean {
+  return cab.type === 'decoration' || Boolean(cab.variant?.toLowerCase().startsWith('deco_'));
+}
+
+function isFreeFloorDecoration(cab: { type?: string; variant?: string }): boolean {
+  const v = (cab.variant || '').toLowerCase();
+  return v === 'deco_barstool' || v === 'deco_plant';
+}
+
 function hasFrontOpeningMechanism(cab: { type?: string; variant?: string }): boolean {
   const v = (cab.variant || '').toLowerCase();
   if (
     v === 'wall_open' ||
     v === 'tall_open' ||
     v === 'deco_plant' ||
+    v === 'deco_barstool' ||
     v === 'deco_hood' ||
     v.includes('wine_rack')
   ) {
@@ -1077,8 +1111,9 @@ function hasClearFrontAccessAndNoClash(
     }
 
     // 1c. El cuerpo del nuevo mueble no puede obstruir la apertura frontal de un mueble existente
+    // (Excepto objetos decorativos móviles de piso libre como pisos barra o plantas, que el usuario puede ubicar libremente)
     const exIsCorner = isCornerModuleVariant(existing.variant);
-    if (!exIsCorner) {
+    if (!exIsCorner && !isFreeFloorDecoration(candidate)) {
       const exFront = getFrontClearanceBox2D(existing);
       if (exFront && checkOBBCollision(candBody, exFront, 1.5).colliding) {
         return false;
@@ -1361,7 +1396,7 @@ function buildPerpendicularCornerIntervals(
   const intervals: Array<{ start: number; end: number; reason: string }> = [];
 
   for (const cab of placedCabinets) {
-    if (cab.type === 'island') continue;
+    if (cab.type === 'island' || isFreeFloorDecoration(cab)) continue;
 
     // Verificar si hay superposición vertical relevante con el nivel que vamos a colocar
     const cabIsTallOrFridge = isFullHeightBlocker(cab);
@@ -2800,7 +2835,7 @@ function placeErgonomicIsland(
   let workScoreWest = 0;  // Wall D (-X), muebles miran hacia +X
 
   for (const cab of placedCabinets) {
-    if (cab.type === 'island' || cab.type === 'wall' || cab.variant === 'deco_hood') continue;
+    if (cab.type === 'island' || cab.type === 'wall' || cab.variant === 'deco_hood' || isFreeFloorDecoration(cab)) continue;
     const box = getThreeCabinetBox2D(cab);
     const [fX, fZ] = getThreeFrontVector(cab.rotation || 0);
     const isHeavyAppliance =
@@ -2994,6 +3029,364 @@ function placeErgonomicIsland(
   );
 
   return { sinkCabId, cooktopCabId, placedCount: candidateIslandCabinets.length };
+}
+
+/**
+ * Resuelve 1..N posiciones válidas [position, rotation] para objetos de decoración
+ * (especialmente pisos barra `deco_barstool`, plantas `deco_plant` y equipamiento `deco_*`),
+ * soportando coordenadas explícitas (xCm/zCm/position), ubicación semántica respecto a la isla
+ * (`island_back`, `island_front`, `island_left`, `island_right`), muro (`wallLabel`) o piso libre.
+ */
+function computeDecorationPlacements(params: {
+  specs: { type: CabinetType['type']; variant?: string };
+  dims: { width: number; height: number; depth: number };
+  item: {
+    xCm?: number;
+    zCm?: number;
+    position?: [number, number, number];
+    rotationDeg?: number;
+    elevationCm?: number;
+    topElevationCm?: number;
+    count?: number;
+    spacingCm?: number;
+    placementTarget?: AiDecorationPlacementTarget;
+    targetCabinetId?: string;
+    wallLabel?: string;
+    offsetFromStartCm?: number;
+    facingDirection?: 'north' | 'south' | 'east' | 'west' | '+x' | '-x' | '+z' | '-z';
+    faceTowardZone?: string;
+    wallSide?: 'positive' | 'negative';
+  };
+  existingCabinets: CabinetType[];
+  walls: WallType[];
+  roomPoly: [number, number][];
+  archElements: ArchitecturalElement[];
+  wallHeight: number;
+  wallThickness: number;
+  zones: AiFloorPlanZone[];
+  ignoreCabinetId?: string | null;
+}): Array<{ position: [number, number, number]; rotation: number }> {
+  const {
+    specs,
+    dims,
+    item,
+    existingCabinets,
+    walls,
+    roomPoly,
+    archElements,
+    wallHeight,
+    wallThickness,
+    zones,
+    ignoreCabinetId = null,
+  } = params;
+
+  const desiredCount = clamp(Math.round(Number(item.count) || 1), 1, 8);
+  const explicitRot =
+    item.rotationDeg !== undefined && Number.isFinite(Number(item.rotationDeg))
+      ? normalizeRotationRad((Number(item.rotationDeg) * Math.PI) / 180)
+      : null;
+
+  let centerY = specs.variant === 'deco_hood' ? 145 + dims.height / 2 : dims.height / 2;
+  if (specs.variant === 'deco_hood') {
+    if (item.elevationCm !== undefined && Number.isFinite(Number(item.elevationCm))) {
+      centerY = clampWallBottomElevation(Number(item.elevationCm), dims.height, wallHeight) + dims.height / 2;
+    } else if (item.topElevationCm !== undefined && Number.isFinite(Number(item.topElevationCm))) {
+      centerY = clampWallBottomElevation(Number(item.topElevationCm) - dims.height, dims.height, wallHeight) + dims.height / 2;
+    }
+  }
+
+  const runningCabs: CabinetType[] = ignoreCabinetId
+    ? existingCabinets.filter((c) => c.id !== ignoreCabinetId)
+    : [...existingCabinets];
+
+  const results: Array<{ position: [number, number, number]; rotation: number }> = [];
+
+  const tryRegisterSlot = (
+    rawX: number,
+    rawZ: number,
+    rot: number,
+    allowRadialNudge = false
+  ): boolean => {
+    const offsets: Array<[number, number]> = allowRadialNudge
+      ? [
+          [0, 0],
+          [8, 0], [-8, 0], [0, 8], [0, -8],
+          [16, 0], [-16, 0], [0, 16], [0, -16],
+          [12, 12], [-12, 12], [12, -12], [-12, -12],
+          [26, 0], [-26, 0], [0, 26], [0, -26],
+        ]
+      : [[0, 0]];
+
+    for (const [ox, oz] of offsets) {
+      const constrained = constrainInsideRoomAndWalls(
+        [rawX + ox, centerY, rawZ + oz],
+        rot,
+        dims.width,
+        dims.depth,
+        dims.height,
+        walls,
+        roomPoly,
+        archElements
+      );
+      const candPos: [number, number, number] = [
+        Math.round(constrained[0] * 10) / 10,
+        centerY,
+        Math.round(constrained[2] * 10) / 10,
+      ];
+      const valid = isCandidateValid(
+        {
+          position: candPos,
+          width: dims.width,
+          depth: dims.depth,
+          height: dims.height,
+          rotation: rot,
+          type: specs.type,
+        },
+        runningCabs,
+        walls,
+        null,
+        roomPoly,
+        archElements
+      );
+      if (valid) {
+        results.push({ position: candPos, rotation: rot });
+        runningCabs.push({
+          id: `__pending_deco_${results.length}`,
+          type: specs.type,
+          variant: specs.variant,
+          width: dims.width,
+          height: dims.height,
+          depth: dims.depth,
+          position: candPos,
+          rotation: rot,
+          color: '#FFFFFF',
+        });
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // 1. Coordenadas explícitas (xCm/zCm o position)
+  const hasExplicitPos =
+    (item.xCm !== undefined && Number.isFinite(Number(item.xCm))) ||
+    (item.zCm !== undefined && Number.isFinite(Number(item.zCm))) ||
+    (Array.isArray(item.position) && item.position.length >= 3);
+
+  if (hasExplicitPos) {
+    let baseX = 0;
+    let baseZ = 0;
+    if (Array.isArray(item.position) && item.position.length >= 3) {
+      baseX = Number(item.position[0]) || 0;
+      baseZ = Number(item.position[2]) || 0;
+    }
+    if (item.xCm !== undefined && Number.isFinite(Number(item.xCm))) baseX = Number(item.xCm);
+    if (item.zCm !== undefined && Number.isFinite(Number(item.zCm))) baseZ = Number(item.zCm);
+
+    let rot = explicitRot ?? 0;
+    if (explicitRot === null && specs.variant === 'deco_barstool') {
+      const islandCabs = runningCabs.filter((c) => c.type === 'island');
+      if (islandCabs.length > 0) {
+        const avgX = islandCabs.reduce((s, c) => s + c.position[0], 0) / islandCabs.length;
+        const avgZ = islandCabs.reduce((s, c) => s + c.position[2], 0) / islandCabs.length;
+        if (Math.hypot(avgX - baseX, avgZ - baseZ) > 5) {
+          rot = normalizeRotationRad(Math.atan2(avgX - baseX, avgZ - baseZ));
+        }
+      }
+    }
+
+    const [rX, rZ] = getThreeRightVector(rot);
+    const spacing = clamp(Number(item.spacingCm) || dims.width + 12, dims.width + 4, 110);
+    for (let i = 0; i < desiredCount; i++) {
+      const shift = (i - (desiredCount - 1) / 2) * spacing;
+      tryRegisterSlot(baseX + shift * rX, baseZ + shift * rZ, rot, true);
+    }
+    return results;
+  }
+
+  // 2. Ubicación relativa a un muro específico (wallLabel)
+  const targetedWall = item.wallLabel ? findWallByLabel(walls, item.wallLabel)?.wall : undefined;
+  if (targetedWall && (!item.placementTarget || item.placementTarget === 'wall')) {
+    const [x1, z1] = targetedWall.start;
+    const [x2, z2] = targetedWall.end;
+    const wLen = Math.hypot(x2 - x1, z2 - z1);
+    const uX = (x2 - x1) / Math.max(1, wLen);
+    const uZ = (z2 - z1) / Math.max(1, wLen);
+    const [nX, nZ] = resolveWallPlacementNormal(targetedWall, roomPoly, item, zones);
+    const wallThick = targetedWall.thickness || wallThickness || 20;
+    const extraGap = isFreeFloorDecoration(specs) ? 2 : 0;
+    const flushDist = wallThick / 2 + dims.depth / 2 + extraGap;
+    const rot = explicitRot ?? normalizeRotationRad(Math.atan2(nX, nZ));
+    const spacing = clamp(Number(item.spacingCm) || dims.width + 12, dims.width + 4, 110);
+    const baseS =
+      item.offsetFromStartCm !== undefined && Number.isFinite(Number(item.offsetFromStartCm))
+        ? clamp(
+            Number(item.offsetFromStartCm) + dims.width / 2,
+            wallThick / 2 + dims.width / 2,
+            Math.max(wallThick / 2 + dims.width / 2, wLen - wallThick / 2 - dims.width / 2)
+          )
+        : wLen / 2;
+
+    for (let i = 0; i < desiredCount; i++) {
+      const s = clamp(
+        baseS + (i - (desiredCount - 1) / 2) * spacing,
+        wallThick / 2 + dims.width / 2,
+        Math.max(wallThick / 2 + dims.width / 2, wLen - wallThick / 2 - dims.width / 2)
+      );
+      tryRegisterSlot(x1 + s * uX + flushDist * nX, z1 + s * uZ + flushDist * nZ, rot, true);
+    }
+    return results;
+  }
+
+  // 3. Ubicación inteligente junto a Isla / Barra / Península
+  const isIslandTarget =
+    item.placementTarget === 'island_back' ||
+    item.placementTarget === 'island_front' ||
+    item.placementTarget === 'island_left' ||
+    item.placementTarget === 'island_right';
+
+  const islandCandidates = runningCabs.filter((c) => c.type === 'island');
+  if (
+    islandCandidates.length > 0 &&
+    (isIslandTarget || (!item.placementTarget && specs.variant === 'deco_barstool'))
+  ) {
+    const anchorCab =
+      (item.targetCabinetId ? islandCandidates.find((c) => c.id === item.targetCabinetId) : undefined) ||
+      islandCandidates[0];
+    const islandRot = normalizeRotationRad(anchorCab.rotation || 0);
+    const groupCabs = islandCandidates.filter((c) => {
+      const diff = Math.abs(normalizeRotationRad(c.rotation || 0) - islandRot);
+      return diff < 0.1 || Math.abs(diff - Math.PI * 2) < 0.1;
+    });
+
+    const [rX, rZ] = getThreeRightVector(islandRot);
+    const [fX, fZ] = getThreeFrontVector(islandRot);
+
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    for (const c of groupCabs) {
+      const box = getThreeCabinetBox2D(c);
+      for (const [px, pz] of box.corners) {
+        const u = px * rX + pz * rZ;
+        const v = px * fX + pz * fZ;
+        if (u < minU) minU = u;
+        if (u > maxU) maxU = u;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+    }
+
+    const sidesToTry: Array<'island_back' | 'island_front' | 'island_right' | 'island_left'> = isIslandTarget
+      ? [item.placementTarget as 'island_back' | 'island_front' | 'island_right' | 'island_left']
+      : ['island_back', 'island_front', 'island_right', 'island_left'];
+
+    const spacing = clamp(Number(item.spacingCm) || dims.width + 12, dims.width + 4, 110);
+
+    for (const side of sidesToTry) {
+      const beforeCount = results.length;
+      const remainingNeeded = desiredCount - results.length;
+      if (remainingNeeded <= 0) break;
+
+      const isBackOrFront = side === 'island_back' || side === 'island_front';
+      const spanMin = isBackOrFront ? minU : minV;
+      const spanMax = isBackOrFront ? maxU : maxV;
+      const spanLen = Math.max(dims.width, spanMax - spanMin);
+      const spanCenter = (spanMin + spanMax) / 2;
+
+      const defaultRot =
+        side === 'island_back'
+          ? normalizeRotationRad(Math.atan2(fX, fZ))
+          : side === 'island_front'
+          ? normalizeRotationRad(Math.atan2(-fX, -fZ))
+          : side === 'island_right'
+          ? normalizeRotationRad(Math.atan2(-rX, -rZ))
+          : normalizeRotationRad(Math.atan2(rX, rZ));
+      const slotRot = explicitRot ?? defaultRot;
+
+      const fixedCoord =
+        side === 'island_back'
+          ? minV - dims.depth / 2 - 10
+          : side === 'island_front'
+          ? maxV + dims.depth / 2 + 12
+          : side === 'island_right'
+          ? maxU + dims.depth / 2 + 12
+          : minU - dims.depth / 2 - 12;
+
+      const toWorld = (alongCoord: number): [number, number] =>
+        isBackOrFront
+          ? [alongCoord * rX + fixedCoord * fX, alongCoord * rZ + fixedCoord * fZ]
+          : [fixedCoord * rX + alongCoord * fX, fixedCoord * rZ + alongCoord * fZ];
+
+      if (remainingNeeded === 1) {
+        const candidateOffsets = [
+          0,
+          -spacing,
+          spacing,
+          -spacing * 0.5,
+          spacing * 0.5,
+          -spacing * 1.5,
+          spacing * 1.5,
+          -spacing * 2,
+          spacing * 2,
+        ];
+        for (const off of candidateOffsets) {
+          const along = spanCenter + off;
+          if (along < spanMin - dims.width * 0.25 || along > spanMax + dims.width * 0.25) continue;
+          const [wx, wz] = toWorld(along);
+          if (tryRegisterSlot(wx, wz, slotRot, false)) break;
+        }
+      } else {
+        const maxSpanForCount = Math.max(0, spanLen - dims.width);
+        const effSpacing =
+          (remainingNeeded - 1) * spacing <= maxSpanForCount
+            ? spacing
+            : Math.max(dims.width + 4, maxSpanForCount / Math.max(1, remainingNeeded - 1));
+
+        for (let i = 0; i < remainingNeeded; i++) {
+          const along = spanCenter + (i - (remainingNeeded - 1) / 2) * effSpacing;
+          const [wx, wz] = toWorld(along);
+          tryRegisterSlot(wx, wz, slotRot, false);
+        }
+      }
+
+      if (results.length >= desiredCount || (isIslandTarget && results.length > beforeCount)) {
+        return results;
+      }
+    }
+
+    if (results.length > 0) {
+      return results;
+    }
+  }
+
+  // 4. Respaldo libre en piso dentro del recinto (centro del espacio + búsqueda radial)
+  let cx = 0;
+  let cz = 0;
+  if (roomPoly.length >= 3) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [px, pz] of roomPoly) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    cx = (minX + maxX) / 2;
+    cz = (minZ + maxZ) / 2;
+  }
+
+  const fallbackRot = explicitRot ?? 0;
+  const radii = [0, 35, 65, 95, 130, 170, 210];
+  const angles = [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, (3 * Math.PI) / 4, -Math.PI / 4, (-3 * Math.PI) / 4];
+
+  for (const r of radii) {
+    if (results.length >= desiredCount) break;
+    const dirs = r === 0 ? [0] : angles;
+    for (const a of dirs) {
+      if (results.length >= desiredCount) break;
+      tryRegisterSlot(cx + Math.cos(a) * r, cz + Math.sin(a) * r, fallbackRot, false);
+    }
+  }
+
+  return results;
 }
 
 export function executeFullDesignAction(design: AiFullDesignAction): AiExecutionReport {
@@ -3438,6 +3831,69 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     );
   }
 
+  // Objetos de decoración opcionales solicitados en diseño completo (ej. pisos barra, plantas)
+  if (Array.isArray(design.decorations) && design.decorations.length > 0) {
+    for (const decoItem of design.decorations) {
+      const stDeco = useKitchenStore.getState();
+      const resolvedDeco = resolveApprovedModuleTool(decoItem.tool);
+      const { entry, specs, wasFallback } = resolvedDeco;
+      if (!isDecorationCabinet(specs)) continue;
+      if (wasFallback) {
+        adaptations.push(`Elemento "${decoItem.tool}" adaptado a "${entry.name}".`);
+      }
+      const dims = enforceCatalogDimensions(
+        entry,
+        decoItem.widthCm,
+        decoItem.heightCm,
+        decoItem.depthCm,
+        stDeco.roomConfig.wallHeight || 250,
+        adaptations
+      );
+      const slots = computeDecorationPlacements({
+        specs,
+        dims,
+        item: decoItem,
+        existingCabinets: stDeco.cabinets,
+        walls: stDeco.walls && stDeco.walls.length > 0 ? stDeco.walls : walls,
+        roomPoly,
+        archElements,
+        wallHeight: stDeco.roomConfig.wallHeight || 250,
+        wallThickness: stDeco.roomConfig.wallThickness || 20,
+        zones,
+      });
+      if (slots.length === 0) {
+        warnings.push(`No se encontró espacio libre sin colisiones para ubicar "${entry.name}".`);
+        continue;
+      }
+      const refCab = stDeco.cabinets.find((c) => c.type !== 'decoration');
+      slots.forEach((slot, sIdx) => {
+        const newId = `cab_ai_${Date.now()}_${sIdx}_${Math.random().toString(36).slice(2, 6)}`;
+        useKitchenStore.getState().addCabinet({
+          id: newId,
+          type: specs.type,
+          variant: specs.variant,
+          width: dims.width,
+          height: dims.height,
+          depth: dims.depth,
+          position: slot.position,
+          rotation: slot.rotation,
+          color: refCab?.color || '#FFFFFF',
+          structureColor: refCab?.structureColor || '#FFFFFF',
+          doorColor: refCab?.doorColor || '#FFFFFF',
+          drawerFrontColor: refCab?.drawerFrontColor || '#FFFFFF',
+          structureMaterial: refCab?.structureMaterial || 'melamina',
+          doorMaterial: refCab?.doorMaterial || 'melamina',
+          drawerFrontMaterial: refCab?.drawerFrontMaterial || 'melamina',
+          shelvesCount: 1,
+        });
+        animatedIds.push(newId);
+      });
+      appliedSummary.push(
+        slots.length > 1 ? `Agregados ${slots.length} × ${entry.name}` : `Agregado ${entry.name}`
+      );
+    }
+  }
+
   if (animatedIds.length > 0) {
     startKitchenBuildAnimation(animatedIds, {
       animateFinishing: !preserveOtherRooms && !isClosetOnlyRun,
@@ -3492,22 +3948,41 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
 
   if (Array.isArray(patch.removeCabinetIds) && patch.removeCabinetIds.length > 0) {
     const idSet = new Set(patch.removeCabinetIds);
-    const before = useKitchenStore.getState().cabinets.length;
-    const remaining = useKitchenStore.getState().cabinets.filter((c) => !idSet.has(c.id));
-    useKitchenStore.setState({ cabinets: remaining });
+    const currSt = useKitchenStore.getState();
+    const before = currSt.cabinets.length;
+    const remaining = currSt.cabinets.filter((c) => !idSet.has(c.id));
+    useKitchenStore.setState({
+      cabinets: remaining,
+      ...(currSt.activeCabinetId && idSet.has(currSt.activeCabinetId) ? { activeCabinetId: null } : {}),
+    });
     const removed = before - remaining.length;
-    if (removed > 0) appliedSummary.push(`Eliminados ${removed} módulo(s)`);
+    if (removed > 0) appliedSummary.push(`Eliminados ${removed} elemento(s)`);
   }
 
   if (Array.isArray(patch.removeByVariant) && patch.removeByVariant.length > 0) {
-    const varSet = new Set(patch.removeByVariant.map((v) => v.toLowerCase()));
-    const before = useKitchenStore.getState().cabinets.length;
-    const remaining = useKitchenStore.getState().cabinets.filter(
-      (c) => !varSet.has((c.variant || '').toLowerCase())
+    const varSet = new Set<string>();
+    for (const raw of patch.removeByVariant) {
+      const norm = String(raw || '').trim().toLowerCase();
+      if (!norm) continue;
+      varSet.add(norm);
+      if (norm.startsWith('place_')) {
+        varSet.add(norm.replace(/^place_/, ''));
+      }
+    }
+    const currSt = useKitchenStore.getState();
+    const before = currSt.cabinets.length;
+    const removedIds = new Set(
+      currSt.cabinets
+        .filter((c) => varSet.has((c.variant || '').toLowerCase()))
+        .map((c) => c.id)
     );
-    useKitchenStore.setState({ cabinets: remaining });
+    const remaining = currSt.cabinets.filter((c) => !removedIds.has(c.id));
+    useKitchenStore.setState({
+      cabinets: remaining,
+      ...(currSt.activeCabinetId && removedIds.has(currSt.activeCabinetId) ? { activeCabinetId: null } : {}),
+    });
     const removed = before - remaining.length;
-    if (removed > 0) appliedSummary.push(`Eliminados ${removed} módulo(s) por tipo`);
+    if (removed > 0) appliedSummary.push(`Eliminados ${removed} elemento(s) por tipo`);
   }
 
   // Girar muebles isla en 90° o 180° en bloque rígido atómico validando colisiones físicas y despeje frontal
@@ -3913,18 +4388,24 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       appliedSummary.push(`Actualizado ${getCabinetLabel(cab, 0)}`);
     }
 
-    // Recopilar cambios de posición XZ y rotación (solo muebles isla en 90°/180°) para validarlos en lote atómico
+    // Recopilar cambios de posición XZ y rotación (muebles isla en 90°/180° y objetos de decoración en cualquier ángulo) para validarlos en lote atómico
     const skipRedundantIslandMove = islandMovedByBlock && cab.type === 'island';
     const skipRedundantIslandRotate = islandRotatedByBlock && rotatedIslandIdSet.has(cab.id);
     {
-      const freshCab = useKitchenStore.getState().cabinets.find((c) => c.id === cab.id) || cab;
+      const stNow = useKitchenStore.getState();
+      const freshCab = stNow.cabinets.find((c) => c.id === cab.id) || cab;
+      const isDeco = isDecorationCabinet(freshCab);
+      const hasSemanticDecoRelocate =
+        isDeco && Boolean(upd.placementTarget || upd.wallLabel);
+
       const hasPosUpdate =
         !skipRedundantIslandMove &&
         (upd.deltaXCm !== undefined ||
           upd.deltaZCm !== undefined ||
           upd.xCm !== undefined ||
           upd.zCm !== undefined ||
-          (Array.isArray(upd.position) && upd.position.length >= 3));
+          (Array.isArray(upd.position) && upd.position.length >= 3) ||
+          hasSemanticDecoRelocate);
 
       const hasRotUpdate =
         !skipRedundantIslandRotate &&
@@ -3933,8 +4414,55 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       let nextX = freshCab.position[0];
       let nextZ = freshCab.position[2];
       let hasPositionChange = false;
+      let nextRotation: number | undefined;
+      let hasRotationChange = false;
 
-      if (hasPosUpdate) {
+      if (hasSemanticDecoRelocate) {
+        const roomPolyNow: [number, number][] = (stNow.roomConfig?.vertices || []).map((v) => [v.x, v.y]);
+        const slots = computeDecorationPlacements({
+          specs: { type: freshCab.type, variant: freshCab.variant },
+          dims: { width: freshCab.width, height: freshCab.height, depth: freshCab.depth },
+          item: {
+            placementTarget: upd.placementTarget,
+            targetCabinetId: upd.targetCabinetId,
+            wallLabel: upd.wallLabel,
+            offsetFromStartCm: upd.offsetFromStartCm,
+            facingDirection: upd.facingDirection,
+            faceTowardZone: upd.faceTowardZone,
+            wallSide: upd.wallSide,
+            rotationDeg: upd.rotationDeg,
+            count: 1,
+          },
+          existingCabinets: stNow.cabinets,
+          walls: stNow.walls,
+          roomPoly: roomPolyNow,
+          archElements: stNow.architecturalElements,
+          wallHeight: stNow.roomConfig.wallHeight || 250,
+          wallThickness: stNow.roomConfig.wallThickness || 20,
+          zones: getAiDetectedZones(),
+          ignoreCabinetId: freshCab.id,
+        });
+        if (slots.length > 0) {
+          nextX = slots[0].position[0];
+          nextZ = slots[0].position[2];
+          hasPositionChange =
+            Math.abs(nextX - freshCab.position[0]) > 0.05 || Math.abs(nextZ - freshCab.position[2]) > 0.05;
+          if (!hasRotUpdate) {
+            const currentNorm = normalizeRotationRad(freshCab.rotation || 0);
+            if (
+              Math.abs(slots[0].rotation - currentNorm) > 1e-3 &&
+              Math.abs(Math.abs(slots[0].rotation - currentNorm) - Math.PI * 2) > 1e-3
+            ) {
+              nextRotation = slots[0].rotation;
+              hasRotationChange = true;
+            }
+          }
+        } else {
+          warnings.push(
+            `No se encontró espacio libre sin colisiones para reubicar ${getCabinetLabel(cab, 0)} en la ubicación solicitada.`
+          );
+        }
+      } else if (hasPosUpdate) {
         if (Array.isArray(upd.position) && upd.position.length >= 3) {
           if (Number.isFinite(Number(upd.position[0]))) nextX = Number(upd.position[0]);
           if (Number.isFinite(Number(upd.position[2]))) nextZ = Number(upd.position[2]);
@@ -3950,14 +4478,29 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
           Math.abs(nextX - freshCab.position[0]) > 0.05 || Math.abs(nextZ - freshCab.position[2]) > 0.05;
       }
 
-      let nextRotation: number | undefined;
-      let hasRotationChange = false;
-
       if (hasRotUpdate) {
-        if (freshCab.type !== 'island') {
+        if (freshCab.type !== 'island' && !isDeco) {
           warnings.push(
-            `GIRO BLOQUEADO: ${getCabinetLabel(cab, 0)} NO ES UN MUEBLE ISLA; SOLO SE PERMITE GIRAR MUEBLES ISLA EN 90° O 180°.`
+            `GIRO BLOQUEADO: ${getCabinetLabel(cab, 0)} NO ES UN MUEBLE ISLA NI UN OBJETO DE DECORACIÓN; SOLO SE PERMITE GIRAR ISLAS (90°/180°) Y DECORACIÓN.`
           );
+        } else if (isDeco) {
+          let resolvedRad: number | null = null;
+          if (upd.deltaRotationDeg !== undefined && Number.isFinite(Number(upd.deltaRotationDeg))) {
+            resolvedRad = normalizeRotationRad((freshCab.rotation || 0) + (Number(upd.deltaRotationDeg) * Math.PI) / 180);
+          } else if (upd.rotationDeg !== undefined && Number.isFinite(Number(upd.rotationDeg))) {
+            resolvedRad = normalizeRotationRad((Number(upd.rotationDeg) * Math.PI) / 180);
+          }
+
+          if (resolvedRad !== null) {
+            const currentNorm = normalizeRotationRad(freshCab.rotation || 0);
+            if (
+              Math.abs(resolvedRad - currentNorm) > 1e-3 &&
+              Math.abs(Math.abs(resolvedRad - currentNorm) - Math.PI * 2) > 1e-3
+            ) {
+              nextRotation = resolvedRad;
+              hasRotationChange = true;
+            }
+          }
         } else {
           let resolvedRad: number | null = null;
           if (upd.deltaRotationDeg !== undefined) {
@@ -4018,7 +4561,9 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       const movedCab = proposedCabinets.find((c) => c.id === move.cabinetId);
       if (!movedCab) continue;
       const others = proposedCabinets.filter((c) => c.id !== move.cabinetId);
-      const validPhysics = isCandidateValid(
+      const isDeco = isDecorationCabinet(movedCab);
+
+      let validPhysics = isCandidateValid(
         movedCab as any,
         others,
         st.walls,
@@ -4026,21 +4571,58 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
         roomPoly,
         st.architecturalElements
       );
-      const validAccess = hasClearFrontAccessAndNoClash(
-        {
-          position: movedCab.position,
-          width: movedCab.width,
-          depth: movedCab.depth,
-          height: movedCab.height,
-          rotation: movedCab.rotation || 0,
-          type: movedCab.type,
-          variant: movedCab.variant,
-        },
-        others,
-        st.walls,
-        st.architecturalElements,
-        roomPoly
-      );
+
+      // Si es un objeto de decoración y al moverlo o girarlo en su sitio roza levemente un muro, ajustar suavemente dentro del recinto
+      if (!validPhysics && isDeco) {
+        const constrained = constrainInsideRoomAndWalls(
+          movedCab.position,
+          movedCab.rotation || 0,
+          movedCab.width,
+          movedCab.depth,
+          movedCab.height,
+          st.walls,
+          roomPoly,
+          st.architecturalElements
+        );
+        const adjustedPos: [number, number, number] = [
+          Math.round(constrained[0] * 10) / 10,
+          movedCab.position[1],
+          Math.round(constrained[2] * 10) / 10,
+        ];
+        const adjustedCab = { ...movedCab, position: adjustedPos };
+        if (
+          isCandidateValid(
+            adjustedCab as any,
+            others,
+            st.walls,
+            movedCab.id,
+            roomPoly,
+            st.architecturalElements
+          )
+        ) {
+          move.newPosition = adjustedPos;
+          movedCab.position = adjustedPos;
+          validPhysics = true;
+        }
+      }
+
+      const validAccess = isDeco
+        ? true
+        : hasClearFrontAccessAndNoClash(
+            {
+              position: movedCab.position,
+              width: movedCab.width,
+              depth: movedCab.depth,
+              height: movedCab.height,
+              rotation: movedCab.rotation || 0,
+              type: movedCab.type,
+              variant: movedCab.variant,
+            },
+            others,
+            st.walls,
+            st.architecturalElements,
+            roomPoly
+          );
 
       if (validPhysics && validAccess) {
         validMoveIds.add(move.cabinetId);
@@ -4072,10 +4654,16 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
         };
       });
       useKitchenStore.setState({ cabinets: nextCabinets });
-      const rotatedCount = pendingMoves.filter((m) => validMoveIds.has(m.cabinetId) && m.hasRotationChange).length;
+      const rotatedMoves = pendingMoves.filter((m) => validMoveIds.has(m.cabinetId) && m.hasRotationChange);
+      const rotatedIslandCount = rotatedMoves.filter((m) => {
+        const c = st.cabinets.find((x) => x.id === m.cabinetId);
+        return c?.type === 'island';
+      }).length;
+      const rotatedDecoCount = rotatedMoves.length - rotatedIslandCount;
       const repositionedCount = pendingMoves.filter((m) => validMoveIds.has(m.cabinetId) && m.hasPositionChange).length;
-      if (rotatedCount > 0) appliedSummary.push(`Girado(s) ${rotatedCount} módulo(s) isla`);
-      if (repositionedCount > 0) appliedSummary.push(`Reposicionado(s) ${repositionedCount} módulo(s)`);
+      if (rotatedIslandCount > 0) appliedSummary.push(`Girado(s) ${rotatedIslandCount} módulo(s) isla`);
+      if (rotatedDecoCount > 0) appliedSummary.push(`Girado(s) ${rotatedDecoCount} elemento(s) decorativo(s)`);
+      if (repositionedCount > 0) appliedSummary.push(`Reposicionado(s) ${repositionedCount} elemento(s)`);
     }
   }
 
@@ -4347,7 +4935,7 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     }
   }
 
-  // Agregar nuevos módulos respetando medidas fijas + despeje frontal
+  // Agregar nuevos módulos respetando medidas fijas + despeje frontal (y ubicación libre/contextual para objetos de decoración)
   const addedModuleIds: string[] = [];
   const patchZones = getAiDetectedZones();
   for (const item of patch.addModules || []) {
@@ -4366,6 +4954,75 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       adaptations
     );
     const roomPoly: [number, number][] = (st.roomConfig?.vertices || []).map((v) => [v.x, v.y]);
+    const isDeco = isDecorationCabinet(specs);
+    const hasCustomDecoPlacement =
+      isDeco &&
+      (isFreeFloorDecoration(specs) ||
+        item.xCm !== undefined ||
+        item.zCm !== undefined ||
+        (Array.isArray(item.position) && item.position.length >= 3) ||
+        item.placementTarget !== undefined ||
+        item.rotationDeg !== undefined ||
+        (item.count !== undefined && Number(item.count) > 1));
+
+    if (hasCustomDecoPlacement) {
+      const slots = computeDecorationPlacements({
+        specs,
+        dims,
+        item,
+        existingCabinets: st.cabinets,
+        walls: st.walls,
+        roomPoly,
+        archElements: st.architecturalElements,
+        wallHeight: st.roomConfig.wallHeight || 250,
+        wallThickness: st.roomConfig.wallThickness || 20,
+        zones: patchZones,
+      });
+
+      if (slots.length === 0) {
+        warnings.push(
+          `No se pudo agregar "${entry.name}" porque no había espacio libre sin colisiones en la ubicación solicitada.`
+        );
+        continue;
+      }
+
+      const refCab = st.cabinets.find((c) => c.type !== 'decoration');
+      slots.forEach((slot, sIdx) => {
+        const newId = `cab_ai_${Date.now()}_${sIdx}_${Math.random().toString(36).slice(2, 6)}`;
+        useKitchenStore.getState().addCabinet({
+          id: newId,
+          type: specs.type,
+          variant: specs.variant,
+          width: dims.width,
+          height: dims.height,
+          depth: dims.depth,
+          position: slot.position,
+          rotation: slot.rotation,
+          color: refCab?.color || '#FFFFFF',
+          structureColor: refCab?.structureColor || '#FFFFFF',
+          doorColor: refCab?.doorColor || '#FFFFFF',
+          drawerFrontColor: refCab?.drawerFrontColor || '#FFFFFF',
+          structureMaterial: refCab?.structureMaterial || 'melamina',
+          doorMaterial: refCab?.doorMaterial || 'melamina',
+          drawerFrontMaterial: refCab?.drawerFrontMaterial || 'melamina',
+          shelvesCount: 1,
+        });
+        addedModuleIds.push(newId);
+      });
+
+      const requestedCount = clamp(Math.round(Number(item.count) || 1), 1, 8);
+      appliedSummary.push(
+        slots.length > 1
+          ? `Agregados ${slots.length} × ${entry.name}`
+          : `Agregado ${entry.name} (${dims.width} cm)`
+      );
+      if (slots.length < requestedCount) {
+        warnings.push(
+          `Solo cupieron ${slots.length} de ${requestedCount} × ${entry.name} sin colisionar en la zona solicitada.`
+        );
+      }
+      continue;
+    }
 
     let placement: { position: [number, number, number]; rotation: number };
     const targetedWall = item.wallLabel ? findWallByLabel(st.walls, item.wallLabel)?.wall : undefined;
