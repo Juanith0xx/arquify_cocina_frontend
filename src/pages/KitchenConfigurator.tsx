@@ -2117,6 +2117,8 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                  isLight={isLight}
                                  active={false}
                                  onClick={() => handleInsertAuxiliaryCountertop('straight')}
+                                 previewToolId="place_aux_countertop_straight"
+                                 onHoverPreview={setHoveredModulePreview}
                                  icon={<Maximize2 size={14} />}
                                  label="Mesa Recta (Costado)"
                                />
@@ -2126,6 +2128,8 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                  isLight={isLight}
                                  active={false}
                                  onClick={() => handleInsertAuxiliaryCountertop('l_shape')}
+                                 previewToolId="place_aux_countertop_l_shape"
+                                 onHoverPreview={setHoveredModulePreview}
                                  icon={<LayoutGrid size={14} />}
                                  label="Mesa en L (2 Caras)"
                                />
