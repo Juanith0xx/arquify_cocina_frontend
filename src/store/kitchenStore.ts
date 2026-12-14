@@ -335,6 +335,10 @@ export interface WallDecorationItem {
   coveragePerUnitM2?: number;
   notes?: string;
   imageUrl?: string;
+  textureId?: string;
+  coverageMode?: 'full' | 'partial';
+  sectionWidthCm?: number;
+  sectionOffsetCm?: number;
 }
 
 export interface SpaceDecorationConfig {

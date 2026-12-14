@@ -8,6 +8,7 @@ import {
   saveCloudTexture,
   deleteCloudTexture,
 } from '../utils/texturesApiService';
+import { MASISA_RIBBED_CLADDING_SPECS, getRibbedPreviewUrl } from '../utils/ribbedCladdingTextures';
 
 export type ProjectType = 'closet' | 'kitchen' | 'special' | 'hpl-bathroom' | 'office' | 'chair';
 export type ProjectStatus = 'designed' | 'quoted' | 'sold' | 'in_production';
@@ -112,7 +113,7 @@ export interface CustomTextureItem {
   name: string;
   code: string;
   brand: string;
-  category: 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera';
+  category: 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera' | 'revestimientos_ripados';
   finish: string;
   sheetFormat: string;
   priceM2Clp: number;
@@ -2478,7 +2479,40 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
   }
 ];
 
+const DEFAULT_RIBBED_CLADDING_TEXTURES: CustomTextureItem[] = MASISA_RIBBED_CLADDING_SPECS.map((spec) => {
+  const preview = getRibbedPreviewUrl(spec.id);
+  const priceM2 = Math.round(spec.priceBoxClp / spec.boxCoverageM2);
+  return {
+    id: spec.id,
+    name: spec.name,
+    code: spec.code,
+    brand: spec.brand,
+    category: 'revestimientos_ripados',
+    finish: spec.finish,
+    sheetFormat: `${spec.panelWidthMm}x${spec.panelHeightMm} mm · Caja ${spec.unitsPerBox} unid. (${spec.boxCoverageM2.toFixed(2)} m²)`,
+    thicknessMm: spec.thicknessMm,
+    sheetWidthM: Number((spec.lateralAdvanceMm / 1000).toFixed(3)),
+    sheetHeightM: Number((spec.panelHeightMm / 1000).toFixed(2)),
+    materialSpecies: spec.substrate,
+    style: `${spec.line} · Unión ${spec.unionType}`,
+    characteristics: `Revestimiento vertical (${spec.slatWidthMm}/${spec.grooveWidthMm} mm) · Avance lateral ${spec.lateralAdvanceMm} mm · ${spec.weightInfo} · Solo muros y placa exterior de isla/península`,
+    priceM2Clp: priceM2,
+    priceSheetClp: spec.priceBoxClp,
+    url: preview,
+    previewUrl: preview,
+    active: true,
+    createdAt: '2026-12-14',
+    approvalStatus: 'approved',
+    providerId: 'prov-masisa',
+    providerName: 'Masisa Chile',
+    commissionPercentage: 15,
+    providerNetPriceClp: Math.round(spec.priceBoxClp * 0.85),
+    stock: 40,
+  };
+});
+
 export const DEFAULT_CUSTOM_TEXTURES: CustomTextureItem[] = [
+  ...DEFAULT_RIBBED_CLADDING_TEXTURES,
   {
     id: 'tex-ignis-terra-lenga-32',
     name: 'Panel Lenga Natural EGP Finger 32mm',
@@ -2859,12 +2893,14 @@ export function textureToSupplyItem(tex: CustomTextureItem): SupplyItem {
     tex.brand?.toLowerCase().includes('sysprotec');
   const isHpl = tex.category === 'hpl_autor' || tex.brand?.toLowerCase().includes('abet');
   const isWoodCountertop = tex.category === 'cubiertas_madera' || tex.brand?.toLowerCase().includes('ignis terra');
-  const category: SupplyCategory = isStone ? 'cubiertas_qstone' : isWoodCountertop ? 'madera' : 'melamina';
+  const isRibbedCladding = tex.category === 'revestimientos_ripados';
+  const ribbedSpec = isRibbedCladding ? MASISA_RIBBED_CLADDING_SPECS.find((s) => s.id === tex.id) : undefined;
+  const category: SupplyCategory = isStone ? 'cubiertas_qstone' : isWoodCountertop ? 'madera' : isRibbedCladding ? 'muros' : 'melamina';
 
   const thicknessStr = tex.thicknessMm ? `${tex.thicknessMm}mm ` : '';
   const unit = isStone
     ? 'm²'
-    : isHpl
+    : isRibbedCladding ? `Caja (${ribbedSpec ? `${ribbedSpec.boxCoverageM2.toFixed(2)} m²` : '4 unid.'})` : isHpl
     ? 'Plancha (3.96 m²)'
     : tex.sheetFormat
     ? `Plancha (${tex.sheetFormat})`
@@ -2874,7 +2910,7 @@ export function textureToSupplyItem(tex: CustomTextureItem): SupplyItem {
     ? tex.priceM2Clp || Math.round((tex.priceSheetClp || 280000) / 3.965)
     : tex.priceSheetClp || 45000;
 
-  const displayName = `${tex.name} ${thicknessStr}${tex.sheetFormat ? `(${tex.sheetFormat})` : ''}`.replace(/\s+/g, ' ').trim();
+  const displayName = isRibbedCladding ? `${tex.brand ? `${tex.brand} ` : ''}${tex.name}`.replace(/\s+/g, ' ').trim() : `${tex.name} ${thicknessStr}${tex.sheetFormat ? `(${tex.sheetFormat})` : ''}`.replace(/\s+/g, ' ').trim();
 
   return {
     id: `sup-${tex.id}`,
@@ -2887,7 +2923,8 @@ export function textureToSupplyItem(tex: CustomTextureItem): SupplyItem {
     supplier: tex.providerName || tex.brand || 'Proveedor Registrado',
     stockRef: tex.stock ?? 50,
     providerId: tex.providerId,
-    notes: `Decorativo 3D sincronizado automáticamente`,
+    notes: isRibbedCladding ? `Revestimiento ripado vertical (${tex.characteristics || tex.finish || 'Masisa'})` : `Decorativo 3D sincronizado automáticamente`,
+    ...(isRibbedCladding ? { unitFormat: 'caja' as SupplyUnitFormat, coveragePerUnitM2: ribbedSpec?.boxCoverageM2 ?? (tex.thicknessMm === 15 ? 1.56 : 2.16), imageUrl: tex.previewUrl || tex.url } : {}),
     isOfferActive: tex.isOfferActive,
     offerDiscountPercent: tex.offerDiscountPercent,
     offerPriceClp: tex.offerPriceClp,
@@ -2913,6 +2950,9 @@ export function mergeTexturesIntoSupplies(baseSupplies: SupplyItem[], textures: 
         spec: generated.spec,
         unit: generated.unit,
         category: generated.category,
+        unitFormat: generated.unitFormat ?? existing.unitFormat,
+        coveragePerUnitM2: generated.coveragePerUnitM2 ?? existing.coveragePerUnitM2,
+        imageUrl: generated.imageUrl ?? existing.imageUrl,
         isOfferActive: generated.isOfferActive ?? existing.isOfferActive,
         offerDiscountPercent: generated.offerDiscountPercent ?? existing.offerDiscountPercent,
         offerPriceClp: generated.offerPriceClp ?? existing.offerPriceClp,
@@ -3312,7 +3352,7 @@ function syncTexturesTo3DStores(textures: CustomTextureItem[]) {
     const closetStore = useClosetStore.getState();
     if (closetStore && typeof closetStore.setCustomTextures === 'function') {
       const approvedNonStone = textures
-        .filter((t) => t.active && (t.approvalStatus === 'approved' || !t.approvalStatus) && !isStoneTextureItem(t) && t.category !== 'cubiertas_madera' && t.url)
+        .filter((t) => t.active && (t.approvalStatus === 'approved' || !t.approvalStatus) && !isStoneTextureItem(t) && t.category !== 'cubiertas_madera' && t.category !== 'revestimientos_ripados' && t.url)
         .map((t) => ({ id: t.id, name: t.name, url: t.url }));
       closetStore.setCustomTextures(approvedNonStone);
     }

@@ -156,6 +156,11 @@ function buildSystemInstruction(catalog: any): string {
       `${w.id} | ${w.name} | ${w.brand} (${w.species}) ${w.thicknessMm}mm | panel:${w.panelWidthCm}x${w.panelLengthCm}cm | ${w.finish}`
   );
 
+  const compactRibbedCladdings = (catalog?.ribbedCladdings || []).map(
+    (r: any) =>
+      `${r.id} | ${r.name} | ${r.profile} ${r.thicknessMm}mm | ${r.finish}`
+  );
+
   const compactHandles = (catalog?.handles || []).map(
     (h: any) => `${h.id} | ${h.name} | acabados:[${(h.finishes || []).join(',')}] | largos:[${(h.lengths || []).join(',')}]`
   );
@@ -216,10 +221,14 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
      * **Placa trasera exterior de isla (finishes.islandBack):** SÍ puedes activar, desactivar y configurar la **placa trasera exterior de la isla** (revestimiento exterior adosado por detrás de los módulos isla para ocultar uniones y patas, exactamente igual que el configurador) usando \`finishes.islandBack\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`). Lee siempre el estado actual en \`currentState.finishes.islandBack\`:
        - \`enabled\`: \`true\` para activar, \`false\` para desactivar (aplica exclusivamente a módulos tipo isla).
        - \`materialType\`: \`"decorative"\` (melamina o HPL del catálogo) o \`"countertop"\` (mismo cuarzo / piedra sinterizada / HPL de la cubierta activa).
-       - \`decorativeTexture\`: ID exacto de \`boardTextures\` (o \`"doors"\` para igualar el color de puertas de la isla) cuando \`materialType = "decorative"\`. Si el usuario pide la placa trasera en el mismo material de la cubierta o en piedra/cuarzo, usa \`materialType: "countertop"\` (y si además pide cambiar la piedra de la cubierta, envía \`countertopProduct\` en \`finishes\`).
+       - \`decorativeTexture\`: ID exacto de \`boardTextures\`, ID exacto de \`ribbedCladdings\` (revestimientos ripados verticales, SOLO para la placa trasera exterior, nunca costados laterales ni muebles) o \`"doors"\` para igualar el color de puertas de la isla cuando \`materialType = "decorative"\`. Si se usa un ID de \`ribbedCladdings\`, la orientación es OBLIGATORIAMENTE \`"vertical"\`. Si el usuario pide la placa trasera en el mismo material de la cubierta o en piedra/cuarzo, usa \`materialType: "countertop"\` (y si además pide cambiar la piedra de la cubierta, envía \`countertopProduct\` en \`finishes\`).
        - \`heightMode\`: \`"to_floor"\` (hasta el piso, sin zócalo, cubre patas) o \`"with_socle"\` (con zócalo libre, solo permitido en \`materialType = "decorative"\`). **Regla técnica estricta:** cuando \`materialType = "countertop"\`, el encuentro inferior es OBLIGATORIAMENTE \`"to_floor"\` (sin zócalo).
        - \`grainDirection\`: \`"vertical"\` o \`"horizontal"\` (sentido de veta en modo \`"decorative"\`).
        - **Costados laterales decorativos de isla** (solo en modo \`"decorative"\`): \`sidesEnabled\` (\`true/false\`), \`sideLeftEnabled\` (\`true/false\`), \`sideRightEnabled\` (\`true/false\`), \`sideDepthCm\` (profundidad en cm dentro del rango \`currentState.finishes.islandBack.sideDepthRangeCm\`, desde profundidad del módulo hasta cubrir el voladizo trasero) y \`sideHeightMode\` (\`"to_floor" | "with_socle"\`). No confundir con cascadas en piedra (\`islandWaterfallLeft\`/\`islandWaterfallRight\`) ni con tapas individuales por módulo (\`leftCoverPanel\`/\`rightCoverPanel\`).
+      * **Revestimientos Ripados Verticales en Muros (\`finishes.wallCladdings\`):** SÍ puedes aplicar o retirar revestimientos Masisa Tableado Ripado Pintado (Blanco, Verde Glaciar, Pacífico, Gris Grafito — 15 mm) y Tableado Ripado / Micro Ripado (Carvalo, Bosco — 12 mm) en cualquier muro (\`A\`, \`B\`, \`C\`, \`D\`, \`T1\`...), siempre en **sentido vertical**, ya sea cubriendo el muro completo o **1 tramo parcial** con ancho y ubicación configurables:
+       - Envía \`finishes.wallCladdings\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`) como arreglo de objetos: \`{ "wallLabel": "B", "enabled": true, "texture": "<ID exacto de ribbedCladdings>", "coverageMode": "full | partial", "widthCm": 200, "align": "left | center | right", "offsetCm": 100 }\`.
+       - Si el usuario pide cubrir solo parte del muro (ej. "pon 2 metros de ripado Carvalo al centro del muro B" o "1,5 m a la derecha del muro A"), usa \`coverageMode: "partial"\`, \`widthCm\` en cm y \`align\` (\`"left" | "center" | "right"\`) o \`offsetCm\` (distancia desde el borde izquierdo del muro visto desde el interior). Para quitarlo envía \`enabled: false\`.
+       - **Regla estricta de uso:** Los revestimientos \`ribbedCladdings\` son EXCLUSIVAMENTE para **muros** (\`finishes.wallCladdings\`) y **placa exterior de isla/península** (\`finishes.islandBack.decorativeTexture\`) en orientación vertical (nunca en costados laterales de isla ni en puertas/cuerpos de muebles).
      * **Cubierta Auxiliar de madera Lenga (Ignis Terra 32 mm — mesa comedor adherida a isla o mueble base):** SÍ puedes agregar, modificar y eliminar **cubiertas auxiliares de lenga** usando \`patchDesign.addAuxiliaryCountertops\`, \`patchDesign.updateAuxiliaryCountertops\` y \`patchDesign.removeAuxiliaryCountertopIds\` (y también incluir \`fullDesign.auxiliaryCountertops\` en un diseño completo si el cliente la pide desde el inicio). Lee siempre \`currentState.availableAuxRuns\` (corridas disponibles, ej. \`ISL-1\`, \`BASE-1\`) y \`currentState.auxiliaryCountertops\` (las ya colocadas):
        - \`shape\`: \`"straight"\` (mesa recta saliendo desde un costado \`left\`/\`right\` o respaldo \`back\`, default si no pide en L) o \`"l_shape"\` (cubierta en L que envuelve respaldo/cara adyacente + mesa lateral, solo \`attachSide: "left" | "right"\`).
        - \`targetRunId\`: ID exacto de \`currentState.availableAuxRuns\` (ej. \`"ISL-1"\` o \`"BASE-1"\`). Si no hay run especificado, puedes indicar \`targetType: "island" | "base"\` (por defecto se adhiere a la primera isla disponible, o al primer mueble base si no hay isla). Requiere al menos un mueble base o isla en la escena.
@@ -328,6 +337,8 @@ ${compactHandles.join('\n')}
 
 [SISTEMA GOLA]: none | aluminum | black
 [COLORES DE MURO]: ${compactWallColors.join(' | ')}
+[REVESTIMIENTOS RIPADOS VERTICALES — SOLO MUROS Y PLACA EXTERIOR DE ISLA/PENÍNSULA]:
+${compactRibbedCladdings.length > 0 ? compactRibbedCladdings.join('\n') : '(sin revestimientos ripados activos)'}
 [PISOS]: ${compactFloors.join(' | ')}
 [PRESETS MEP]: sink_combo | cooking_combo | refrigerator_combo | splashback_sockets | hood_socket
 [TIPOS MEP]: water_cold | water_hot | drain | electric_socket | electric_power | gas
@@ -478,6 +489,17 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       "socleFinish": "black" | "aluminum",
       "socleHeightCm": 10,
       "wallColor": "<id exacto de wallColors>",
+      "wallCladdings": [
+        {
+          "wallLabel": "B",
+          "enabled": true,
+          "texture": "<id exacto de ribbedCladdings>",
+          "coverageMode": "full | partial",
+          "widthCm": 200,
+          "align": "left | center | right",
+          "offsetCm": 100
+        }
+      ],
       "floorType": "<id exacto de floorTypes>"
     },
     "auxiliaryCountertops": [
@@ -527,7 +549,7 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       "islandBack": {
         "enabled": true,
         "materialType": "decorative | countertop",
-        "decorativeTexture": "<opcional ID exacto de boardTextures o 'doors'>",
+        "decorativeTexture": "<opcional ID exacto de boardTextures, ribbedCladdings o 'doors'>",
         "heightMode": "to_floor | with_socle",
         "grainDirection": "vertical | horizontal",
         "sidesEnabled": false,
@@ -535,7 +557,18 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "sideRightEnabled": true,
         "sideDepthCm": 80,
         "sideHeightMode": "to_floor | with_socle"
-      }
+      },
+      "wallCladdings": [
+        {
+          "wallLabel": "B",
+          "enabled": true,
+          "texture": "<id exacto de ribbedCladdings>",
+          "coverageMode": "full | partial",
+          "widthCm": 200,
+          "align": "left | center | right",
+          "offsetCm": 100
+        }
+      ]
     },
     "moveIsland": { "deltaXCm": 0, "deltaZCm": 0 },
     "rotateIsland": { "angleDeg": 90, "targetRotationDeg": 180, "cabinetIds": ["<opcional: si se omite gira toda la isla en bloque>"] },

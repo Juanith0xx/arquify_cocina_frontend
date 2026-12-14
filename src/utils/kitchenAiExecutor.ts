@@ -49,6 +49,7 @@ import {
   resolveApprovedModuleTool,
   resolveApprovedCountertop,
   resolveApprovedAuxWoodCountertop,
+  resolveApprovedRibbedCladding,
   resolveWallColorHex,
   resolveFloorTypeId,
   resolveHandleConfig,
@@ -213,6 +214,16 @@ export interface AiIslandBackSpec {
   sideHeightMode?: 'to_floor' | 'with_socle';
 }
 
+export interface AiWallCladdingSpec {
+  wallLabel: string;
+  enabled?: boolean;
+  texture?: string;
+  coverageMode?: 'full' | 'partial';
+  widthCm?: number;
+  offsetCm?: number;
+  align?: 'left' | 'center' | 'right';
+}
+
 export interface AiFinishesSpec {
   doorsTexture?: string;
   lowerDoorsTexture?: string;
@@ -249,6 +260,7 @@ export interface AiFinishesSpec {
   socleFinish?: 'aluminum' | 'black';
   socleHeightCm?: number;
   wallColor?: string;
+  wallCladdings?: AiWallCladdingSpec[];
   floorType?: string;
 }
 
@@ -1677,6 +1689,109 @@ function applyFinishesToStore(
     }
   }
 
+  if (Array.isArray(finishes.wallCladdings) && finishes.wallCladdings.length > 0) {
+    const stNow = useKitchenStore.getState();
+    const roomWalls =
+      stNow.walls && stNow.walls.length > 0 ? stNow.walls : generateWallsFromRoom(stNow.roomConfig);
+
+    for (const wc of finishes.wallCladdings) {
+      if (!wc || !wc.wallLabel) continue;
+      const foundWall = findWallByLabel(roomWalls, wc.wallLabel, true);
+      if (!foundWall) {
+        warnings.push(`No se encontró el muro "${wc.wallLabel}" para aplicar revestimiento ripado.`);
+        continue;
+      }
+
+      const targetWall = foundWall.wall;
+      let perimIdx = 0;
+      let intIdx = 0;
+      for (let i = 0; i < foundWall.index; i++) {
+        const w = roomWalls[i];
+        const isInt = Boolean(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)));
+        if (isInt) intIdx++;
+        else perimIdx++;
+      }
+      const wallLabelResolved = getWallLabelForAiWall(targetWall, perimIdx, intIdx);
+      const wallId = targetWall.id || `wall_v_${foundWall.index}`;
+      const wallLenCm = Math.max(
+        30,
+        Math.round(Math.hypot(targetWall.end[0] - targetWall.start[0], targetWall.end[1] - targetWall.start[1]))
+      );
+
+      if (wc.enabled === false || (wc.texture && ['none', 'ninguno', 'quitar', 'remove'].includes(wc.texture.trim().toLowerCase()))) {
+        stNow.setWallDecoration(wallId, {
+          wallId,
+          finishType: 'pintura',
+          supplyId: undefined,
+          supplyName: undefined,
+          priceClp: undefined,
+          unitFormat: undefined,
+          coveragePerUnitM2: undefined,
+          imageUrl: undefined,
+          textureId: undefined,
+          coverageMode: undefined,
+          sectionWidthCm: undefined,
+          sectionOffsetCm: undefined,
+        });
+        appliedSummary.push(`Revestimiento retirado del Muro ${wallLabelResolved}`);
+        continue;
+      }
+
+      const resolvedRibbed = resolveApprovedRibbedCladding(wc.texture, false);
+      if (!resolvedRibbed) {
+        warnings.push(`No hay revestimientos ripados activos en catálogo para aplicar al Muro ${wallLabelResolved}.`);
+        continue;
+      }
+
+      const cladding = resolvedRibbed.cladding;
+      const requestedWidthCm =
+        wc.widthCm !== undefined && Number.isFinite(Number(wc.widthCm))
+          ? clamp(Math.round(Number(wc.widthCm)), Math.min(30, wallLenCm), wallLenCm)
+          : wallLenCm;
+      const isPartial =
+        wc.coverageMode === 'partial' ||
+        (wc.widthCm !== undefined && requestedWidthCm < wallLenCm);
+      const effectiveWidthCm = isPartial ? requestedWidthCm : wallLenCm;
+      const maxOffsetCm = Math.max(0, wallLenCm - effectiveWidthCm);
+
+      let effectiveOffsetCm = 0;
+      if (isPartial) {
+        if (wc.offsetCm !== undefined && Number.isFinite(Number(wc.offsetCm))) {
+          effectiveOffsetCm = clamp(Math.round(Number(wc.offsetCm)), 0, maxOffsetCm);
+        } else if (wc.align === 'left') {
+          effectiveOffsetCm = 0;
+        } else if (wc.align === 'right') {
+          effectiveOffsetCm = maxOffsetCm;
+        } else {
+          effectiveOffsetCm = Math.round(maxOffsetCm / 2);
+        }
+      }
+
+      stNow.setWallDecoration(wallId, {
+        wallId,
+        finishType: 'revestimiento',
+        supplyId: `sup-${cladding.id}`,
+        supplyName: cladding.name,
+        priceClp: cladding.priceBoxClp,
+        unitFormat: 'caja',
+        coveragePerUnitM2: cladding.boxCoverageM2,
+        imageUrl: cladding.url,
+        textureId: cladding.id,
+        coverageMode: isPartial ? 'partial' : 'full',
+        sectionWidthCm: effectiveWidthCm,
+        sectionOffsetCm: effectiveOffsetCm,
+      });
+
+      const rangeInfo = isPartial
+        ? `tramo parcial de ${(effectiveWidthCm / 100).toFixed(2)} m a ${(effectiveOffsetCm / 100).toFixed(2)} m desde izquierda`
+        : 'muro completo (100%)';
+      appliedSummary.push(`Revestimiento Muro ${wallLabelResolved}: ${cladding.name} vertical (${rangeInfo})`);
+      if (resolvedRibbed.wasFallback && wc.texture) {
+        adaptations.push(`Revestimiento "${wc.texture}" en Muro ${wallLabelResolved} adaptado a ${cladding.name}`);
+      }
+    }
+  }
+
   if (finishes.floorType) {
     const floorResolved = resolveFloorTypeId(finishes.floorType);
     store.setFloorType(floorResolved.id);
@@ -2212,14 +2327,27 @@ function applyFinishesToStore(
               resolvedTexName = 'igual a frentes de isla';
             }
           } else {
-            const resolvedTex = resolveApprovedTexture(ib.decorativeTexture);
-            updates.decorativeColor = resolvedTex.texture.url;
-            updates.decorativeMaterial = resolvedTex.texture.material;
-            resolvedTexName = resolvedTex.texture.name;
-            if (resolvedTex.wasFallback) {
-              adaptations.push(
-                `Terminación de placa trasera de isla "${ib.decorativeTexture}" adaptada a ${resolvedTex.texture.name}`
-              );
+            const ribbedMatch = resolveApprovedRibbedCladding(ib.decorativeTexture, true);
+            if (ribbedMatch) {
+              updates.decorativeColor = ribbedMatch.cladding.url;
+              updates.decorativeMaterial = 'melamina';
+              updates.grainDirection = 'vertical';
+              resolvedTexName = `${ribbedMatch.cladding.name} (Ripado Vertical)`;
+              if (ib.grainDirection === 'horizontal') {
+                warnings.push(
+                  'El revestimiento ripado en la placa exterior de la isla/península se instala exclusivamente en sentido vertical.'
+                );
+              }
+            } else {
+              const resolvedTex = resolveApprovedTexture(ib.decorativeTexture);
+              updates.decorativeColor = resolvedTex.texture.url;
+              updates.decorativeMaterial = resolvedTex.texture.material;
+              resolvedTexName = resolvedTex.texture.name;
+              if (resolvedTex.wasFallback) {
+                adaptations.push(
+                  `Terminación de placa trasera de isla "${ib.decorativeTexture}" adaptada a ${resolvedTex.texture.name}`
+                );
+              }
             }
           }
         }
@@ -2231,7 +2359,10 @@ function applyFinishesToStore(
           }
         }
 
-        if (ib.grainDirection === 'vertical' || ib.grainDirection === 'horizontal') {
+        if (
+          (ib.grainDirection === 'vertical' || ib.grainDirection === 'horizontal') &&
+          !updates.grainDirection
+        ) {
           updates.grainDirection = ib.grainDirection;
         }
 

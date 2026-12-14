@@ -104,7 +104,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   }, [providers, currentProviderId, currentProviderName]);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCat, setSelectedCat] = useState<'all' | 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera'>('all');
+  const [selectedCat, setSelectedCat] = useState<'all' | 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera' | 'revestimientos_ripados'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [selectedProviderFilter, setSelectedProviderFilter] = useState<string>(
     matchedProvider?.id || currentProviderId || 'all'
@@ -121,7 +121,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   const [selectedProviderId, setSelectedProviderId] = useState<string>(
     matchedProvider?.id || currentProviderId || (providers[0]?.id ?? 'prov-masisa')
   );
-  const [category, setCategory] = useState<'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera'>('maderas');
+  const [category, setCategory] = useState<'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera' | 'revestimientos_ripados'>('maderas');
   const [finish, setFinish] = useState('Poro Sincronizado');
   const [thicknessMm, setThicknessMm] = useState<number>(18);
   const [sheetWidthM, setSheetWidthM] = useState<number>(1.83);
@@ -321,7 +321,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
         // Sincronizar catálogo 3D activo si está aprobado
         const currentApprovalStatus = existingTex?.approvalStatus || 'approved';
-        const isWoodCountertop = category === 'cubiertas_madera';
+        const isWoodCountertop = category === 'cubiertas_madera' || category === 'revestimientos_ripados';
         if (currentApprovalStatus === 'approved' && !isWoodCountertop) {
           if (!isStone) {
             const closetStore = useClosetStore.getState();
@@ -406,7 +406,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
         currentSelectedProvider.name.toLowerCase().includes('sysprotec') ||
         name.toLowerCase().includes('qstone');
 
-      const isWoodCountertopNew = category === 'cubiertas_madera';
+      const isWoodCountertopNew = category === 'cubiertas_madera' || category === 'revestimientos_ripados';
 
       if (initialApprovalStatus === 'approved') {
         if (!isStoneNew && !isWoodCountertopNew) {
@@ -479,6 +479,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
       const isWoodCountertop =
         target.category === 'cubiertas_madera' ||
+        target.category === 'revestimientos_ripados' ||
         target.brand?.toLowerCase().includes('ignis terra');
 
       const closetStore = useClosetStore.getState();
@@ -711,6 +712,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             { id: 'hpl_autor', label: 'HPL Abet Laminati' },
             { id: 'piedras_marmoles', label: 'Piedras & Mármol' },
             { id: 'cubiertas_madera', label: 'Cubiertas Auxiliares Madera' },
+            { id: 'revestimientos_ripados', label: 'Revestimientos Ripados' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -854,6 +856,11 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                       setThicknessMm(32);
                       setSheetWidthM(1.00);
                       setSheetHeightM(2.40);
+                    } else if (newCat === 'revestimientos_ripados') {
+                      setThicknessMm(12);
+                      setSheetWidthM(0.214);
+                      setSheetHeightM(2.48);
+                      setFinish('Revestimiento Ripado Vertical');
                     } else {
                       setThicknessMm(18);
                       setSheetWidthM(1.83);
@@ -867,6 +874,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                   <option value="hpl_autor">HPL De Autor / Abet Laminati</option>
                   <option value="piedras_marmoles">Piedras, Mármol & Cementos</option>
                   <option value="cubiertas_madera">Cubiertas Auxiliares / Madera Maciza</option>
+                  <option value="revestimientos_ripados">Revestimientos Ripados (Muros e Islas)</option>
                 </select>
               </div>
 

@@ -15,6 +15,7 @@ import {
   ArrowLeftRight
 } from 'lucide-react';
 import { DottedDepthSlider } from './DottedDepthSlider';
+import { resolveRibbedCladdingSpec } from '../../utils/ribbedCladdingTextures';
 
 const DEFAULT_TEXTURES = [
   { id: 'def_mas_blanco', name: 'Masisa Blanco', url: '#FFFFFF', brand: 'Masisa' },
@@ -33,7 +34,7 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
   } = useKitchenStore();
 
   const [showTexturePicker, setShowTexturePicker] = useState(false);
-  const [pickerTab, setPickerTab] = useState<'abet' | 'masisa' | 'all'>('abet');
+  const [pickerTab, setPickerTab] = useState<'abet' | 'masisa' | 'ripados' | 'all'>('abet');
   const [showStepReturnPicker, setShowStepReturnPicker] = useState(false);
   const [stepReturnPickerTab, setStepReturnPickerTab] = useState<'abet' | 'masisa' | 'all'>('abet');
   const adminTextures = useAdminStore((s) => s.textures);
@@ -62,10 +63,13 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
   activeApprovedAdminTextures.forEach((t) => combinedMap.set(t.id, t));
   const allTextures = Array.from(combinedMap.values());
 
-  const masisaTextures = allTextures.filter(
+  const ribbedTextures = allTextures.filter((t) => t.category === 'revestimientos_ripados');
+  const nonRibbedTextures = allTextures.filter((t) => t.category !== 'revestimientos_ripados');
+
+  const masisaTextures = nonRibbedTextures.filter(
     (t) => t.name.toLowerCase().includes('masisa') || t.brand?.toLowerCase() === 'masisa'
   );
-  const abetTextures = allTextures.filter((t) => {
+  const abetTextures = nonRibbedTextures.filter((t) => {
     const n = t.name.toLowerCase();
     return (
       n.includes('abet') ||
@@ -75,7 +79,7 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
       t.brand?.toLowerCase() === 'abet laminati'
     );
   });
-  const otherTextures = allTextures.filter((t) => {
+  const otherTextures = nonRibbedTextures.filter((t) => {
     const n = t.name.toLowerCase();
     const isMasisa = n.includes('masisa') || t.brand?.toLowerCase() === 'masisa';
     const isAbet =
@@ -92,14 +96,18 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
       ? abetTextures
       : pickerTab === 'masisa'
         ? masisaTextures
-        : allTextures;
+        : pickerTab === 'ripados'
+          ? ribbedTextures
+          : allTextures;
 
   const stepReturnDisplayedTextures =
     stepReturnPickerTab === 'abet'
       ? abetTextures
       : stepReturnPickerTab === 'masisa'
         ? masisaTextures
-        : allTextures;
+        : nonRibbedTextures;
+
+  const activeRibbedSpec = resolveRibbedCladdingSpec(islandBackConfig.decorativeColor, adminTextures);
 
   const isCountertopMat = islandBackConfig.materialType === 'countertop';
 
@@ -132,13 +140,15 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
   const maxDepth = minDepth + overhang;
   const currentSideDepth = islandBackConfig.sideDepthCm ?? minDepth;
 
-  const handleSelectTexture = (url: string, name: string) => {
+  const handleSelectTexture = (url: string, name: string, category?: string) => {
     const nameLower = name.toLowerCase();
     const isHPL = nameLower.includes('abet') || nameLower.includes('hpl') || nameLower.includes('laminati');
+    const isRibbed = category === 'revestimientos_ripados' || Boolean(resolveRibbedCladdingSpec(url, adminTextures));
     setIslandBackConfig({
       decorativeColor: url,
       decorativeMaterial: isHPL ? 'hpl' : 'melamina',
       materialType: 'decorative',
+      ...(isRibbed ? { grainDirection: 'vertical' } : {}),
     });
   };
 
@@ -552,7 +562,9 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                           isLight ? 'text-slate-500' : 'text-slate-400'
                         }`}
                       >
-                        {islandBackConfig.decorativeMaterial.toUpperCase()} (18 mm)
+                        {activeRibbedSpec
+                          ? `RIPADO VERTICAL (${activeRibbedSpec.thicknessMm} mm)`
+                          : `${islandBackConfig.decorativeMaterial.toUpperCase()} (18 mm)`}
                       </span>
                     </div>
                   </div>
@@ -614,6 +626,18 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                           Masisa ({masisaTextures.length})
                         </button>
                         <button
+                          onClick={() => setPickerTab('ripados')}
+                          className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                            pickerTab === 'ripados'
+                              ? 'bg-orange-500 text-black shadow-sm'
+                              : isLight
+                                ? 'bg-white text-slate-700 border border-slate-300'
+                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                          }`}
+                        >
+                          Ripados ({ribbedTextures.length})
+                        </button>
+                        <button
                           onClick={() => setPickerTab('all')}
                           className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
                             pickerTab === 'all'
@@ -632,10 +656,11 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                       {displayedTextures.map((tex) => {
                         const isSelected = islandBackConfig.decorativeColor === tex.url;
                         const isHPL = tex.name.toLowerCase().includes('abet') || tex.name.toLowerCase().includes('hpl') || tex.name.toLowerCase().includes('laminati');
+                        const isRibbed = tex.category === 'revestimientos_ripados';
                         return (
                           <button
                             key={tex.id}
-                            onClick={() => handleSelectTexture(tex.url, tex.name)}
+                            onClick={() => handleSelectTexture(tex.url, tex.name, tex.category)}
                             className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border transition-all cursor-pointer ${
                               isSelected
                                 ? 'border-orange-500 bg-orange-500/20 shadow-[0_0_8px_rgba(249,115,22,0.3)] ring-1 ring-orange-500'
@@ -643,7 +668,7 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                                   ? 'bg-white border-slate-300 hover:border-orange-400'
                                   : 'bg-white/5 border-white/10 hover:border-white/20'
                             }`}
-                            title={`${tex.name} (${isHPL ? 'Laminado HPL Abet' : 'Melamina'})`}
+                            title={`${tex.name} (${isRibbed ? 'Revestimiento Ripado Vertical' : isHPL ? 'Laminado HPL Abet' : 'Melamina'})`}
                           >
                             <div
                               className="w-full aspect-square rounded border border-slate-300 bg-cover bg-center relative"
@@ -654,9 +679,9 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                               }
                             >
                               <span className={`absolute bottom-0.5 right-0.5 text-[7px] font-black uppercase px-1 rounded ${
-                                isHPL ? 'bg-orange-500 text-black' : 'bg-slate-800/80 text-white'
+                                isRibbed ? 'bg-emerald-500 text-black' : isHPL ? 'bg-orange-500 text-black' : 'bg-slate-800/80 text-white'
                               }`}>
-                                {isHPL ? 'HPL' : 'MEL'}
+                                {isRibbed ? 'RIP' : isHPL ? 'HPL' : 'MEL'}
                               </span>
                             </div>
                             <span
@@ -738,13 +763,21 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
 
                 <button
                   type="button"
-                  onClick={() => setIslandBackConfig({ grainDirection: 'horizontal' })}
-                  className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                    islandBackConfig.grainDirection === 'horizontal'
-                      ? 'border-orange-500 bg-orange-500/10 shadow-sm'
-                      : isLight
-                        ? 'bg-white border-slate-300 hover:border-slate-400'
-                        : 'bg-white/5 border-white/10 hover:border-white/20'
+                  disabled={Boolean(activeRibbedSpec)}
+                  onClick={() => {
+                    if (!activeRibbedSpec) setIslandBackConfig({ grainDirection: 'horizontal' });
+                  }}
+                  title={activeRibbedSpec ? 'Los revestimientos ripados se instalan exclusivamente en sentido vertical.' : undefined}
+                  className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all ${
+                    activeRibbedSpec
+                      ? isLight
+                        ? 'bg-slate-100 border-slate-300 opacity-50 cursor-not-allowed'
+                        : 'bg-white/5 border-white/10 opacity-45 cursor-not-allowed'
+                      : islandBackConfig.grainDirection === 'horizontal'
+                        ? 'border-orange-500 bg-orange-500/10 shadow-sm cursor-pointer'
+                        : isLight
+                          ? 'bg-white border-slate-300 hover:border-slate-400 cursor-pointer'
+                          : 'bg-white/5 border-white/10 hover:border-white/20 cursor-pointer'
                   }`}
                 >
                   <div className="flex items-center justify-between w-full mb-1">

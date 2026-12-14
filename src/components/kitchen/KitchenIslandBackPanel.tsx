@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useKitchenStore } from '../../store/kitchenStore';
+import { useAdminStore } from '../../store/adminStore';
 import { useStore } from '../../store';
 import { detectContinuousCabinetRuns, computeIslandBackPanelEndTrimsMm, computeLateralRegruesoDropCm } from '../../utils/countertopNesting';
 import { Board } from '../Board';
@@ -10,6 +11,86 @@ import {
   CountertopTextureMetrics,
   createRealScaleCountertopBoxGeometry,
 } from './KitchenCountertop3D';
+import {
+  RibbedCladdingSpec,
+  createRibbedPbrTextureBundle,
+  resolveRibbedCladdingSpec,
+} from '../../utils/ribbedCladdingTextures';
+
+function IslandRibbedBoxMesh({
+  position,
+  args,
+  spec,
+  xOffsetCm = 0,
+  isTransparent,
+}: {
+  position: [number, number, number];
+  args: [number, number, number];
+  spec: RibbedCladdingSpec;
+  xOffsetCm?: number;
+  isTransparent: boolean;
+}) {
+  const [w, h, d] = args;
+  const bundle = useMemo(
+    () => (isTransparent ? null : createRibbedPbrTextureBundle(spec, w, h, xOffsetCm)),
+    [spec, w, h, xOffsetCm, isTransparent]
+  );
+
+  useEffect(() => {
+    return () => {
+      bundle?.dispose();
+    };
+  }, [bundle]);
+
+  const materials = useMemo(() => {
+    if (isTransparent) {
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: '#cbd5e1',
+        roughness: 0.1,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+      });
+      return [glassMat, glassMat, glassMat, glassMat, glassMat, glassMat];
+    }
+    const faceMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: bundle?.map || null,
+      normalMap: bundle?.normalMap || null,
+      normalScale: bundle?.normalScale || new THREE.Vector2(1.4, 1.4),
+      roughnessMap: bundle?.roughnessMap || null,
+      roughness: 1.0,
+      metalness: 0.04,
+    });
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: spec.baseColor,
+      roughness: spec.roughnessSlat,
+      metalness: 0.04,
+    });
+    // BoxGeometry material order: +X, -X, +Y, -Y, +Z, -Z (cara exterior de isla es -Z / +Z)
+    return [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, faceMat];
+  }, [bundle, isTransparent, spec.baseColor, spec.roughnessSlat]);
+
+  useEffect(() => {
+    return () => {
+      const unique = new Set(materials);
+      unique.forEach((m) => m.dispose());
+    };
+  }, [materials]);
+
+  return (
+    <mesh
+      position={position}
+      material={materials}
+      castShadow={!isTransparent}
+      receiveShadow={!isTransparent}
+    >
+      <boxGeometry args={[w, h, d]} />
+      {isTransparent && <Edges threshold={25} color="#555555" />}
+    </mesh>
+  );
+}
 
 function IslandStoneBoxMesh({
   position,
@@ -70,6 +151,7 @@ export function KitchenIslandBackPanel() {
   const roomConfig = useKitchenStore((s) => s.roomConfig);
   const socleHeight = useKitchenStore((s) => s.socleHeight ?? 10);
   const socleFinish = useKitchenStore((s) => s.socleFinish || 'aluminum');
+  const adminTextures = useAdminStore((s) => s.textures);
 
   const islandRuns = useMemo(() => {
     if (!islandBackConfig?.enabled) return [];
@@ -163,11 +245,16 @@ export function KitchenIslandBackPanel() {
     [product?.sheetWidthMm, product?.sheetHeightMm, textureImgSize?.w, textureImgSize?.h]
   );
 
+  const isCountertopMaterial = islandBackConfig?.materialType === 'countertop';
+  const backRibbedSpec = useMemo(
+    () => (!isCountertopMaterial ? resolveRibbedCladdingSpec(islandBackConfig?.decorativeColor, adminTextures) : null),
+    [isCountertopMaterial, islandBackConfig?.decorativeColor, adminTextures]
+  );
+
   if (!islandBackConfig?.enabled || islandRuns.length === 0) {
     return null;
   }
 
-  const isCountertopMaterial = islandBackConfig.materialType === 'countertop';
   // Regla estricta: Si es cubierta, forzar hasta el piso
   const effectiveHeightMode = isCountertopMaterial ? 'to_floor' : islandBackConfig.heightMode;
 
@@ -367,6 +454,32 @@ export function KitchenIslandBackPanel() {
           />
         );
 
+        const renderRibbedBox = (
+          key: string,
+          position: [number, number, number],
+          args: [number, number, number],
+          xOffsetCm = 0
+        ) =>
+          backRibbedSpec ? (
+            <IslandRibbedBoxMesh
+              key={key}
+              position={position}
+              args={args}
+              spec={backRibbedSpec}
+              xOffsetCm={xOffsetCm}
+              isTransparent={isTransparent}
+            />
+          ) : null;
+
+        // Los costados laterales y placas de retorno perpendiculares nunca usan ripado (solo la placa exterior)
+        const nonRibbedSideColor = backRibbedSpec
+          ? backRibbedSpec.baseColor
+          : islandBackConfig.decorativeColor;
+        const nonRibbedReturnColor =
+          backRibbedSpec && stepReturnMode === 'same_as_back'
+            ? backRibbedSpec.baseColor
+            : returnDecorativeColor;
+
         return (
           <group
             key={`island-back-${run.id}`}
@@ -391,6 +504,13 @@ export function KitchenIslandBackPanel() {
                         `stone-step-grp-${run.id}-${gIdx}`,
                         [centerX, panelCenterY, groupPanelZ],
                         [effLen, panelHeightCm, thicknessCm]
+                      )
+                    ) : backRibbedSpec ? (
+                      renderRibbedBox(
+                        `rib-step-grp-${run.id}-${gIdx}`,
+                        [centerX, panelCenterY, groupPanelZ],
+                        [effLen, panelHeightCm, thicknessCm],
+                        Math.max(0, bounds.xLeft - flatBackLeftX)
                       )
                     ) : (
                       <Board
@@ -425,6 +545,13 @@ export function KitchenIslandBackPanel() {
                             `stone-step-seg-${cabSeg.id}-${cIdx}`,
                             [segCenterX, panelCenterY, groupPanelZ],
                             [Math.max(0.1, segLen - 0.04), panelHeightCm, thicknessCm]
+                          )
+                        ) : backRibbedSpec ? (
+                          renderRibbedBox(
+                            `rib-step-seg-${cabSeg.id}-${cIdx}`,
+                            [segCenterX, panelCenterY, groupPanelZ],
+                            [Math.max(0.1, segLen - 0.02), panelHeightCm, thicknessCm],
+                            Math.max(0, segLeft - flatBackLeftX)
                           )
                         ) : (
                           <Board
@@ -462,11 +589,11 @@ export function KitchenIslandBackPanel() {
                       key={ret.key}
                       position={[ret.centerX, returnCenterY, ret.centerZ]}
                       args={[returnThicknessCm, returnHeightCm, ret.depthZ]}
-                      color={returnDecorativeColor}
+                      color={nonRibbedReturnColor}
                       textureUrl={
-                        returnDecorativeColor.startsWith('#')
+                        nonRibbedReturnColor.startsWith('#')
                           ? undefined
-                          : returnDecorativeColor
+                          : nonRibbedReturnColor
                       }
                       materialType={returnDecorativeMaterial}
                       isFrontPanel={true}
@@ -518,6 +645,14 @@ export function KitchenIslandBackPanel() {
                   stoneColor={stoneColor}
                   stoneRoughness={stoneRoughness}
                 />
+              )
+            ) : backRibbedSpec ? (
+              // === TERMINACIÓN REVESTIMIENTO RIPADO VERTICAL (SOLO PLACA EXTERIOR) ===
+              renderRibbedBox(
+                `rib-flat-${run.id}`,
+                [flatBackCenterX, panelCenterY, localZ],
+                [flatBackLengthCm, panelHeightCm, thicknessCm],
+                0
               )
             ) : (
               // === TERMINACIÓN DECORATIVA (MELAMINA / HPL DEL CONFIGURADOR) ===
@@ -715,11 +850,11 @@ export function KitchenIslandBackPanel() {
                     <Board
                       position={[localLeftX, leftSideCenterY, localSideZ]}
                       args={[thicknessCm, leftSideHeightCm, sideDepthCm]}
-                      color={islandBackConfig.decorativeColor}
+                      color={nonRibbedSideColor}
                       textureUrl={
-                        islandBackConfig.decorativeColor.startsWith('#')
+                        nonRibbedSideColor.startsWith('#')
                           ? undefined
-                          : islandBackConfig.decorativeColor
+                          : nonRibbedSideColor
                       }
                       materialType={islandBackConfig.decorativeMaterial}
                       isFrontPanel={true}
@@ -731,11 +866,11 @@ export function KitchenIslandBackPanel() {
                     <Board
                       position={[localRightX, rightSideCenterY, localSideZ]}
                       args={[thicknessCm, rightSideHeightCm, sideDepthCm]}
-                      color={islandBackConfig.decorativeColor}
+                      color={nonRibbedSideColor}
                       textureUrl={
-                        islandBackConfig.decorativeColor.startsWith('#')
+                        nonRibbedSideColor.startsWith('#')
                           ? undefined
-                          : islandBackConfig.decorativeColor
+                          : nonRibbedSideColor
                       }
                       materialType={islandBackConfig.decorativeMaterial}
                       isFrontPanel={true}

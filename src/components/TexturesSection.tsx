@@ -180,8 +180,9 @@ export const TexturesSection = ({
       const b = (t.brand || t.providerName || '').toLowerCase();
       const isStone = cat === 'piedras_marmoles' || (cat as string) === 'cubiertas_hpl' || n.includes('qstone') || b.includes('qstone') || b.includes('sysprotec');
       const isWoodCountertop = cat === 'cubiertas_madera' || b.includes('ignis terra');
+      const isRibbedCladding = cat === 'revestimientos_ripados';
       const isCountertopHpl = t.thicknessMm === 8 || n.includes('cubierta') || (t.category as string) === 'cubiertas_hpl';
-      return !isStone && !isCountertopHpl && !isWoodCountertop;
+      return !isStone && !isCountertopHpl && !isWoodCountertop && !isRibbedCladding;
     })
     .map(t => ({
       id: t.id,
