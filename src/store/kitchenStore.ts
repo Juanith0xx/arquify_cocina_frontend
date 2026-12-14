@@ -12,7 +12,8 @@ import {
   isCandidateValid,
   getCabinetBox2D,
   checkOBBCollision,
-  detectPeninsulaWings
+  detectPeninsulaWings,
+  getPeninsulaConnectorFrame
 } from '../utils/kitchenCollision';
 import {
   findConflictingOpenElements,
@@ -512,18 +513,25 @@ function resolveCabinetsWithResize(
 
   // Helper to get left and right flanks in XZ (Three.js: uX = [cos, -sin], nFront = [sin, cos])
   const getFlanks = (cab: CabinetType) => {
-    const rot = cab.rotation || 0;
+    const isRotatedPeninsula = Boolean(
+      cab.isPeninsulaConnector && cab.peninsulaConnectorMode !== 'corner_blind'
+    );
+    const rot = isRotatedPeninsula
+      ? getPeninsulaConnectorFrame(cab).wallRot
+      : (cab.rotation || 0);
+    const spanW = isRotatedPeninsula ? (cab.depth || 60) : cab.width;
+    const spanD = isRotatedPeninsula ? cab.width : (cab.depth || 60);
     const cCos = Math.cos(rot);
     const cSin = Math.sin(rot);
     const left: [number, number] = [
-      cab.position[0] - (cab.width / 2) * cCos,
-      cab.position[2] + (cab.width / 2) * cSin,
+      cab.position[0] - (spanW / 2) * cCos,
+      cab.position[2] + (spanW / 2) * cSin,
     ];
     const right: [number, number] = [
-      cab.position[0] + (cab.width / 2) * cCos,
-      cab.position[2] - (cab.width / 2) * cSin,
+      cab.position[0] + (spanW / 2) * cCos,
+      cab.position[2] - (spanW / 2) * cSin,
     ];
-    const halfD = (cab.depth || 60) / 2;
+    const halfD = spanD / 2;
     const frontLeft: [number, number] = [
       left[0] + halfD * cSin,
       left[1] + halfD * cCos,
@@ -532,7 +540,15 @@ function resolveCabinetsWithResize(
       right[0] + halfD * cSin,
       right[1] + halfD * cCos,
     ];
-    return { left, right, frontLeft, frontRight };
+    const backLeft: [number, number] = [
+      left[0] - halfD * cSin,
+      left[1] - halfD * cCos,
+    ];
+    const backRight: [number, number] = [
+      right[0] - halfD * cSin,
+      right[1] - halfD * cCos,
+    ];
+    return { left, right, frontLeft, frontRight, backLeft, backRight, rot };
   };
 
   const dist = (p1: [number, number], p2: [number, number]) => Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
@@ -551,7 +567,7 @@ function resolveCabinetsWithResize(
 
   // Find left neighbor of a cabinet (en islas admite contacto por línea frontal cuando difieren en profundidad)
   const findLeftNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { left, frontLeft } = getFlanks(cab);
+    const { left, frontLeft, backLeft, rot } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id) return false;
       if (!hasVerticalOverlap(cab, other)) return false;
@@ -561,14 +577,17 @@ function resolveCabinetsWithResize(
         (cab.type === 'island' &&
           other.type === 'island' &&
           isAlignedRotation(cab, other) &&
-          dist(frontLeft, otherFlanks.frontRight) < 4.5)
+          dist(frontLeft, otherFlanks.frontRight) < 4.5) ||
+        ((cab.isPeninsulaConnector || other.isPeninsulaConnector) &&
+          Math.cos(rot - otherFlanks.rot) > 0.92 &&
+          dist(backLeft, otherFlanks.backRight) < 4.5)
       );
     });
   };
 
   // Find right neighbor of a cabinet (en islas admite contacto por línea frontal cuando difieren en profundidad)
   const findRightNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { right, frontRight } = getFlanks(cab);
+    const { right, frontRight, backRight, rot } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id) return false;
       if (!hasVerticalOverlap(cab, other)) return false;
@@ -578,7 +597,10 @@ function resolveCabinetsWithResize(
         (cab.type === 'island' &&
           other.type === 'island' &&
           isAlignedRotation(cab, other) &&
-          dist(frontRight, otherFlanks.frontLeft) < 4.5)
+          dist(frontRight, otherFlanks.frontLeft) < 4.5) ||
+        ((cab.isPeninsulaConnector || other.isPeninsulaConnector) &&
+          Math.cos(rot - otherFlanks.rot) > 0.92 &&
+          dist(backRight, otherFlanks.backLeft) < 4.5)
       );
     });
   };
@@ -663,19 +685,60 @@ function resolveCabinetsWithResize(
     }
   }
 
-  // If width is NOT changing, return updated list
-  if (updates.width === undefined || updates.width === target.width) {
-    return nextCabinets;
+  const isPeninsulaTarget = Boolean(target.isPeninsulaConnector || updatedTarget.isPeninsulaConnector);
+  let deltaW = 0;
+  let u: [number, number];
+
+  if (isPeninsulaTarget) {
+    const oldFrame = getPeninsulaConnectorFrame(target);
+    const newFrame = getPeninsulaConnectorFrame(updatedTarget);
+    const isOldRotated = oldFrame.mode !== 'corner_blind';
+    const isNewRotated = newFrame.mode !== 'corner_blind';
+    const modeOrientationChanged = isOldRotated !== isNewRotated;
+
+    if (updates.width === undefined && !modeOrientationChanged) {
+      return nextCabinets;
+    }
+
+    const oldSpan = isOldRotated ? (target.depth || 60) : target.width;
+    const newSpan = isNewRotated ? (updatedTarget.depth || 60) : updatedTarget.width;
+    const oldDepthFromWall = isOldRotated ? target.width : (target.depth || 60);
+    const newDepthFromWall = isNewRotated ? updatedTarget.width : (updatedTarget.depth || 60);
+    const deltaDepthFromWall = newDepthFromWall - oldDepthFromWall;
+
+    // Mantener la cara trasera del conector rasante al muro si cambia su profundidad efectiva respecto al muro
+    if (
+      deltaDepthFromWall !== 0 &&
+      updates.depth === undefined &&
+      (!updates.position || updates.position[0] === undefined || updates.position[2] === undefined)
+    ) {
+      updatedTarget.position = [
+        updatedTarget.position[0] + (deltaDepthFromWall / 2) * newFrame.uOut[0],
+        updatedTarget.position[1],
+        updatedTarget.position[2] + (deltaDepthFromWall / 2) * newFrame.uOut[1],
+      ];
+    }
+
+    deltaW = newSpan - oldSpan;
+    if (deltaW === 0) {
+      return nextCabinets;
+    }
+    u = newFrame.uRight;
+  } else {
+    // If width is NOT changing, return updated list
+    if (updates.width === undefined || updates.width === target.width) {
+      return nextCabinets;
+    }
+
+    const oldWidth = target.width;
+    const newWidth = updates.width;
+    deltaW = newWidth - oldWidth;
+
+    const rot = target.rotation || 0;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    u = [cos, -sin];
   }
-
-  const oldWidth = target.width;
-  const newWidth = updates.width;
-  const deltaW = newWidth - oldWidth;
-
-  const rot = target.rotation || 0;
-  const cos = Math.cos(rot);
-  const sin = Math.sin(rot);
-  const u: [number, number] = [cos, -sin];
 
   // Build left chain (all continuous neighbors to the left)
   const leftChain: CabinetType[] = [];
