@@ -1,6 +1,6 @@
 import { useAdminStore } from '../store/adminStore';
 import { useKitchenStore, CabinetType, GolaSystem, getCabinetLabel } from '../store/kitchenStore';
-import { getCabinetSpecsFromTool } from './kitchenCollision';
+import { getCabinetSpecsFromTool, detectPeninsulaWings } from './kitchenCollision';
 import { WALL_COLOR_OPTIONS, FLOOR_TYPE_OPTIONS } from './kitchenMaterials';
 import {
   isCabinetWithDoors,
@@ -110,6 +110,7 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_base_cooktop_3_drawers', category: 'base', name: 'Base Encimera (3 Cajones, 1° Fijo)', variant: 'base_cooktop_3_drawers', defaultWidth: 80, minWidth: 80, maxWidth: 120, defaultHeight: 80, minHeight: 70, maxHeight: 100, defaultDepth: 60, minDepth: 55, maxDepth: 80, notes: 'Mínimo normativo 80cm (90cm para encimera FDV 90 de 5 platos)' },
   { tool: 'place_base_corner_blind', category: 'base', name: 'Base Esquinero Ciego', variant: 'corner_blind_right', defaultWidth: 110, minWidth: 95, maxWidth: 140, defaultHeight: 80, minHeight: 70, maxHeight: 100, defaultDepth: 60, minDepth: 55, maxDepth: 80, notes: 'Usar en esquinas de cocinas en L o U' },
   { tool: 'place_base_corner_l', category: 'base', name: 'Base Esquinero en L (90x90)', variant: 'corner_l', defaultWidth: 90, minWidth: 90, maxWidth: 90, defaultHeight: 80, minHeight: 70, maxHeight: 100, defaultDepth: 90, minDepth: 90, maxDepth: 90, fixedWidth: true, notes: 'MEDIDA FIJA 90x90cm en esquinas de cocinas en L o U' },
+  { tool: 'place_base_peninsula_connector', category: 'base', name: 'Conexión Base Península', variant: 'peninsula_connector', defaultWidth: 60, minWidth: 55, maxWidth: 90, defaultHeight: 80, minHeight: 70, maxHeight: 100, defaultDepth: 60, minDepth: 55, maxDepth: 80, notes: 'Arranque de península conectado a corrida base o muro. Modos: exterior_door (puerta al lado barra), exterior_open (nicho abierto al lado barra) o corner_blind (esquinero ciego 80-160cm).' },
 
   // Aéreos / Murales
   { tool: 'place_wall_1_door', category: 'wall', name: 'Aéreo 1 Puerta', variant: 'wall_1_door', defaultWidth: 60, minWidth: 30, maxWidth: 60, defaultHeight: 70, minHeight: 30, maxHeight: 120, defaultDepth: 35, minDepth: 25, maxDepth: 45, notes: 'Máximo 60cm' },
@@ -167,7 +168,12 @@ const DEFAULT_FALLBACK_TEXTURES: AiBoardTextureEntry[] = [
   { id: 'def_mas_negro_18', name: 'Masisa Negro', brand: 'Masisa', category: 'solidos', finish: 'Mate', thicknessMm: 18, material: 'melamina', url: '#171717', stock: 50 },
 ];
 
-export function findCatalogEntryForCabinet(cab: Pick<CabinetType, 'type' | 'variant'>): AiModuleCatalogEntry | undefined {
+export function findCatalogEntryForCabinet(
+  cab: Pick<CabinetType, 'type' | 'variant' | 'isPeninsulaConnector'>
+): AiModuleCatalogEntry | undefined {
+  if (cab.isPeninsulaConnector) {
+    return AI_ALLOWED_MODULES.find((m) => m.tool === 'place_base_peninsula_connector');
+  }
   const v = (cab.variant || '').toLowerCase();
   const byTypeAndVariant = AI_ALLOWED_MODULES.find(
     (m) =>
@@ -623,6 +629,20 @@ export function buildCurrentKitchenStateSummary() {
   const activeZones = sessionDetectedZones.length > 0 ? sessionDetectedZones : [];
 
   const islandCabs = (s.cabinets || []).filter((c) => c.type === 'island');
+  const peninsulaWings = detectPeninsulaWings(s.cabinets || []);
+  const peninsulaWingIds = new Set<string>();
+  peninsulaWings.forEach((w) => w.wingCabinetIds.forEach((id) => peninsulaWingIds.add(id)));
+  const peninsulasSummary = peninsulaWings.map((w) => {
+    const wingCabs = (s.cabinets || []).filter((c) => w.wingCabinetIds.has(c.id));
+    const wingLengthCm = Math.round(wingCabs.reduce((sum, c) => sum + (Number(c.width) || 0), 0));
+    return {
+      connectorId: w.connector.id,
+      connectorMode: w.frame.mode,
+      backSide: w.frame.backSide,
+      wingCabinetIds: Array.from(w.wingCabinetIds),
+      wingLengthCm,
+    };
+  });
   const islandDepths = islandCabs.map((c) => Number(c.depth) || 60);
   const islandMinDepthCm = islandDepths.length > 0 ? Math.min(...islandDepths) : 60;
   const islandMaxCabDepthCm = islandDepths.length > 0 ? Math.max(...islandDepths) : 60;
@@ -720,6 +740,14 @@ export function buildCurrentKitchenStateSummary() {
         bottomElevationCm,
         topElevationCm,
         rotationDeg: Math.round(((c.rotation || 0) * 180) / Math.PI),
+        ...(c.isPeninsulaConnector
+          ? {
+              isPeninsulaConnector: true,
+              peninsulaConnectorMode: c.peninsulaConnectorMode || 'exterior_door',
+              peninsulaBackSide: c.peninsulaBackSide || 'right',
+            }
+          : {}),
+        ...(peninsulaWingIds.has(c.id) ? { isPeninsulaWing: true } : {}),
         doorColor: c.doorColor || c.color,
         structureColor: c.structureColor || c.color,
         leftCoverPanel: c.leftCoverPanel?.enabled
@@ -812,6 +840,7 @@ export function buildCurrentKitchenStateSummary() {
       showBrackets: aux.showBrackets,
     })),
     availableAuxRuns,
+    ...(peninsulasSummary.length > 0 ? { peninsulas: peninsulasSummary } : {}),
   };
 }
 
@@ -868,6 +897,17 @@ export function resolveApprovedModuleTool(toolOrVariant?: string): {
   if (normalized === 'place_base_sink_u_drawer' || normalized === 'sink_u_drawer' || normalized === 'base_sink_u_drawer') {
     const sink2Doors = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_base_sink_2_doors')!;
     return { entry: sink2Doors, specs: getCabinetSpecsFromTool(sink2Doors.tool), wasFallback: false };
+  }
+  if (
+    normalized === 'place_base_peninsula_connector' ||
+    normalized === 'peninsula_connector' ||
+    normalized === 'base_peninsula_connector' ||
+    normalized === 'conexion_peninsula' ||
+    normalized === 'conexion_base_peninsula' ||
+    normalized === 'conector_peninsula'
+  ) {
+    const conn = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_base_peninsula_connector')!;
+    return { entry: conn, specs: getCabinetSpecsFromTool(conn.tool), wasFallback: false };
   }
   const exactTool = AI_ALLOWED_MODULES.find((m) => m.tool.toLowerCase() === normalized);
   if (exactTool) {
