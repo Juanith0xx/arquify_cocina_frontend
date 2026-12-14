@@ -65,6 +65,7 @@ export type ToolMode =
   | 'place_base_sink_2_doors'
   | 'place_base_cooktop_3_drawers'
   | 'place_base_corner_l'
+  | 'place_base_peninsula_connector'
   | 'place_wall' 
   | 'place_wall_1_door'
   | 'place_wall_2_doors'
@@ -201,6 +202,9 @@ export interface CabinetType {
   cornerFillerReturn?: number; // cm (ala retorno / separación hacia el mueble perpendicular, por defecto 5cm)
   towerLowerType?: 'door' | 'drawers';
   accessories?: CabinetAccessoryId[];
+  isPeninsulaConnector?: boolean;
+  peninsulaConnectorMode?: 'exterior_door' | 'exterior_open' | 'corner_blind';
+  peninsulaBackSide?: 'left' | 'right';
 }
 
 export interface GolaIncompatibilityAlert {
@@ -233,6 +237,7 @@ export function getCabinetLabel(cab: Partial<CabinetType>, index: number): strin
   if (cab.variant === 'deco_fridge') return 'Refrigerador SBS 513L';
   if (cab.variant === 'deco_plant') return 'Planta Interior';
   if (cab.variant === 'deco_dishwasher') return 'Lavavajillas FDV Active 12C';
+  if (cab.isPeninsulaConnector) return 'Conexión Base Península';
   if (cab.variant === 'sink_u_drawer') return 'Fregadero Cajón en U';
   if (cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') {
     return cab.type === 'island' ? 'Isla Lavaplatos (2 Puertas)' : 'Base Lavaplatos (2 Puertas)';
@@ -1180,7 +1185,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         v === 'tall_oven_micro' ||
         v === 'tall_oven_vent' ||
         v === 'tall_microwave_niche';
-      const finalWidth = isSingleDoorVariant(cabinet.variant)
+      const finalWidth = !cabinet.isPeninsulaConnector && isSingleDoorVariant(cabinet.variant)
         ? Math.min(cabinet.width, 60)
         : cabinet.width;
       const constrainedPos = constrainInsideRoomAndWalls(
@@ -1530,7 +1535,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         v === 'tall_oven_vent' ||
         v === 'tall_microwave_niche';
 
-      if (targetCab && isSingleDoorVariant(targetCab.variant)) {
+      const nextVariant = updates.variant ?? targetCab?.variant;
+      if (targetCab && !targetCab.isPeninsulaConnector && isSingleDoorVariant(nextVariant)) {
         if (updates.width !== undefined && updates.width > 60) {
           updates.width = 60;
         }
@@ -1620,6 +1626,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         if (
           effectiveWalls.length > 0 &&
           c.id === id &&
+          !(c.isPeninsulaConnector && c.peninsulaConnectorMode !== 'corner_blind') &&
           (c.type === 'wall' || (updates.depth !== undefined && (c.type === 'base' || c.type === 'tall' || c.variant === 'deco_hood')))
         ) {
           let bestWall: any = null;

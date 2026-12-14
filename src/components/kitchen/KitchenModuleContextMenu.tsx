@@ -14,7 +14,7 @@ import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw,
 import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish, KitchenHandleConfig } from '../../types/handle';
 import { IslandBackPanelConfigSection } from './IslandBackPanelConfigSection';
 import { DottedDepthSlider } from './DottedDepthSlider';
-import { findCornerSnapForCabinet, findPerpendicularCabinetForCorner, getCornerFillerDims } from '../../utils/kitchenCollision';
+import { findCornerSnapForCabinet, findPerpendicularCabinetForCorner, getCornerFillerDims, getPeninsulaConnectorFrame, normalizeAngleRad } from '../../utils/kitchenCollision';
 import { detectContinuousCabinetRuns } from '../../utils/countertopNesting';
 
 interface AccordionSectionProps {
@@ -1250,6 +1250,7 @@ export function KitchenModuleContextMenu({
   };
 
   const getModuleTitle = () => {
+    if (activeCabinet.isPeninsulaConnector) return 'Conexión Base Península';
     if (activeCabinet.variant?.startsWith('corner_blind')) return 'Esquinero Ciego';
     if (activeCabinet.variant === 'tall_1_door') return 'Despensa 1 Puerta Larga';
     if (activeCabinet.variant === 'tall_split_2_doors') return 'Despensa 2 Puertas (Línea Base)';
@@ -1394,6 +1395,148 @@ export function KitchenModuleContextMenu({
           onToggle={() => toggleSection('dimensions')}
           isLight={isLight}
         >
+
+          {activeCabinet.isPeninsulaConnector && (() => {
+            const frame = getPeninsulaConnectorFrame(activeCabinet);
+            const currentMode = frame.mode;
+            const currentBackSide = frame.backSide;
+            const islandCabinetsInScene = cabinets.filter((c) => c.type === 'island');
+
+            const applyConnectorConfig = (
+              nextMode: 'exterior_door' | 'exterior_open' | 'corner_blind',
+              nextBackSide: 'left' | 'right'
+            ) => {
+              const wallRot = frame.wallRot;
+              const patch: Partial<CabinetType> = {
+                isPeninsulaConnector: true,
+                peninsulaConnectorMode: nextMode,
+                peninsulaBackSide: nextBackSide,
+              };
+
+              if (nextMode === 'corner_blind') {
+                patch.variant = nextBackSide === 'left' ? 'corner_blind_left' : 'corner_blind_right';
+                patch.rotation = normalizeAngleRad(wallRot);
+                if (activeCabinet.width < 80) {
+                  patch.width = 100;
+                }
+                patch.blindWidth = activeCabinet.blindWidth || 60;
+                patch.cornerFillerFront = activeCabinet.cornerFillerFront ?? 5;
+                patch.cornerFillerReturn = activeCabinet.cornerFillerReturn ?? 5;
+              } else {
+                patch.variant = nextMode === 'exterior_open' ? 'open' : '1_door';
+                patch.rotation = normalizeAngleRad(
+                  wallRot + (nextBackSide === 'left' ? -Math.PI / 2 : Math.PI / 2)
+                );
+                if (currentMode === 'corner_blind' && activeCabinet.width > 90) {
+                  patch.width = 60;
+                }
+              }
+
+              updateCabinet(activeCabinet.id, patch);
+            };
+
+            const handleSyncIslandOrientation = () => {
+              const targetRot = frame.islandRot;
+              islandCabinetsInScene.forEach((isl) => {
+                updateCabinet(isl.id, { rotation: targetRot });
+              });
+            };
+
+            return (
+              <div className={`flex flex-col gap-2.5 p-2.5 rounded-xl border ${isLight ? 'bg-orange-50/60 border-orange-200' : 'bg-orange-500/10 border-orange-500/25'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <label className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-orange-950' : 'text-orange-300'}`}>
+                    Configuración Conexión Península
+                  </label>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${isLight ? 'bg-orange-100 text-orange-800' : 'bg-orange-500/20 text-orange-300'}`}>
+                    {currentMode === 'exterior_door' ? 'Puerta Ext.' : currentMode === 'exterior_open' ? 'Nicho' : 'Ciego'}
+                  </span>
+                </div>
+
+                {/* 1. Función del módulo de conexión */}
+                <div className="flex flex-col gap-1.5">
+                  <span className={`text-[10px] font-bold uppercase tracking-wider ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                    1. Función del Conector
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'exterior_door' as const, label: 'Puerta Ext.' },
+                      { id: 'exterior_open' as const, label: 'Nicho Abierto' },
+                      { id: 'corner_blind' as const, label: 'Esquinero' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => applyConnectorConfig(opt.id, currentBackSide)}
+                        className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                          currentMode === opt.id
+                            ? 'bg-orange-500 text-black shadow-xs font-extrabold'
+                            : isLight
+                              ? 'bg-white text-slate-700 border border-slate-200 hover:border-orange-500'
+                              : 'bg-white/5 text-slate-300 border border-white/10 hover:border-orange-500/50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. Definición de trasera de la península */}
+                <div className="flex flex-col gap-1.5">
+                  <span className={`text-[10px] font-bold uppercase tracking-wider ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                    2. Trasera de la Península (Lado Barra)
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => applyConnectorConfig(currentMode, 'left')}
+                      className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                        currentBackSide === 'left'
+                          ? 'bg-orange-500 text-black shadow-xs font-extrabold'
+                          : isLight
+                            ? 'bg-white text-slate-700 border border-slate-200 hover:border-orange-500'
+                            : 'bg-white/5 text-slate-300 border border-white/10 hover:border-orange-500/50'
+                      }`}
+                    >
+                      Trasera Izquierda
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyConnectorConfig(currentMode, 'right')}
+                      className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                        currentBackSide === 'right'
+                          ? 'bg-orange-500 text-black shadow-xs font-extrabold'
+                          : isLight
+                            ? 'bg-white text-slate-700 border border-slate-200 hover:border-orange-500'
+                            : 'bg-white/5 text-slate-300 border border-white/10 hover:border-orange-500/50'
+                      }`}
+                    >
+                      Trasera Derecha
+                    </button>
+                  </div>
+                  <p className={`text-[10px] leading-snug ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                    Define qué cara queda como trasera vista de la península. Los módulos <strong>Isla</strong> que insertes o acerques se acoplarán a 90° respetando esta orientación sin rotarse contra el muro.
+                  </p>
+                </div>
+
+                {islandCabinetsInScene.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleSyncIslandOrientation}
+                    className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+                      isLight
+                        ? 'bg-white hover:bg-orange-100 text-orange-900 border-orange-300'
+                        : 'bg-white/5 hover:bg-orange-500/20 text-orange-300 border-orange-500/30'
+                    }`}
+                  >
+                    <RefreshCw size={12} />
+                    <span>Sincronizar Trasera en Módulos Isla ({islandCabinetsInScene.length})</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {(activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind' || activeCabinet.variant?.startsWith('wall_corner_blind')) && (
             <div className={`flex flex-col gap-2 p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/30 border-white/5'}`}>
@@ -1568,6 +1711,8 @@ export function KitchenModuleContextMenu({
               label={
                 activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind'
                   ? 'Ancho Total Módulo (Ciego + Puerta)'
+                  : activeCabinet.isPeninsulaConnector
+                  ? 'Ancho (Proyección desde Muro)'
                   : activeCabinet.variant === 'tall_terminal_shelves'
                   ? 'Ancho (Largo Lateral / Cubre Muro)'
                   : 'Ancho'
@@ -1580,6 +1725,7 @@ export function KitchenModuleContextMenu({
                 activeCabinet.variant?.includes('wine_rack') ? 15 :
                 activeCabinet.variant?.startsWith('wall_corner_blind') ? 60 :
                 (activeCabinet.variant?.startsWith('corner_blind') ? 80 :
+                 activeCabinet.isPeninsulaConnector ? 55 :
                  ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors')
                   ? (countertopConfig.sinkModel === 'alfa_twoc_f5858a' && (!countertopConfig.sinkCabinetId || countertopConfig.sinkCabinetId === activeCabinet.id) ? 90 : 80)
                   : ((activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 80 : 30)))
@@ -1591,6 +1737,7 @@ export function KitchenModuleContextMenu({
                 activeCabinet.variant?.includes('wine_rack') ? 65 :
                 activeCabinet.variant?.startsWith('wall_corner_blind') ? 100 :
                 activeCabinet.variant?.startsWith('corner_blind') ? 160 :
+                activeCabinet.isPeninsulaConnector ? 90 :
                 (activeCabinet.variant === '1_door' ||
                  activeCabinet.variant === '1_door_1_drawer' ||
                  activeCabinet.variant === 'tall_1_door' ||
@@ -1641,9 +1788,15 @@ export function KitchenModuleContextMenu({
             {/* Profundidad */}
             <DimensionMmControl
               isLight={isLight}
-              label={activeCabinet.variant === 'tall_terminal_shelves' ? 'Profundidad de Repisas (Saliente)' : 'Profundidad'}
+              label={
+                activeCabinet.isPeninsulaConnector && activeCabinet.peninsulaConnectorMode !== 'corner_blind'
+                  ? 'Fondo (Ancho de Península)'
+                  : activeCabinet.variant === 'tall_terminal_shelves'
+                  ? 'Profundidad de Repisas (Saliente)'
+                  : 'Profundidad'
+              }
               valueCm={activeCabinet.depth}
-              minCm={activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))}
+              minCm={activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25)))))}
               maxCm={activeCabinet.variant === 'wall_hood_new_flow' ? 40 : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80)))}
               stepMm={1}
               onChangeCm={(val) => updateCabinet(activeCabinet.id, { depth: val })}
