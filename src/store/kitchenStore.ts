@@ -2763,14 +2763,29 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       architecturalElements: [],
       activeArchElementId: null,
       draggingArchElementId: null,
+      draggingCabinetId: null,
+      draggingWallId: null,
+      draggingAuxCountertopId: null,
       walls: defaultWalls,
       roomConfig: defaultRoom,
       wallColor: '#E2E8F0',
       floorType: 'ceramic_white_60x60',
+      spaceDecoration: {
+        floorZones: [
+          { id: 'floor_zone_1', name: 'Zona Principal / Completa', areaPercentage: 100 }
+        ],
+        wallDecorations: {},
+      },
+      activeDecoWallId: null,
+      isWallDecoTabOpen: false,
       toolMode: 'select',
       viewMode: '3d',
       showSocle: false,
+      socleFinish: 'aluminum',
+      socleHeight: 10,
       golaSystem: 'none',
+      golaIncompatibilityAlert: null,
+      auxIslandFlushAlert: null,
       drawingStart: null,
       countertopConfig: DEFAULT_COUNTERTOP_CONFIG,
       islandBackConfig: DEFAULT_ISLAND_BACK_CONFIG,
@@ -2782,6 +2797,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       showMep: true,
       showMepClashes: true,
       showMepDimensions: true,
+      history: [],
+      future: [],
     });
   },
 };
