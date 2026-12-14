@@ -148,7 +148,7 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
         geometry={floorGeometry}
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0.05, 0]}
-        receiveShadow
+        receiveShadow={!is2D}
         onPointerDown={(e) => {
           if (onPointerDown) {
             onPointerDown(e);
@@ -161,17 +161,31 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
           }
         }}
       >
-        <meshStandardMaterial
-          map={floorTexture || undefined}
-          color={is2D ? '#f8fafc' : (floorTexture ? '#ffffff' : currentFloorOption.primaryColor)}
-          roughness={is2D ? 1.0 : currentFloorOption.roughness}
-          metalness={is2D ? 0.0 : currentFloorOption.metalness}
-          polygonOffset={true}
-          polygonOffsetFactor={-1}
-          polygonOffsetUnits={-1}
-          depthWrite={true}
-          side={THREE.DoubleSide}
-        />
+        {is2D ? (
+          <meshBasicMaterial
+            key="floor-2d"
+            color="#f8fafc"
+            toneMapped={false}
+            polygonOffset={true}
+            polygonOffsetFactor={-1}
+            polygonOffsetUnits={-1}
+            depthWrite={true}
+            side={THREE.DoubleSide}
+          />
+        ) : (
+          <meshStandardMaterial
+            key="floor-3d"
+            map={floorTexture || undefined}
+            color={floorTexture ? '#ffffff' : currentFloorOption.primaryColor}
+            roughness={currentFloorOption.roughness}
+            metalness={currentFloorOption.metalness}
+            polygonOffset={true}
+            polygonOffsetFactor={-1}
+            polygonOffsetUnits={-1}
+            depthWrite={true}
+            side={THREE.DoubleSide}
+          />
+        )}
       </mesh>
 
       {/* Contorno perimetral nítido en modo 2D */}

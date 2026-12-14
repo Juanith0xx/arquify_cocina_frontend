@@ -1872,7 +1872,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
       <ambientLight intensity={isLight ? 0.65 : 0.55} />
       <directionalLight
         position={[200, 350, 250]}
-        castShadow
+        castShadow={!is2D}
         intensity={1.1}
         shadow-mapSize={[2048, 2048]}
         shadow-bias={-0.0001}
@@ -1944,21 +1944,14 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
 
       <group name="kitchenGroup">
         {/* Ground Plane (fondo exterior separado verticalmente para evitar z-fighting, ampliado a 200m x 200m) */}
-        <mesh name="groundPlane" rotation={[-Math.PI/2, 0, 0]} position={[0, -1, 0]} receiveShadow onPointerDown={handlePointerDown}>
+        <mesh name="groundPlane" rotation={[-Math.PI/2, 0, 0]} position={[0, -1, 0]} receiveShadow={!is2D} onPointerDown={handlePointerDown}>
           <planeGeometry args={[20000, 20000]} />
-          <meshStandardMaterial color={isLight ? '#cbd5e1' : '#1e2022'} roughness={0.9} />
+          {is2D ? (
+            <meshBasicMaterial key="ground-2d" color={isLight ? '#e2e8f0' : '#1a1a1a'} toneMapped={false} />
+          ) : (
+            <meshStandardMaterial key="ground-3d" color={isLight ? '#cbd5e1' : '#1e2022'} roughness={0.9} />
+          )}
         </mesh>
-        
-        {is2D && (
-          <Grid 
-            position={[0, 0.1, 0]} 
-            args={[20000, 20000]} 
-            infiniteGrid 
-            fadeDistance={10000} 
-            sectionColor={isLight ? '#94a3b8' : '#666'} 
-            cellColor={isLight ? '#cbd5e1' : '#333'} 
-          />
-        )}
 
         <RoomFloorAndDimensions onPointerDown={handlePointerDown} />
         {effectiveWalls.map((wall, idx) => <Wall key={wall.id} {...wall} index={idx} onPlacePointerDown={handlePointerDown} />)}
