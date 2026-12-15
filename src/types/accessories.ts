@@ -1,6 +1,6 @@
 import type { CabinetType } from '../store/kitchenStore';
 
-export type CabinetAccessoryId = 'dph_trash_bin_40l';
+export type CabinetAccessoryId = 'dph_trash_bin_40l' | 'dph_corner_carousel_270';
 
 export interface CabinetAccessoryFloorDrillingSpec {
   /** Distancia desde el costado opuesto a las bisagras hasta el primer riel (mm) */
@@ -39,13 +39,32 @@ export interface CabinetAccessorySpec {
   minInnerWidthMm: number;
   minInnerDepthMm: number;
   minInnerHeightMm: number;
+  /** Altura interior máxima admitida (ej. eje telescópico regulable 560–790 mm) */
+  maxInnerHeightMm?: number;
   recommendedMinOuterWidthMm: number;
+  /** Profundidad total exterior mínima del módulo (ej. 800 mm en esquinero en L) */
+  recommendedMinOuterDepthMm?: number;
+  /** Profundidad mínima de cada brazo colindante en módulos esquineros en L (ej. 500 mm) */
+  recommendedMinArmDepthMm?: number;
+  /** Altura mínima recomendada del casco sin patas (ej. 600 mm en ficha técnica) */
+  recommendedMinCarcassHeightMm?: number;
+  /** Grupo de exclusión mutua: impide instalar dos mecanismos incompatibles a la vez */
+  exclusiveGroup?: string;
   /** Al activarse, limpia las repisas interiores a 0 para evitar colisión física */
   clearsInteriorShelves: boolean;
   /** Clave en openElements para animar/extraer el accesorio en 3D */
   openElementKey?: string;
   /** Etiqueta para el control de apertura/extracción en Modo Individual */
   openElementLabel?: string;
+  /** Etiquetas personalizadas del botón de prueba 3D en la tarjeta del accesorio */
+  openActionLabels?: {
+    open: string;
+    close: string;
+  };
+  /** Mensaje cuando las medidas cumplen la ficha técnica */
+  compatibleMessage?: string;
+  /** Viñetas técnicas mostradas cuando el accesorio está instalado */
+  installedSummaryLines?: string[];
   /** Patrón de perforaciones CNC en el piso del módulo (ficha técnica Hinge Door Type) */
   cncFloorDrilling?: CabinetAccessoryFloorDrillingSpec;
 }
@@ -86,6 +105,46 @@ export const CABINET_ACCESSORY_CATALOG: CabinetAccessorySpec[] = [
       pilotDepthMm: 10,
     },
   },
+  {
+    id: 'dph_corner_carousel_270',
+    supplyId: 'dph-rotonda-esquinera-270-antracita',
+    sku: 'ROT270-ANT',
+    name: 'Rotonda Esquinera Antracita 270° (2 Bandejas Giratorias)',
+    shortLabel: 'Rotonda Esquinera 270° Antracita',
+    description:
+      'Rotonda esquinera giratoria de 270° para muebles bajos en L con eje central regulable (560–790 mm) y 2 bandejas independientes en acero y MDF antracita (hasta 12 kg por bandeja, reversible).',
+    supplier: 'DPH',
+    priceClp: 76950,
+    categoryLabel: 'Accesorios Esquineros',
+    compatibleCabinetTypes: ['base'],
+    compatibleVariants: ['corner_l', 'base_corner_l'],
+    dimensionsMm: {
+      width: 710,
+      depth: 500,
+      height: 560,
+    },
+    minInnerWidthMm: 710,
+    minInnerDepthMm: 710,
+    minInnerHeightMm: 560,
+    maxInnerHeightMm: 790,
+    recommendedMinOuterWidthMm: 800,
+    recommendedMinOuterDepthMm: 800,
+    recommendedMinArmDepthMm: 500,
+    recommendedMinCarcassHeightMm: 600,
+    exclusiveGroup: 'corner_l_mechanism',
+    clearsInteriorShelves: true,
+    openElementKey: 'acc-corner-carousel-270',
+    openElementLabel: 'Rotonda Esquinera 270°',
+    openActionLabels: {
+      open: 'Rotar Rotonda 270° en 3D',
+      close: 'Volver Rotonda a Posición',
+    },
+    compatibleMessage: 'Dimensiones del esquinero en L compatibles con ficha técnica DPH (270°).',
+    installedSummaryLines: [
+      'Repisa interior en L omitida del 3D y del despiece (BOM).',
+      'Eje central telescópico regulable 560–790 mm · 2 bandejas antracita (12 kg c/u) · reversible.',
+    ],
+  },
 ];
 
 export function getAccessorySpecById(id: string): CabinetAccessorySpec | undefined {
@@ -119,6 +178,91 @@ export interface AccessoryFitValidation {
   issues: string[];
 }
 
+export interface AccessoryDimensionBoundsMm {
+  minWidthMm?: number;
+  minWidthSpec?: CabinetAccessorySpec;
+  minDepthMm?: number;
+  minDepthSpec?: CabinetAccessorySpec;
+  minLeftArmDepthMm?: number;
+  minLeftArmDepthSpec?: CabinetAccessorySpec;
+  minRightArmDepthMm?: number;
+  minRightArmDepthSpec?: CabinetAccessorySpec;
+  minHeightMm?: number;
+  minHeightSpec?: CabinetAccessorySpec;
+  maxHeightMm?: number;
+  maxHeightSpec?: CabinetAccessorySpec;
+}
+
+export function getAccessoryDimensionBoundsMm(
+  cab: Partial<CabinetType> | undefined,
+  thicknessMm = 18,
+  socleHeightMm = 100
+): AccessoryDimensionBoundsMm {
+  if (!cab || !Array.isArray(cab.accessories) || cab.accessories.length === 0) {
+    return {};
+  }
+  const isBaseOrIsland = cab.type === 'base' || cab.type === 'island';
+  const legsMm = isBaseOrIsland ? socleHeightMm : 0;
+  const bounds: AccessoryDimensionBoundsMm = {};
+
+  cab.accessories.forEach((accId) => {
+    const spec = getAccessorySpecById(accId);
+    if (!spec) return;
+
+    const reqMinWidthMm = Math.max(
+      spec.recommendedMinOuterWidthMm,
+      spec.minInnerWidthMm + thicknessMm * 2
+    );
+    if (bounds.minWidthMm === undefined || reqMinWidthMm > bounds.minWidthMm) {
+      bounds.minWidthMm = reqMinWidthMm;
+      bounds.minWidthSpec = spec;
+    }
+
+    if (spec.recommendedMinOuterDepthMm !== undefined) {
+      const reqMinDepthMm = Math.max(
+        spec.recommendedMinOuterDepthMm,
+        spec.minInnerDepthMm + thicknessMm * 2
+      );
+      if (bounds.minDepthMm === undefined || reqMinDepthMm > bounds.minDepthMm) {
+        bounds.minDepthMm = reqMinDepthMm;
+        bounds.minDepthSpec = spec;
+      }
+    }
+
+    if (spec.recommendedMinArmDepthMm !== undefined) {
+      const reqArmMm = spec.recommendedMinArmDepthMm;
+      if (bounds.minLeftArmDepthMm === undefined || reqArmMm > bounds.minLeftArmDepthMm) {
+        bounds.minLeftArmDepthMm = reqArmMm;
+        bounds.minLeftArmDepthSpec = spec;
+      }
+      if (bounds.minRightArmDepthMm === undefined || reqArmMm > bounds.minRightArmDepthMm) {
+        bounds.minRightArmDepthMm = reqArmMm;
+        bounds.minRightArmDepthSpec = spec;
+      }
+    }
+
+    const reqMinCarcassMm = Math.max(
+      spec.recommendedMinCarcassHeightMm || 0,
+      spec.minInnerHeightMm + thicknessMm * 2
+    );
+    const reqMinHeightMm = reqMinCarcassMm + legsMm;
+    if (bounds.minHeightMm === undefined || reqMinHeightMm > bounds.minHeightMm) {
+      bounds.minHeightMm = reqMinHeightMm;
+      bounds.minHeightSpec = spec;
+    }
+
+    if (spec.maxInnerHeightMm !== undefined) {
+      const reqMaxHeightMm = spec.maxInnerHeightMm + thicknessMm * 2 + legsMm;
+      if (bounds.maxHeightMm === undefined || reqMaxHeightMm < bounds.maxHeightMm) {
+        bounds.maxHeightMm = reqMaxHeightMm;
+        bounds.maxHeightSpec = spec;
+      }
+    }
+  });
+
+  return bounds;
+}
+
 export function validateAccessoryFitForCabinet(
   spec: CabinetAccessorySpec,
   cab: Partial<CabinetType>,
@@ -129,25 +273,60 @@ export function validateAccessoryFitForCabinet(
   const hCm = Number(cab.height) || 0;
   const dCm = Number(cab.depth) || 0;
   const isBaseOrIsland = cab.type === 'base' || cab.type === 'island';
+  const isCornerL = cab.variant === 'corner_l' || cab.variant === 'base_corner_l';
   const bodyHCm = Math.max(0, hCm - (isBaseOrIsland ? legsHeightCm : 0));
 
   // Luz interior real descontando laterales, puerta frontal + trasera y piso
+  const outerWidthMm = Math.round(wCm * 10);
+  const outerDepthMm = Math.round(dCm * 10);
+  const carcassHeightMm = Math.round(bodyHCm * 10);
   const innerWidthMm = Math.max(0, Math.round((wCm - thicknessCm * 2) * 10));
   const backAllowanceCm = cab.backThickness ? cab.backThickness / 10 : 1.8;
-  const innerDepthMm = Math.max(0, Math.round((dCm - thicknessCm - backAllowanceCm) * 10));
+  const innerDepthMm = isCornerL
+    ? Math.max(0, Math.round((dCm - thicknessCm * 2) * 10))
+    : Math.max(0, Math.round((dCm - thicknessCm - backAllowanceCm) * 10));
   const innerHeightMm = Math.max(0, Math.round((bodyHCm - thicknessCm * 2) * 10));
 
   const issues: string[] = [];
-  if (innerWidthMm < spec.minInnerWidthMm) {
+  if (outerWidthMm < spec.recommendedMinOuterWidthMm || innerWidthMm < spec.minInnerWidthMm) {
     issues.push(
-      `Ancho interior ${innerWidthMm} mm < mínimo ${spec.minInnerWidthMm} mm (módulo ≥ ${spec.recommendedMinOuterWidthMm} mm)`
+      isCornerL
+        ? `Largo muro fondo ${outerWidthMm} mm < mínimo ${spec.recommendedMinOuterWidthMm} mm`
+        : `Ancho interior ${innerWidthMm} mm < mínimo ${spec.minInnerWidthMm} mm (módulo ≥ ${spec.recommendedMinOuterWidthMm} mm)`
     );
   }
-  if (innerDepthMm < spec.minInnerDepthMm) {
+  if (spec.recommendedMinOuterDepthMm !== undefined && outerDepthMm < spec.recommendedMinOuterDepthMm) {
+    issues.push(
+      `Largo muro izquierdo ${outerDepthMm} mm < mínimo ${spec.recommendedMinOuterDepthMm} mm`
+    );
+  } else if (innerDepthMm < spec.minInnerDepthMm) {
     issues.push(`Fondo interior ${innerDepthMm} mm < mínimo ${spec.minInnerDepthMm} mm`);
   }
-  if (innerHeightMm < spec.minInnerHeightMm) {
+  if (isCornerL && spec.recommendedMinArmDepthMm !== undefined) {
+    const leftArmMm = Math.round(((cab.cornerLeftDepth && cab.cornerLeftDepth > 0 ? cab.cornerLeftDepth : 60)) * 10);
+    const rightArmMm = Math.round(((cab.cornerRightDepth && cab.cornerRightDepth > 0 ? cab.cornerRightDepth : 60)) * 10);
+    if (leftArmMm < spec.recommendedMinArmDepthMm) {
+      issues.push(
+        `Profundidad brazo izquierdo ${leftArmMm} mm < mínimo ${spec.recommendedMinArmDepthMm} mm`
+      );
+    }
+    if (rightArmMm < spec.recommendedMinArmDepthMm) {
+      issues.push(
+        `Profundidad brazo derecho ${rightArmMm} mm < mínimo ${spec.recommendedMinArmDepthMm} mm`
+      );
+    }
+  }
+  if (spec.recommendedMinCarcassHeightMm !== undefined && carcassHeightMm < spec.recommendedMinCarcassHeightMm) {
+    issues.push(
+      `Alto de casco ${carcassHeightMm} mm < mínimo recomendado ${spec.recommendedMinCarcassHeightMm} mm`
+    );
+  } else if (innerHeightMm < spec.minInnerHeightMm) {
     issues.push(`Altura interior ${innerHeightMm} mm < mínimo ${spec.minInnerHeightMm} mm`);
+  }
+  if (spec.maxInnerHeightMm !== undefined && innerHeightMm > spec.maxInnerHeightMm) {
+    issues.push(
+      `Altura interior ${innerHeightMm} mm > máximo eje central ${spec.maxInnerHeightMm} mm`
+    );
   }
 
   return {

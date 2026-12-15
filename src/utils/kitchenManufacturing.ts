@@ -1214,30 +1214,36 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
             edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
             notes: 'Hoja secundaria articulada solidaria con bisagra de rincón bi-fold'
         });
-        parts.push({
-            name: `Repisa en L - Tramo Principal ${cabName}`,
-            moduleId: cab.id,
-            moduleIndex: index,
-            qty: 1,
-            length: (w - 30 - 2) * 10,
-            width: stdShelfDepthMm,
-            thickness: thickness * 10,
-            material: cab.shelfColor || state.structureColor,
-            edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: 'Tramo A de repisa continua a escuadra'
-        });
-        parts.push({
-            name: `Repisa en L - Retorno Escuadra ${cabName}`,
-            moduleId: cab.id,
-            moduleIndex: index,
-            qty: 1,
-            length: (30 - 2) * 10,
-            width: Math.round((effectiveDepth - 30 - 2.2) * 10),
-            thickness: thickness * 10,
-            material: cab.shelfColor || state.structureColor,
-            edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: 'Tramo B de repisa continua a escuadra'
-        });
+        const clearsCornerLShelf =
+            cab.shelvesCount === 0 ||
+            (Array.isArray(cab.accessories) &&
+                cab.accessories.some((accId) => getAccessorySpecById(accId)?.clearsInteriorShelves));
+        if (!clearsCornerLShelf) {
+            parts.push({
+                name: `Repisa en L - Tramo Principal ${cabName}`,
+                moduleId: cab.id,
+                moduleIndex: index,
+                qty: 1,
+                length: (w - 30 - 2) * 10,
+                width: stdShelfDepthMm,
+                thickness: thickness * 10,
+                material: cab.shelfColor || state.structureColor,
+                edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
+                notes: 'Tramo A de repisa continua a escuadra'
+            });
+            parts.push({
+                name: `Repisa en L - Retorno Escuadra ${cabName}`,
+                moduleId: cab.id,
+                moduleIndex: index,
+                qty: 1,
+                length: (30 - 2) * 10,
+                width: Math.round((effectiveDepth - 30 - 2.2) * 10),
+                thickness: thickness * 10,
+                material: cab.shelfColor || state.structureColor,
+                edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
+                notes: 'Tramo B de repisa continua a escuadra'
+            });
+        }
     } else if (cab.variant === 'tall_oven_vent') {
         const baseH = 70;
         const ovenH = 60;

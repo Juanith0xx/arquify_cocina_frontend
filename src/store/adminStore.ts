@@ -767,6 +767,21 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     notes: 'Proveedor DPH · SKU DB20AS · Incluye 6 tornillos M4×25 para fijación a piso · Valor con IVA incluido'
   },
 
+  {
+    id: 'dph-rotonda-esquinera-270-antracita',
+    category: 'herrajes',
+    name: 'ROTONDA ESQUINERA ANTRACITA 270° (2 BANDEJAS GIRATORIAS)',
+    code: 'ROT270-ANT',
+    spec: 'Rotonda esquinera giratoria 270° con eje central regulable en altura (560–790 mm) y 2 bandejas independientes en acero y MDF color antracita (hasta 12 kg/bandeja, reversible). Módulo mín. 800×800×600 mm, prof. brazo ≥ 500 mm. Valor c/IVA $76.950',
+    unit: 'Unid.',
+    priceClp: 76950,
+    providerNetPriceClp: 64664,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 30,
+    notes: 'Proveedor DPH · Ref. ROT270-ANT · Incluye 2 cestas, tubo largo y corto de acero, 2 piezas plásticas, 2 pasadores largos, posicionador y 10 tornillos autorroscantes · Valor con IVA incluido'
+  },
+
   // Cubiertas y Marmolería Qstone / SYSPROTEC (Cuarzos & Sinterizados Oficiales)
   {
     id: 'qs-pure-white-18',

@@ -18,6 +18,7 @@ import { BarStoolDecoration } from './decoration/BarStoolDecoration';
 import { KitchenHandle3D } from './KitchenHandle3D';
 import { GolaCornerJoint3D } from './GolaCornerJoint3D';
 import { PullOutTrashBin40L3D } from './PullOutTrashBin40L3D';
+import { CornerCarousel270_3D } from './CornerCarousel270_3D';
 import { hasCabinetAccessory } from '../../types/accessories';
 import { getResolvedCabinetShelfElevations, getDrawerBottomSpecs } from '../../utils/kitchenManufacturing';
 import { findPerpendicularCabinetForCorner, getCornerFillerDims, isCornerBlindVariant } from '../../utils/kitchenCollision';
@@ -4232,21 +4233,37 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         </mesh>
                      </group>
                   )}
-                  {/* Repisa interior en L continua retranqueada sin traslape ni cruce con puertas */}
-                  <group position={[0, legsHeight + cabH / 2, 0]}>
-                     <Board
-                        position={[(shMinX + shInnerX) / 2, 0, (shMinZ + shMaxZ) / 2]}
-                        args={[sh1W, thickness, sh1D]}
-                        {...parseColor(cShelves, shelfMaterial)}
-                        assemblyPartKey="shelf_l_main"
+                  {/* Repisa interior en L continua retranqueada (se omite si hay accesorio interior como Rotonda 270°) */}
+                  {!(type === 'base' && hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270')) && shelvesCount !== 0 && (
+                     <group position={[0, legsHeight + cabH / 2, 0]}>
+                        <Board
+                           position={[(shMinX + shInnerX) / 2, 0, (shMinZ + shMaxZ) / 2]}
+                           args={[sh1W, thickness, sh1D]}
+                           {...parseColor(cShelves, shelfMaterial)}
+                           assemblyPartKey="shelf_l_main"
+                        />
+                        <Board
+                           position={[(shInnerX + shMaxX) / 2, 0, (shMinZ + shInnerZ) / 2]}
+                           args={[sh2W, thickness, sh2D]}
+                           {...parseColor(cShelves, shelfMaterial)}
+                           assemblyPartKey="shelf_l_return"
+                        />
+                     </group>
+                  )}
+
+                  {/* Accesorios Interiores Esquinero en L (Rotonda Esquinera Antracita 270° DPH) */}
+                  {type === 'base' && hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270') && (
+                     <CornerCarousel270_3D
+                        width={width}
+                        depth={depth}
+                        innerCarcassX={innerCarcassX}
+                        innerCarcassZ={innerCarcassZ}
+                        thickness={thickness}
+                        floorTopY={legsHeight + thickness}
+                        ceilingBottomY={legsHeight + cabH - thickness}
+                        isOpen={isElementOpen('acc-corner-carousel-270')}
                      />
-                     <Board
-                        position={[(shInnerX + shMaxX) / 2, 0, (shMinZ + shInnerZ) / 2]}
-                        args={[sh2W, thickness, sh2D]}
-                        {...parseColor(cShelves, shelfMaterial)}
-                        assemblyPartKey="shelf_l_return"
-                     />
-                  </group>
+                  )}
 
                   {/* Puertas Bi-Fold Articuladas de 90° con cinemática precisa Blum y hojas independientes */}
                   <AnimatedBiFoldCornerLDoors

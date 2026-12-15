@@ -4,6 +4,7 @@ import { useStore, PartType } from '../../store';
 import { useAdminStore, isSupplyOfferValid, getEffectiveSupplyPrice } from '../../store/adminStore';
 import {
   CabinetAccessorySpec,
+  getAccessoryDimensionBoundsMm,
   getAccessorySpecById,
   getCompatibleAccessoriesForCabinet,
   hasCabinetAccessory,
@@ -113,6 +114,8 @@ interface DimensionMmControlProps {
   isLight: boolean;
   clampMinCm?: number;
   onMinLimitBlocked?: (attemptedMm: number, minAllowedMm: number) => void;
+  clampMaxCm?: number;
+  onMaxLimitBlocked?: (attemptedMm: number, maxAllowedMm: number) => void;
 }
 
 function DimensionMmControl({
@@ -124,12 +127,15 @@ function DimensionMmControl({
   onChangeCm,
   isLight,
   clampMinCm,
-  onMinLimitBlocked
+  onMinLimitBlocked,
+  clampMaxCm,
+  onMaxLimitBlocked
 }: DimensionMmControlProps) {
   const valueMm = Math.round((valueCm || 0) * 10);
   const minMm = Math.round(minCm * 10);
   const maxMm = Math.round(maxCm * 10);
   const clampMinMm = clampMinCm !== undefined ? Math.max(minMm, Math.round(clampMinCm * 10)) : minMm;
+  const clampMaxMm = clampMaxCm !== undefined ? Math.min(maxMm, Math.round(clampMaxCm * 10)) : maxMm;
   const [localText, setLocalText] = useState(String(valueMm));
   const isFocused = useRef(false);
 
@@ -147,6 +153,12 @@ function DimensionMmControl({
         onChangeCm(clampMinMm / 10);
         setLocalText(String(clampMinMm));
         onMinLimitBlocked?.(rounded, clampMinMm);
+        return;
+      }
+      if (clampMaxCm !== undefined && rounded > clampMaxMm) {
+        onChangeCm(clampMaxMm / 10);
+        setLocalText(String(clampMaxMm));
+        onMaxLimitBlocked?.(rounded, clampMaxMm);
         return;
       }
       const clampedMm = Math.max(minMm, Math.min(maxMm, rounded));
@@ -175,7 +187,7 @@ function DimensionMmControl({
             onChange={(e) => {
               setLocalText(e.target.value);
               const parsed = parseFloat(e.target.value);
-              if (!isNaN(parsed) && parsed >= clampMinMm && parsed <= maxMm) {
+              if (!isNaN(parsed) && parsed >= clampMinMm && parsed <= clampMaxMm) {
                 onChangeCm(parsed / 10);
               }
             }}
@@ -187,6 +199,12 @@ function DimensionMmControl({
                 if (!isNaN(curr) && curr <= clampMinMm) {
                   e.preventDefault();
                   onMinLimitBlocked?.(Math.round(curr - stepMm), clampMinMm);
+                }
+              } else if (e.key === 'ArrowUp' && clampMaxCm !== undefined) {
+                const curr = parseFloat(localText);
+                if (!isNaN(curr) && curr >= clampMaxMm) {
+                  e.preventDefault();
+                  onMaxLimitBlocked?.(Math.round(curr + stepMm), clampMaxMm);
                 }
               }
             }}
@@ -213,6 +231,14 @@ function DimensionMmControl({
             }
             setLocalText(String(clampMinMm));
             onMinLimitBlocked?.(newMm, clampMinMm);
+            return;
+          }
+          if (clampMaxCm !== undefined && newMm > clampMaxMm) {
+            if (valueMm !== clampMaxMm) {
+              onChangeCm(clampMaxMm / 10);
+            }
+            setLocalText(String(clampMaxMm));
+            onMaxLimitBlocked?.(newMm, clampMaxMm);
             return;
           }
           onChangeCm(newMm / 10);
@@ -260,11 +286,13 @@ export function KitchenModuleContextMenu({
   const [targetZone, setTargetZone] = useState<PartType>('doors');
   const [moduleStockAlert, setModuleStockAlert] = useState<{ textureName: string; stock: number } | null>(null);
   const [accessoryWidthAlert, setAccessoryWidthAlert] = useState<{
-    mode: 'reduce_blocked' | 'install_blocked';
+    mode: 'reduce_blocked' | 'exceed_blocked' | 'install_blocked';
     accessoryName: string;
     accessoryWidthMm: number;
     minOuterWidthMm: number;
     currentWidthMm?: number;
+    dimensionLabel?: string;
+    issues?: string[];
   } | null>(null);
   const [selectedDoorSection, setSelectedDoorSection] = useState<'lower' | 'upper'>('lower');
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -677,7 +705,15 @@ export function KitchenModuleContextMenu({
     newLeftDepth?: number;
     newRightDepth?: number;
   }) => {
-    const MIN_WING_D = 35;
+    const accBounds = getAccessoryDimensionBoundsMm(
+      activeCabinet,
+      Math.round((globalStore.thickness || 1.8) * 10),
+      Math.round((useKitchenStore.getState().socleHeight ?? 10) * 10)
+    );
+    const MIN_LEFT_WING_D = accBounds.minLeftArmDepthMm ? Math.max(35, accBounds.minLeftArmDepthMm / 10) : 35;
+    const MIN_RIGHT_WING_D = accBounds.minRightArmDepthMm ? Math.max(35, accBounds.minRightArmDepthMm / 10) : 35;
+    const MIN_ACC_W = accBounds.minWidthMm ? accBounds.minWidthMm / 10 : 0;
+    const MIN_ACC_D = accBounds.minDepthMm ? accBounds.minDepthMm / 10 : 0;
     const MAX_WING_D = 70;
     const MIN_LEAF_W = 20;
     const MAX_LEAF_W = 55;
@@ -694,29 +730,29 @@ export function KitchenModuleContextMenu({
     let nextD = activeCabinet.depth;
 
     if (updates.newLeftDepth !== undefined) {
-      nextLeftD = round1(Math.max(MIN_WING_D, Math.min(MAX_WING_D, updates.newLeftDepth)));
-      const minW = round1(nextLeftD + MIN_LEAF_W);
+      nextLeftD = round1(Math.max(MIN_LEFT_WING_D, Math.min(MAX_WING_D, updates.newLeftDepth)));
+      const minW = round1(Math.max(MIN_ACC_W, nextLeftD + MIN_LEAF_W));
       const maxW = round1(Math.min(MAX_OVERALL, nextLeftD + MAX_LEAF_W));
       if (nextW < minW) nextW = minW;
       if (nextW > maxW) nextW = maxW;
     }
 
     if (updates.newRightDepth !== undefined) {
-      nextRightD = round1(Math.max(MIN_WING_D, Math.min(MAX_WING_D, updates.newRightDepth)));
-      const minD = round1(nextRightD + MIN_LEAF_W);
+      nextRightD = round1(Math.max(MIN_RIGHT_WING_D, Math.min(MAX_WING_D, updates.newRightDepth)));
+      const minD = round1(Math.max(MIN_ACC_D, nextRightD + MIN_LEAF_W));
       const maxD = round1(Math.min(MAX_OVERALL, nextRightD + MAX_LEAF_W));
       if (nextD < minD) nextD = minD;
       if (nextD > maxD) nextD = maxD;
     }
 
     if (updates.newWidth !== undefined) {
-      const minW = round1(nextLeftD + MIN_LEAF_W);
+      const minW = round1(Math.max(MIN_ACC_W, nextLeftD + MIN_LEAF_W));
       const maxW = round1(Math.min(MAX_OVERALL, nextLeftD + MAX_LEAF_W));
       nextW = round1(Math.max(minW, Math.min(maxW, updates.newWidth)));
     }
 
     if (updates.newDepth !== undefined) {
-      const minD = round1(nextRightD + MIN_LEAF_W);
+      const minD = round1(Math.max(MIN_ACC_D, nextRightD + MIN_LEAF_W));
       const maxD = round1(Math.min(MAX_OVERALL, nextRightD + MAX_LEAF_W));
       nextD = round1(Math.max(minD, Math.min(maxD, updates.newDepth)));
     }
@@ -1074,24 +1110,15 @@ export function KitchenModuleContextMenu({
   const currentSocleHeightCm = useKitchenStore.getState().socleHeight ?? 10;
   const currentThicknessMm = Math.round((globalStore.thickness || 1.8) * 10);
 
-  const activeAccessoryMinWidth = (() => {
-    if (!activeCabinet.accessories || activeCabinet.accessories.length === 0) return null;
-    let maxMinMm = 0;
-    let limitingSpec: CabinetAccessorySpec | null = null;
-    activeCabinet.accessories.forEach((accId) => {
-      const spec = getAccessorySpecById(accId);
-      if (!spec) return;
-      const requiredOuterMm = Math.max(
-        spec.recommendedMinOuterWidthMm,
-        spec.minInnerWidthMm + currentThicknessMm * 2
-      );
-      if (requiredOuterMm > maxMinMm) {
-        maxMinMm = requiredOuterMm;
-        limitingSpec = spec;
-      }
-    });
-    return limitingSpec ? { minWidthMm: maxMinMm, spec: limitingSpec as CabinetAccessorySpec } : null;
-  })();
+  const activeAccessoryBounds = getAccessoryDimensionBoundsMm(
+    activeCabinet,
+    currentThicknessMm,
+    Math.round(currentSocleHeightCm * 10)
+  );
+  const activeAccessoryMinWidth =
+    activeAccessoryBounds.minWidthMm !== undefined && activeAccessoryBounds.minWidthSpec
+      ? { minWidthMm: activeAccessoryBounds.minWidthMm, spec: activeAccessoryBounds.minWidthSpec }
+      : null;
 
   const handleToggleAccessory = (spec: CabinetAccessorySpec) => {
     const currentList = activeCabinet.accessories || [];
@@ -1108,22 +1135,41 @@ export function KitchenModuleContextMenu({
           : {}),
       });
     } else {
-      const requiredOuterMm = Math.max(
-        spec.recommendedMinOuterWidthMm,
-        spec.minInnerWidthMm + currentThicknessMm * 2
+      const fit = validateAccessoryFitForCabinet(
+        spec,
+        activeCabinet,
+        globalStore.thickness || 1.8,
+        currentSocleHeightCm
       );
-      const currentWidthMm = Math.round((activeCabinet.width || 0) * 10);
-      if (currentWidthMm < requiredOuterMm) {
+      if (!fit.fits) {
+        const requiredOuterMm = Math.max(
+          spec.recommendedMinOuterWidthMm,
+          spec.minInnerWidthMm + currentThicknessMm * 2
+        );
+        const currentWidthMm = Math.round((activeCabinet.width || 0) * 10);
         setAccessoryWidthAlert({
           mode: 'install_blocked',
           accessoryName: spec.shortLabel,
           accessoryWidthMm: spec.dimensionsMm.width,
           minOuterWidthMm: requiredOuterMm,
           currentWidthMm,
+          issues: fit.issues,
         });
         return;
       }
-      const nextList = [...currentList, spec.id];
+      const filteredList = spec.exclusiveGroup
+        ? currentList.filter((id) => {
+            const other = getAccessorySpecById(id);
+            if (other?.exclusiveGroup === spec.exclusiveGroup) {
+              if (other.openElementKey && isElementOpen(other.openElementKey)) {
+                setOpenElement(activeCabinet.id, other.openElementKey, false);
+              }
+              return false;
+            }
+            return true;
+          })
+        : currentList;
+      const nextList = [...filteredList, spec.id];
       updateCabinet(activeCabinet.id, {
         accessories: nextList,
         ...(spec.clearsInteriorShelves ? { shelvesCount: 0 } : {}),
@@ -1823,6 +1869,20 @@ export function KitchenModuleContextMenu({
                       minCm={35}
                       maxCm={70}
                       stepMm={1}
+                      clampMinCm={activeAccessoryBounds.minRightArmDepthMm ? activeAccessoryBounds.minRightArmDepthMm / 10 : undefined}
+                      onMinLimitBlocked={
+                        activeAccessoryBounds.minRightArmDepthSpec
+                          ? (_attemptedMm, minAllowedMm) => {
+                              setAccessoryWidthAlert({
+                                mode: 'reduce_blocked',
+                                accessoryName: activeAccessoryBounds.minRightArmDepthSpec!.shortLabel,
+                                accessoryWidthMm: activeAccessoryBounds.minRightArmDepthSpec!.dimensionsMm.depth,
+                                minOuterWidthMm: minAllowedMm,
+                                dimensionLabel: 'la profundidad del brazo derecho',
+                              });
+                            }
+                          : undefined
+                      }
                       onChangeCm={(val) => handleUpdateCornerL({ newRightDepth: val })}
                     />
 
@@ -1833,6 +1893,20 @@ export function KitchenModuleContextMenu({
                       minCm={35}
                       maxCm={70}
                       stepMm={1}
+                      clampMinCm={activeAccessoryBounds.minLeftArmDepthMm ? activeAccessoryBounds.minLeftArmDepthMm / 10 : undefined}
+                      onMinLimitBlocked={
+                        activeAccessoryBounds.minLeftArmDepthSpec
+                          ? (_attemptedMm, minAllowedMm) => {
+                              setAccessoryWidthAlert({
+                                mode: 'reduce_blocked',
+                                accessoryName: activeAccessoryBounds.minLeftArmDepthSpec!.shortLabel,
+                                accessoryWidthMm: activeAccessoryBounds.minLeftArmDepthSpec!.dimensionsMm.depth,
+                                minOuterWidthMm: minAllowedMm,
+                                dimensionLabel: 'la profundidad del brazo izquierdo',
+                              });
+                            }
+                          : undefined
+                      }
                       onChangeCm={(val) => handleUpdateCornerL({ newLeftDepth: val })}
                     />
 
@@ -1943,6 +2017,7 @@ export function KitchenModuleContextMenu({
                         accessoryName: activeAccessoryMinWidth.spec.shortLabel,
                         accessoryWidthMm: activeAccessoryMinWidth.spec.dimensionsMm.width,
                         minOuterWidthMm: minAllowedMm,
+                        dimensionLabel: isCornerLMod ? 'el largo del muro fondo' : undefined,
                       });
                     }
                   : undefined
@@ -1972,6 +2047,34 @@ export function KitchenModuleContextMenu({
               minCm={activeCabinet.variant === 'wall_hood_new_flow' ? 55 : (activeCabinet.type === 'closet' || activeCabinet.type === 'tall' ? 140 : (activeCabinet.type === 'base' ? 70 : 30))}
               maxCm={activeCabinet.variant === 'wall_hood_new_flow' ? 95 : (activeCabinet.type === 'closet' ? 260 : (activeCabinet.type === 'tall' ? 240 : (activeCabinet.type === 'wall' ? 120 : 100)))}
               stepMm={1}
+              clampMinCm={activeAccessoryBounds.minHeightMm ? activeAccessoryBounds.minHeightMm / 10 : undefined}
+              onMinLimitBlocked={
+                activeAccessoryBounds.minHeightSpec
+                  ? (_attemptedMm, minAllowedMm) => {
+                      setAccessoryWidthAlert({
+                        mode: 'reduce_blocked',
+                        accessoryName: activeAccessoryBounds.minHeightSpec!.shortLabel,
+                        accessoryWidthMm: activeAccessoryBounds.minHeightSpec!.minInnerHeightMm,
+                        minOuterWidthMm: minAllowedMm,
+                        dimensionLabel: 'el alto total del mueble',
+                      });
+                    }
+                  : undefined
+              }
+              clampMaxCm={activeAccessoryBounds.maxHeightMm ? activeAccessoryBounds.maxHeightMm / 10 : undefined}
+              onMaxLimitBlocked={
+                activeAccessoryBounds.maxHeightSpec
+                  ? (_attemptedMm, maxAllowedMm) => {
+                      setAccessoryWidthAlert({
+                        mode: 'exceed_blocked',
+                        accessoryName: activeAccessoryBounds.maxHeightSpec!.shortLabel,
+                        accessoryWidthMm: activeAccessoryBounds.maxHeightSpec!.maxInnerHeightMm || activeAccessoryBounds.maxHeightSpec!.dimensionsMm.height,
+                        minOuterWidthMm: maxAllowedMm,
+                        dimensionLabel: 'el alto total del mueble',
+                      });
+                    }
+                  : undefined
+              }
               onChangeCm={(val) => updateCabinet(activeCabinet.id, { height: val })}
             />
 
@@ -1991,6 +2094,20 @@ export function KitchenModuleContextMenu({
               minCm={isCornerLMod ? cornerLMinD : (activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))))}
               maxCm={isCornerLMod ? cornerLMaxD : (activeCabinet.variant === 'wall_hood_new_flow' ? 40 : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80))))}
               stepMm={1}
+              clampMinCm={activeAccessoryBounds.minDepthMm ? activeAccessoryBounds.minDepthMm / 10 : undefined}
+              onMinLimitBlocked={
+                activeAccessoryBounds.minDepthSpec
+                  ? (_attemptedMm, minAllowedMm) => {
+                      setAccessoryWidthAlert({
+                        mode: 'reduce_blocked',
+                        accessoryName: activeAccessoryBounds.minDepthSpec!.shortLabel,
+                        accessoryWidthMm: activeAccessoryBounds.minDepthSpec!.dimensionsMm.width,
+                        minOuterWidthMm: minAllowedMm,
+                        dimensionLabel: isCornerLMod ? 'el largo del muro izquierdo' : 'la profundidad del mueble',
+                      });
+                    }
+                  : undefined
+              }
               onChangeCm={(val) => {
                 if (isCornerLMod) {
                   handleUpdateCornerL({ newDepth: val });
@@ -2831,16 +2948,33 @@ export function KitchenModuleContextMenu({
                     <div className={`flex flex-wrap items-center gap-1.5 text-[9px] font-mono ${
                       isLight ? 'text-slate-600' : 'text-zinc-400'
                     }`}>
-                      <span className={`px-1.5 py-0.5 rounded border ${
-                        isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                      }`}>
-                        Mín. int.: {acc.minInnerWidthMm}×{acc.minInnerDepthMm}×{acc.minInnerHeightMm} mm
-                      </span>
-                      <span className={`px-1.5 py-0.5 rounded border ${
-                        isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                      }`}>
-                        Actual: {fit.innerWidthMm}×{fit.innerDepthMm}×{fit.innerHeightMm} mm
-                      </span>
+                      {acc.recommendedMinArmDepthMm !== undefined || acc.maxInnerHeightMm !== undefined ? (
+                        <>
+                          <span className={`px-1.5 py-0.5 rounded border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
+                          }`}>
+                            Módulo mín.: {acc.recommendedMinOuterWidthMm}×{acc.recommendedMinOuterDepthMm ?? acc.recommendedMinOuterWidthMm} mm · Brazo ≥ {acc.recommendedMinArmDepthMm ?? 500} mm
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
+                          }`}>
+                            Alto int.: {acc.minInnerHeightMm}–{acc.maxInnerHeightMm} mm (actual {fit.innerHeightMm} mm)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className={`px-1.5 py-0.5 rounded border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
+                          }`}>
+                            Mín. int.: {acc.minInnerWidthMm}×{acc.minInnerDepthMm}×{acc.minInnerHeightMm} mm
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
+                          }`}>
+                            Actual: {fit.innerWidthMm}×{fit.innerDepthMm}×{fit.innerHeightMm} mm
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     {!fit.fits ? (
@@ -2851,7 +2985,7 @@ export function KitchenModuleContextMenu({
                       }`}>
                         <AlertTriangle size={13} className="shrink-0 mt-0.5" />
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-bold">Medidas interiores insuficientes:</span>
+                          <span className="font-bold">Medidas fuera de ficha técnica:</span>
                           {fit.issues.map((issue, idx) => (
                             <span key={idx}>• {issue}</span>
                           ))}
@@ -2862,7 +2996,7 @@ export function KitchenModuleContextMenu({
                         isLight ? 'text-emerald-700' : 'text-emerald-400'
                       }`}>
                         <Check size={12} className="shrink-0" />
-                        <span>Dimensiones interiores compatibles para instalación en piso.</span>
+                        <span>{acc.compatibleMessage || 'Dimensiones interiores compatibles para instalación en piso.'}</span>
                       </div>
                     )}
 
@@ -2873,8 +3007,19 @@ export function KitchenModuleContextMenu({
                         <div className={`text-[9.5px] leading-snug ${
                           isLight ? 'text-slate-600' : 'text-zinc-300'
                         }`}>
-                          • Repisas interiores ajustadas a <strong>0</strong> (despeje H={acc.minInnerHeightMm} mm).<br />
-                          • CNC Piso: 6 perforaciones guía {acc.cncFloorDrilling?.screwSpec || 'M4×25'} en lado opuesto a bisagras ({activeCabinet.hingeSide === 'right' ? 'izquierdo' : 'derecho'}).
+                          {acc.installedSummaryLines && acc.installedSummaryLines.length > 0 ? (
+                            acc.installedSummaryLines.map((line, idx) => (
+                              <React.Fragment key={idx}>
+                                {idx > 0 && <br />}
+                                • {line}
+                              </React.Fragment>
+                            ))
+                          ) : (
+                            <>
+                              • Repisas interiores ajustadas a <strong>0</strong> (despeje H={acc.minInnerHeightMm} mm).<br />
+                              • CNC Piso: 6 perforaciones guía {acc.cncFloorDrilling?.screwSpec || 'M4×25'} en lado opuesto a bisagras ({activeCabinet.hingeSide === 'right' ? 'izquierdo' : 'derecho'}).
+                            </>
+                          )}
                         </div>
                         {acc.openElementKey && (
                           <button
@@ -2891,7 +3036,9 @@ export function KitchenModuleContextMenu({
                             }`}
                           >
                             {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
-                            {isAccOpen ? 'Retraer Basurero en 3D' : 'Extraer Basurero en 3D'}
+                            {isAccOpen
+                              ? (acc.openActionLabels?.close || 'Retraer Basurero en 3D')
+                              : (acc.openActionLabels?.open || 'Extraer Basurero en 3D')}
                           </button>
                         )}
                       </div>
@@ -4297,8 +4444,10 @@ export function KitchenModuleContextMenu({
                       isLight ? 'text-amber-700' : 'text-amber-400'
                     }`}>
                       {accessoryWidthAlert.mode === 'reduce_blocked'
-                        ? 'Ancho Mínimo Alcanzado'
-                        : 'Ancho Insuficiente para Accesorio'}
+                        ? 'Medida Mínima Alcanzada'
+                        : accessoryWidthAlert.mode === 'exceed_blocked'
+                          ? 'Medida Máxima Alcanzada'
+                          : 'Medidas Incompatibles para Accesorio'}
                     </h3>
                     <button
                       type="button"
@@ -4315,19 +4464,46 @@ export function KitchenModuleContextMenu({
                   }`}>
                     {accessoryWidthAlert.mode === 'reduce_blocked' ? (
                       <>
-                        No se puede reducir más el ancho del mueble porque tiene incorporado el{' '}
+                        No se puede reducir más {accessoryWidthAlert.dimensionLabel || 'el ancho del mueble'} porque tiene incorporado{' '}
                         <strong className={isLight ? 'text-slate-900' : 'text-white'}>
                           {accessoryWidthAlert.accessoryName}
                         </strong>{' '}
-                        (ancho físico fijo de <strong className={isLight ? 'text-slate-900' : 'text-white'}>{accessoryWidthAlert.accessoryWidthMm} mm</strong>). El ancho mínimo permitido para este módulo es{' '}
+                        (medida de ficha técnica{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>{accessoryWidthAlert.accessoryWidthMm} mm</strong>). El mínimo permitido para este módulo es{' '}
                         <strong className={isLight ? 'text-amber-700' : 'text-amber-400'}>
                           {accessoryWidthAlert.minOuterWidthMm} mm
                         </strong>
-                        . Para reducirlo aún más, primero retira el basurero en la sección de Accesorios.
+                        . Para reducirlo aún más, primero retira el accesorio en la sección de Accesorios.
+                      </>
+                    ) : accessoryWidthAlert.mode === 'exceed_blocked' ? (
+                      <>
+                        No se puede aumentar más {accessoryWidthAlert.dimensionLabel || 'el alto total del mueble'} porque tiene incorporado{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.accessoryName}
+                        </strong>{' '}
+                        (altura interior máxima de eje{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>{accessoryWidthAlert.accessoryWidthMm} mm</strong>). El máximo permitido para este módulo es{' '}
+                        <strong className={isLight ? 'text-amber-700' : 'text-amber-400'}>
+                          {accessoryWidthAlert.minOuterWidthMm} mm
+                        </strong>
+                        . Para aumentarlo aún más, primero retira el accesorio en la sección de Accesorios.
+                      </>
+                    ) : accessoryWidthAlert.issues && accessoryWidthAlert.issues.length > 0 ? (
+                      <>
+                        No se puede incorporar{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.accessoryName}
+                        </strong>{' '}
+                        porque las medidas actuales del módulo no cumplen la ficha técnica:
+                        <span className="block mt-1.5 space-y-0.5">
+                          {accessoryWidthAlert.issues.map((issue, idx) => (
+                            <span key={idx} className="block">• {issue}</span>
+                          ))}
+                        </span>
                       </>
                     ) : (
                       <>
-                        No se puede incorporar el{' '}
+                        No se puede incorporar{' '}
                         <strong className={isLight ? 'text-slate-900' : 'text-white'}>
                           {accessoryWidthAlert.accessoryName}
                         </strong>{' '}
