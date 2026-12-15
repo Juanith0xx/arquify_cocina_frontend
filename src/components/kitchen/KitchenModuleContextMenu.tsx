@@ -789,7 +789,12 @@ export function KitchenModuleContextMenu({
       const n = (t.name || '').toLowerCase();
       const b = (t.brand || '').toLowerCase();
       const p = (t.providerName || '').toLowerCase();
-      return !n.includes('qstone') && !b.includes('qstone') && !p.includes('qstone') && !b.includes('sysprotec') && t.category !== 'piedras_marmoles' && !isRibbedTextureRecord(t);
+      const isWoodCountertop =
+        t.category === 'cubiertas_madera' ||
+        n.includes('ignis terra') ||
+        b.includes('ignis terra') ||
+        p.includes('ignis terra');
+      return !n.includes('qstone') && !b.includes('qstone') && !p.includes('qstone') && !b.includes('sysprotec') && t.category !== 'piedras_marmoles' && !isWoodCountertop && !isRibbedTextureRecord(t);
     })
     .map((t) => ({
       id: t.id,
