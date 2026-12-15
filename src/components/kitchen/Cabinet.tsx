@@ -4853,9 +4853,16 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   const leftFrontSideW = Math.max(5, leftBodyD - thickness);
                   const leftFrontSideX = (-width / 2 + thickness + innerCarcassX) / 2;
 
-                  // Amarres superiores en L (10 cm ancho, retranqueados 2.8 cm si Gola está activo, cero cruces ni solapes)
+                  // Amarres superiores en L (10 cm ancho; 15 cm en barra superior del eje cuando hay rotonda, retranqueados 2.8 cm si Gola está activo, cero cruces ni solapes)
                   const golaSetback = isGolaActive ? 2.8 : 0;
                   const railW = Math.max(4, Math.min(10, leftBodyD - thickness - golaSetback - 2, rightBodyD - thickness - golaSetback - 2));
+                  const hasCornerCarousel =
+                     type === 'base' &&
+                     (hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270') ||
+                        (Array.isArray(accessories) && accessories.some((accId) => accId.includes('carousel') || accId.includes('rotonda'))));
+                  const frontRightRailW = hasCornerCarousel
+                     ? Math.max(railW, Math.min(15, rightBodyD - thickness - golaSetback - railW - 2))
+                     : railW;
                   const rearBackRailLen = Math.max(5, width - thickness * 2);
                   const rearLeftRailStartZ = -depth / 2 + thickness + railW;
                   const rearLeftRailEndZ = depth / 2 - thickness;
@@ -4945,7 +4952,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         {/* Amarres superiores estructurales en L (sin cruces ni traslapes) */}
                         <Board position={[0, height - thickness / 2, -depth / 2 + thickness + railW / 2]} args={[rearBackRailLen, thickness, railW]} {...parseColor(cStructure, structureMaterial, 'top')} />
                         <Board position={[-width / 2 + thickness + railW / 2, height - thickness / 2, (rearLeftRailStartZ + rearLeftRailEndZ) / 2]} args={[railW, thickness, rearLeftRailLen]} {...parseColor(cStructure, structureMaterial, 'top')} />
-                        <Board position={[(frontRightRailStartX + frontRightRailEndX) / 2, height - thickness / 2, frontRightRailZ - railW / 2]} args={[frontRightRailLen, thickness, railW]} {...parseColor(cStructure, structureMaterial, 'top')} />
+                        <Board position={[(frontRightRailStartX + frontRightRailEndX) / 2, height - thickness / 2, frontRightRailZ - frontRightRailW / 2]} args={[frontRightRailLen, thickness, frontRightRailW]} {...parseColor(cStructure, structureMaterial, 'top')} />
                         <Board position={[frontLeftRailX - railW / 2, height - thickness / 2, (frontLeftRailStartZ + frontLeftRailEndZ) / 2]} args={[railW, thickness, frontLeftRailLen]} {...parseColor(cStructure, structureMaterial, 'top')} />
 
                         {renderFronts()}
