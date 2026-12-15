@@ -4,6 +4,8 @@ import { KitchenHandleConfig } from '../types/handle';
 import {
   getAccessorySpecById,
   computeAccessoryFloorDrillsMm,
+  computeBlindCornerRailADrillsMm,
+  computeBlindCornerRailBDrillsMm,
 } from '../types/accessories';
 import {
   HAFELE_MINIFIX_SPEC,
@@ -131,8 +133,16 @@ export function calculateCncMachiningForPart(
   const isTecho = (partLabel.includes('techo') || isFullTopCover) && !isStructuralRail;
   const isDoor = part.name.toLowerCase().includes('puerta');
   const isRepisa = part.name.toLowerCase().includes('repisa') || part.name.toLowerCase().includes('estante');
+  const isPanelCiego = partLabel.includes('panel ciego');
   const isDrawerPart = partLabel.includes('cajón') || partLabel.includes('cajon');
   const isBack = !isBackRail && !isDrawerPart && (th <= 4 || partLabel.includes('trasera') || partLabel.includes('fondo'));
+
+  const blindCornerDrillingSpec =
+    cab && Array.isArray(cab.accessories)
+      ? cab.accessories
+          .map((accId) => getAccessorySpecById(accId))
+          .find((spec) => Boolean(spec?.cncBlindCornerDrilling))
+      : undefined;
 
   const isBaseOrIsland = cab ? (cab.type === 'base' || cab.type === 'island') : false;
   const isWall = cab ? cab.type === 'wall' : false;
@@ -324,9 +334,10 @@ export function calculateCncMachiningForPart(
     // 1.3 Contraplacas de Bisagras (para muebles con puertas)
     const hasDoors = cab ? (!cab.variant?.includes('drawers') && !cab.variant?.includes('pot') && !cab.variant?.includes('open') && !cab.variant?.includes('wine')) : true;
     if (hasDoors) {
-      // Contraplaca Häfele / Estándar: a 37 mm del canto frontal
+      // Contraplaca Häfele / Estándar: a 37 mm del canto frontal (80 mm en bordes si lleva Riñón Starax A-5)
       const hingeX = pw - 37;
-      const hingeYs: number[] = [100, pl - 100];
+      const hingeEdgeOffset = blindCornerDrillingSpec?.cncBlindCornerDrilling?.doorHingeOffsetMm ?? 100;
+      const hingeYs: number[] = [hingeEdgeOffset, pl - hingeEdgeOffset];
       if (pl >= 950) hingeYs.push(Math.round(pl / 2));
       if (pl >= 1600) hingeYs.push(Math.round(pl * 0.25), Math.round(pl * 0.75));
 
@@ -411,14 +422,40 @@ export function calculateCncMachiningForPart(
         });
       }
     }
+
+    // 1.6 Perforaciones CNC Riel A (Starax Riñón Extraíble Esquinero Ciego, A = 26 mm desde frente, H = 32..544 mm sobre piso)
+    if (blindCornerDrillingSpec?.cncBlindCornerDrilling) {
+      const cfg = blindCornerDrillingSpec.cncBlindCornerDrilling;
+      const targetSideLabel =
+        cfg.direction === 'left' ? 'Solo Lateral Izquierdo (lado puerta)' : 'Solo Lateral Derecho (lado puerta)';
+      const isWrongNamedSide =
+        (cfg.direction === 'left' && partLabel.includes('derech')) ||
+        (cfg.direction === 'right' && partLabel.includes('izquierd'));
+      if (!isWrongNamedSide) {
+        const railAPoints = computeBlindCornerRailADrillsMm(blindCornerDrillingSpec, pw, pl, th);
+        railAPoints.forEach((pt, idx) => {
+          drills.push({
+            id: `dr-acc-${blindCornerDrillingSpec.id}-railA-${idx}`,
+            type: 'slide_hole_5',
+            face: 'face_A',
+            x: pt.x,
+            y: pt.y,
+            diameter: cfg.pilotDiameterMm,
+            depth: cfg.pilotDepthMm,
+            label: `Riel A ${blindCornerDrillingSpec.shortLabel} (${blindCornerDrillingSpec.sku}) · ${targetSideLabel} · A=${cfg.railAOffsetFromFrontMm}mm · H=${pt.heightFromFloorMm}mm`
+          });
+        });
+      }
+    }
   }
 
   // 2. PUERTAS BATIENTES
   if (isDoor) {
-    // Cazoletas de bisagra Ø35 mm x 12.5 mm a 21.5 mm del borde
+    // Cazoletas de bisagra Ø35 mm x 12.5 mm a 21.5 mm del borde (80 mm en bordes si lleva Riñón Starax A-5)
     // Häfele Metalla 310 / 500 estándar
     const hingeX = 21.5;
-    const hingeYs: number[] = [100, pl - 100];
+    const doorHingeOffset = blindCornerDrillingSpec?.cncBlindCornerDrilling?.doorHingeOffsetMm ?? 100;
+    const hingeYs: number[] = [doorHingeOffset, pl - doorHingeOffset];
     if (pl >= 950) hingeYs.push(Math.round(pl / 2));
     if (pl >= 1600) hingeYs.push(Math.round(pl * 0.25), Math.round(pl * 0.75));
 
@@ -756,6 +793,24 @@ export function calculateCncMachiningForPart(
             label: pt.standalone ? `${dowelLabel} (Intermedio)` : dowelLabel
           });
         }
+      });
+    });
+  }
+
+  // 3C. PANEL CIEGO DE ESQUINERO (Perforaciones Riel B Starax Riñón Extraíble, B = 76 mm desde abertura, H = 32..544 mm)
+  if (isPanelCiego && blindCornerDrillingSpec?.cncBlindCornerDrilling) {
+    const cfg = blindCornerDrillingSpec.cncBlindCornerDrilling;
+    const railBPoints = computeBlindCornerRailBDrillsMm(blindCornerDrillingSpec, pw, pl);
+    railBPoints.forEach((pt, idx) => {
+      drills.push({
+        id: `dr-acc-${blindCornerDrillingSpec.id}-railB-${idx}`,
+        type: 'slide_hole_5',
+        face: 'face_A',
+        x: pt.x,
+        y: pt.y,
+        diameter: cfg.pilotDiameterMm,
+        depth: cfg.pilotDepthMm,
+        label: `Riel B ${blindCornerDrillingSpec.shortLabel} (${blindCornerDrillingSpec.sku}) · Cara Interior Panel Ciego · B=${cfg.railBOffsetFromOpeningMm}mm · H=${pt.heightFromFloorMm}mm`
       });
     });
   }

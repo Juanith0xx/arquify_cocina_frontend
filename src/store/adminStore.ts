@@ -797,6 +797,36 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     notes: 'Proveedor DPH · Ref. ROT270-CRO · 2 bandejas giratorias de acero cromado Ø 710 mm con eje central regulable 560–790 mm · Valor con IVA incluido'
   },
 
+  {
+    id: 'dph-rinon-esquinero-ciego-45-izq-antracita',
+    category: 'herrajes',
+    name: 'ESQUINERO EXTRAÍBLE TIPO RIÑÓN ANTRACITA PUERTA 45 CM (APERTURA IZQUIERDA)',
+    code: 'STX-RIN45-IZQ',
+    spec: 'Esquinero ciego tipo riñón Starax (Turquía) color antracita apertura izquierda para puerta ≥ 450 mm. 2 bandejas independientes con cierre suave, altura regulable en perfil acanalado (20 kg/estante). Mecanismo 850×475×600 mm (interior mín. 864×520×600 mm). Valor c/IVA $179.990',
+    unit: 'Unid.',
+    priceClp: 179990,
+    providerNetPriceClp: 151252,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 20,
+    notes: 'Proveedor DPH / Starax · Ref. STX-RIN45-IZQ · Apertura izquierda (Sol-Left, ciego derecho) · Garantía 3 años · Incluye rieles A (26mm) y B (76mm) · Valor con IVA incluido'
+  },
+
+  {
+    id: 'dph-rinon-esquinero-ciego-45-der-antracita',
+    category: 'herrajes',
+    name: 'ESQUINERO EXTRAÍBLE TIPO RIÑÓN ANTRACITA PUERTA 45 CM (APERTURA DERECHA)',
+    code: 'STX-RIN45-DER',
+    spec: 'Esquinero ciego tipo riñón Starax (Turquía) color antracita apertura derecha para puerta ≥ 450 mm. 2 bandejas independientes con cierre suave, altura regulable en perfil acanalado (20 kg/estante). Mecanismo 850×475×600 mm (interior mín. 864×520×600 mm). Valor c/IVA $179.990',
+    unit: 'Unid.',
+    priceClp: 179990,
+    providerNetPriceClp: 151252,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 20,
+    notes: 'Proveedor DPH / Starax · Ref. STX-RIN45-DER · Apertura derecha (Sağ-Right, ciego izquierdo) · Garantía 3 años · Incluye rieles A (26mm) y B (76mm) · Valor con IVA incluido'
+  },
+
   // Cubiertas y Marmolería Qstone / SYSPROTEC (Cuarzos & Sinterizados Oficiales)
   {
     id: 'qs-pure-white-18',

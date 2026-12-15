@@ -19,6 +19,7 @@ import { KitchenHandle3D } from './KitchenHandle3D';
 import { GolaCornerJoint3D } from './GolaCornerJoint3D';
 import { PullOutTrashBin40L3D } from './PullOutTrashBin40L3D';
 import { CornerCarousel270_3D } from './CornerCarousel270_3D';
+import { BlindCornerKidney3D } from './BlindCornerKidney3D';
 import { hasCabinetAccessory } from '../../types/accessories';
 import { getResolvedCabinetShelfElevations, getDrawerBottomSpecs } from '../../utils/kitchenManufacturing';
 import { findPerpendicularCabinetForCorner, getCornerFillerDims, isCornerBlindVariant } from '../../utils/kitchenCollision';
@@ -3771,7 +3772,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
 
                   {/* Repisa Interior Transversal Paramétrica Retranqueada (0 colisión con panel ciego) */}
                   {(() => {
-                     const cabObj: CabinetType = { id, type, variant, width, height, depth, position, rotation, color, shelvesCount };
+                     const cabObj: CabinetType = { id, type, variant, width, height, depth, position, rotation, color, shelvesCount, accessories };
                      const shelfElevations = getResolvedCabinetShelfElevations(cabObj, thickness);
                      return shelfElevations.map((elev, sIdx) => (
                         <React.Fragment key={`cb-shelf-${sIdx}`}>
@@ -3779,6 +3780,26 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         </React.Fragment>
                      ));
                   })()}
+
+                  {/* Accesorio Interior Esquinero Ciego (Riñón Extraíble Antracita Starax 45 cm Izq./Der.) */}
+                  {type === 'base' &&
+                     (hasCabinetAccessory({ accessories }, 'starax_blind_corner_kidney_left') ||
+                        hasCabinetAccessory({ accessories }, 'starax_blind_corner_kidney_right')) && (
+                     <BlindCornerKidney3D
+                        width={width}
+                        depth={depth}
+                        blindFaceW={blindFaceW}
+                        thickness={thickness}
+                        backThicknessCm={realBackThicknessCm}
+                        floorTopY={legsHeight + thickness}
+                        ceilingBottomY={isGolaActive ? (legsHeight + cabH - 5.6) : (legsHeight + cabH - thickness)}
+                        direction={isRight ? 'left' : 'right'}
+                        isOpen={
+                           isElementOpen('acc-blind-corner-kidney-left') ||
+                           isElementOpen('acc-blind-corner-kidney-right')
+                        }
+                     />
+                  )}
                </>
             );
          }

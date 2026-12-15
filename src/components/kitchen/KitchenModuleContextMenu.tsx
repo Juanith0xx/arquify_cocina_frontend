@@ -8,6 +8,7 @@ import {
   getAccessorySpecById,
   getCompatibleAccessoriesForCabinet,
   hasCabinetAccessory,
+  syncBlindCornerAccessoriesForVariant,
   validateAccessoryFitForCabinet,
 } from '../../types/accessories';
 import { isCabinetWithDoors, getDefaultShelvesCount, isCabinetWithSplitDoors, getSplitCabinetShelvesCounts, isWhiteMelamine } from '../../utils/kitchenManufacturing';
@@ -1565,7 +1566,12 @@ export function KitchenModuleContextMenu({
               };
 
               if (nextMode === 'corner_blind') {
-                patch.variant = nextBackSide === 'left' ? 'corner_blind_left' : 'corner_blind_right';
+                const nextBlindVariant = nextBackSide === 'left' ? 'corner_blind_left' : 'corner_blind_right';
+                patch.variant = nextBlindVariant;
+                const syncAcc = syncBlindCornerAccessoriesForVariant(activeCabinet.accessories, nextBlindVariant);
+                if (syncAcc.changed) {
+                  patch.accessories = syncAcc.nextAccessories;
+                }
                 patch.rotation = normalizeAngleRad(wallRot);
                 if (activeCabinet.width < 80) {
                   patch.width = 100;
@@ -1697,9 +1703,25 @@ export function KitchenModuleContextMenu({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => updateCabinet(activeCabinet.id, { 
-                    variant: activeCabinet.type === 'wall' ? 'wall_corner_blind_right' : 'corner_blind_right' 
-                  })}
+                  onClick={() => {
+                    const nextVariant = activeCabinet.type === 'wall' ? 'wall_corner_blind_right' : 'corner_blind_right';
+                    const syncAcc = syncBlindCornerAccessoriesForVariant(activeCabinet.accessories, nextVariant);
+                    if (syncAcc.changed && syncAcc.previousId && syncAcc.nextId) {
+                      const prevSpec = getAccessorySpecById(syncAcc.previousId);
+                      const nextSpec = getAccessorySpecById(syncAcc.nextId);
+                      const wasOpen = prevSpec?.openElementKey ? isElementOpen(prevSpec.openElementKey) : false;
+                      if (prevSpec?.openElementKey && wasOpen) {
+                        setOpenElement(activeCabinet.id, prevSpec.openElementKey, false);
+                      }
+                      if (nextSpec?.openElementKey && wasOpen) {
+                        setOpenElement(activeCabinet.id, nextSpec.openElementKey, true);
+                      }
+                    }
+                    updateCabinet(activeCabinet.id, {
+                      variant: nextVariant,
+                      ...(syncAcc.changed ? { accessories: syncAcc.nextAccessories } : {}),
+                    });
+                  }}
                   className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
                     (!activeCabinet.variant.endsWith('_left'))
                       ? 'bg-orange-500 text-black shadow-xs font-extrabold'
@@ -1712,9 +1734,25 @@ export function KitchenModuleContextMenu({
                 </button>
                 <button
                   type="button"
-                  onClick={() => updateCabinet(activeCabinet.id, { 
-                    variant: activeCabinet.type === 'wall' ? 'wall_corner_blind_left' : 'corner_blind_left' 
-                  })}
+                  onClick={() => {
+                    const nextVariant = activeCabinet.type === 'wall' ? 'wall_corner_blind_left' : 'corner_blind_left';
+                    const syncAcc = syncBlindCornerAccessoriesForVariant(activeCabinet.accessories, nextVariant);
+                    if (syncAcc.changed && syncAcc.previousId && syncAcc.nextId) {
+                      const prevSpec = getAccessorySpecById(syncAcc.previousId);
+                      const nextSpec = getAccessorySpecById(syncAcc.nextId);
+                      const wasOpen = prevSpec?.openElementKey ? isElementOpen(prevSpec.openElementKey) : false;
+                      if (prevSpec?.openElementKey && wasOpen) {
+                        setOpenElement(activeCabinet.id, prevSpec.openElementKey, false);
+                      }
+                      if (nextSpec?.openElementKey && wasOpen) {
+                        setOpenElement(activeCabinet.id, nextSpec.openElementKey, true);
+                      }
+                    }
+                    updateCabinet(activeCabinet.id, {
+                      variant: nextVariant,
+                      ...(syncAcc.changed ? { accessories: syncAcc.nextAccessories } : {}),
+                    });
+                  }}
                   className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
                     (activeCabinet.variant.endsWith('_left'))
                       ? 'bg-orange-500 text-black shadow-xs font-extrabold'
@@ -1818,6 +1856,24 @@ export function KitchenModuleContextMenu({
                       minCm={20}
                       maxCm={75}
                       stepMm={1}
+                      clampMinCm={
+                        activeAccessoryBounds.minDoorWidthMm !== undefined
+                          ? activeAccessoryBounds.minDoorWidthMm / 10
+                          : undefined
+                      }
+                      onMinLimitBlocked={
+                        activeAccessoryBounds.minDoorWidthMm !== undefined && activeAccessoryBounds.minDoorWidthSpec
+                          ? (_attemptedMm, minAllowedMm) => {
+                              setAccessoryWidthAlert({
+                                mode: 'reduce_blocked',
+                                accessoryName: activeAccessoryBounds.minDoorWidthSpec!.shortLabel,
+                                accessoryWidthMm: activeAccessoryBounds.minDoorWidthSpec!.dimensionsMm.width,
+                                minOuterWidthMm: minAllowedMm,
+                                dimensionLabel: 'el ancho de la puerta batiente',
+                              });
+                            }
+                          : undefined
+                      }
                       onChangeCm={(val) => {
                         handleUpdateCornerBlind({ newDoorWidth: val });
                       }}

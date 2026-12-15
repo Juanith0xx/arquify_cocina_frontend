@@ -3,7 +3,30 @@ import type { CabinetType } from '../store/kitchenStore';
 export type CabinetAccessoryId =
   | 'dph_trash_bin_40l'
   | 'dph_corner_carousel_270'
-  | 'dph_corner_carousel_270_chrome';
+  | 'dph_corner_carousel_270_chrome'
+  | 'starax_blind_corner_kidney_left'
+  | 'starax_blind_corner_kidney_right';
+
+export interface CabinetAccessoryBlindCornerDrillingSpec {
+  /** Dirección de extracción de bandejas según ficha Starax ('left' = SOL, 'right' = SAĞ) */
+  direction: 'left' | 'right';
+  /** Distancia A desde el canto frontal del lateral lado puerta hasta el eje del riel A (mm) */
+  railAOffsetFromFrontMm: number;
+  /** Distancia B desde el canto de abertura del panel ciego hasta el eje del riel B (mm) */
+  railBOffsetFromOpeningMm: number;
+  /** Alturas de las 10 perforaciones del perfil acanalado A&B medidas desde el piso interior (mm) */
+  railHoleHeightsMm: number[];
+  /** Largo total del perfil vertical acanalado A&B (mm) */
+  railHeightMm: number;
+  /** Distancia de cazoletas de bisagra desde bordes superior e inferior de la puerta según diagrama A-5 (mm) */
+  doorHingeOffsetMm: number;
+  /** Diámetro de perforación piloto CNC (mm) */
+  pilotDiameterMm: number;
+  /** Profundidad de perforación piloto CNC (mm) */
+  pilotDepthMm: number;
+  /** Especificación descriptiva de fijación */
+  screwSpec: string;
+}
 
 export interface CabinetAccessoryFloorDrillingSpec {
   /** Distancia desde el costado opuesto a las bisagras hasta el primer riel (mm) */
@@ -51,6 +74,8 @@ export interface CabinetAccessorySpec {
   recommendedMinArmDepthMm?: number;
   /** Altura mínima recomendada del casco sin patas (ej. 600 mm en ficha técnica) */
   recommendedMinCarcassHeightMm?: number;
+  /** Ancho nominal mínimo de puerta batiente C (ej. 450 mm en esquinero ciego Starax) */
+  minDoorWidthMm?: number;
   /** Grupo de exclusión mutua: impide instalar dos mecanismos incompatibles a la vez */
   exclusiveGroup?: string;
   /** Al activarse, limpia las repisas interiores a 0 para evitar colisión física */
@@ -72,6 +97,8 @@ export interface CabinetAccessorySpec {
   compactCard?: boolean;
   /** Patrón de perforaciones CNC en el piso del módulo (ficha técnica Hinge Door Type) */
   cncFloorDrilling?: CabinetAccessoryFloorDrillingSpec;
+  /** Patrón de perforaciones CNC en lateral y panel ciego para mecanismo esquinero ciego (Starax A&B) */
+  cncBlindCornerDrilling?: CabinetAccessoryBlindCornerDrillingSpec;
 }
 
 export const CABINET_ACCESSORY_CATALOG: CabinetAccessorySpec[] = [
@@ -192,6 +219,106 @@ export const CABINET_ACCESSORY_CATALOG: CabinetAccessorySpec[] = [
     ],
     compactCard: true,
   },
+  {
+    id: 'starax_blind_corner_kidney_left',
+    supplyId: 'dph-rinon-esquinero-ciego-45-izq-antracita',
+    sku: 'STX-RIN45-IZQ',
+    name: 'Esquinero Extraíble Tipo Riñón Antracita Puerta 45 cm (Apertura Izquierda)',
+    shortLabel: 'Riñón Extraíble 45 cm Izq. (Antracita)',
+    description:
+      'Esquinero ciego tipo riñón Starax color antracita (apertura izquierda, puerta ≥ 450 mm) con 2 bandejas independientes regulables en perfil acanalado, cierre suave y capacidad 20 kg por estante (850×475×600 mm).',
+    supplier: 'DPH',
+    priceClp: 179990,
+    categoryLabel: 'Accesorios Esquineros',
+    compatibleCabinetTypes: ['base'],
+    compatibleVariants: ['corner_blind_right', 'corner_blind'],
+    dimensionsMm: {
+      width: 850,
+      depth: 475,
+      height: 600,
+    },
+    minInnerWidthMm: 864,
+    minInnerDepthMm: 520,
+    minInnerHeightMm: 600,
+    recommendedMinOuterWidthMm: 900,
+    minDoorWidthMm: 450,
+    exclusiveGroup: 'corner_blind_mechanism',
+    clearsInteriorShelves: true,
+    openElementKey: 'acc-blind-corner-kidney-left',
+    openElementLabel: 'Riñón Extraíble 45 cm Izq.',
+    openActionLabels: {
+      open: 'Extraer Riñón en 3D',
+      close: 'Guardar Riñón en 3D',
+    },
+    compatibleMessage:
+      'Dimensiones del esquinero ciego compatibles con ficha técnica Starax (puerta ≥ 450 mm, apertura izquierda).',
+    installedSummaryLines: [
+      'Repisa interior omitida del 3D y del despiece (BOM).',
+      '2 bandejas riñón independientes antracita (20 kg c/u, cierre suave) · 20 perf. CNC rieles A (26 mm) y B (76 mm).',
+    ],
+    compactCard: true,
+    cncBlindCornerDrilling: {
+      direction: 'left',
+      railAOffsetFromFrontMm: 26,
+      railBOffsetFromOpeningMm: 76,
+      railHoleHeightsMm: [32, 48, 110, 172, 234, 296, 358, 420, 482, 544],
+      railHeightMm: 560,
+      doorHingeOffsetMm: 80,
+      pilotDiameterMm: 3,
+      pilotDepthMm: 10,
+      screwSpec: 'Fijación rieles A (26mm) & B (76mm) Starax (20 perf. piloto Ø3×10 mm)',
+    },
+  },
+  {
+    id: 'starax_blind_corner_kidney_right',
+    supplyId: 'dph-rinon-esquinero-ciego-45-der-antracita',
+    sku: 'STX-RIN45-DER',
+    name: 'Esquinero Extraíble Tipo Riñón Antracita Puerta 45 cm (Apertura Derecha)',
+    shortLabel: 'Riñón Extraíble 45 cm Der. (Antracita)',
+    description:
+      'Esquinero ciego tipo riñón Starax color antracita (apertura derecha, puerta ≥ 450 mm) con 2 bandejas independientes regulables en perfil acanalado, cierre suave y capacidad 20 kg por estante (850×475×600 mm).',
+    supplier: 'DPH',
+    priceClp: 179990,
+    categoryLabel: 'Accesorios Esquineros',
+    compatibleCabinetTypes: ['base'],
+    compatibleVariants: ['corner_blind_left'],
+    dimensionsMm: {
+      width: 850,
+      depth: 475,
+      height: 600,
+    },
+    minInnerWidthMm: 864,
+    minInnerDepthMm: 520,
+    minInnerHeightMm: 600,
+    recommendedMinOuterWidthMm: 900,
+    minDoorWidthMm: 450,
+    exclusiveGroup: 'corner_blind_mechanism',
+    clearsInteriorShelves: true,
+    openElementKey: 'acc-blind-corner-kidney-right',
+    openElementLabel: 'Riñón Extraíble 45 cm Der.',
+    openActionLabels: {
+      open: 'Extraer Riñón en 3D',
+      close: 'Guardar Riñón en 3D',
+    },
+    compatibleMessage:
+      'Dimensiones del esquinero ciego compatibles con ficha técnica Starax (puerta ≥ 450 mm, apertura derecha).',
+    installedSummaryLines: [
+      'Repisa interior omitida del 3D y del despiece (BOM).',
+      '2 bandejas riñón independientes antracita (20 kg c/u, cierre suave) · 20 perf. CNC rieles A (26 mm) y B (76 mm).',
+    ],
+    compactCard: true,
+    cncBlindCornerDrilling: {
+      direction: 'right',
+      railAOffsetFromFrontMm: 26,
+      railBOffsetFromOpeningMm: 76,
+      railHoleHeightsMm: [32, 48, 110, 172, 234, 296, 358, 420, 482, 544],
+      railHeightMm: 560,
+      doorHingeOffsetMm: 80,
+      pilotDiameterMm: 3,
+      pilotDepthMm: 10,
+      screwSpec: 'Fijación rieles A (26mm) & B (76mm) Starax (20 perf. piloto Ø3×10 mm)',
+    },
+  },
 ];
 
 export function getAccessorySpecById(id: string): CabinetAccessorySpec | undefined {
@@ -238,6 +365,8 @@ export interface AccessoryDimensionBoundsMm {
   minHeightSpec?: CabinetAccessorySpec;
   maxHeightMm?: number;
   maxHeightSpec?: CabinetAccessorySpec;
+  minDoorWidthMm?: number;
+  minDoorWidthSpec?: CabinetAccessorySpec;
 }
 
 export function getAccessoryDimensionBoundsMm(
@@ -305,6 +434,13 @@ export function getAccessoryDimensionBoundsMm(
         bounds.maxHeightSpec = spec;
       }
     }
+
+    if (spec.minDoorWidthMm !== undefined) {
+      if (bounds.minDoorWidthMm === undefined || spec.minDoorWidthMm > bounds.minDoorWidthMm) {
+        bounds.minDoorWidthMm = spec.minDoorWidthMm;
+        bounds.minDoorWidthSpec = spec;
+      }
+    }
   });
 
   return bounds;
@@ -321,6 +457,10 @@ export function validateAccessoryFitForCabinet(
   const dCm = Number(cab.depth) || 0;
   const isBaseOrIsland = cab.type === 'base' || cab.type === 'island';
   const isCornerL = cab.variant === 'corner_l' || cab.variant === 'base_corner_l';
+  const isCornerBlind =
+    cab.variant === 'corner_blind' ||
+    cab.variant === 'corner_blind_right' ||
+    cab.variant === 'corner_blind_left';
   const bodyHCm = Math.max(0, hCm - (isBaseOrIsland ? legsHeightCm : 0));
 
   // Luz interior real descontando laterales, puerta frontal + trasera y piso
@@ -341,6 +481,19 @@ export function validateAccessoryFitForCabinet(
         ? `Largo muro fondo ${outerWidthMm} mm < mínimo ${spec.recommendedMinOuterWidthMm} mm`
         : `Ancho interior ${innerWidthMm} mm < mínimo ${spec.minInnerWidthMm} mm (módulo ≥ ${spec.recommendedMinOuterWidthMm} mm)`
     );
+  }
+  if (isCornerBlind && spec.minDoorWidthMm !== undefined) {
+    const blindW = cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : 60;
+    const fillerFrontW =
+      typeof cab.cornerFillerFront === 'number' && Number.isFinite(cab.cornerFillerFront) && cab.cornerFillerFront >= 2
+        ? Math.min(20, Math.round(cab.cornerFillerFront * 10) / 10)
+        : 5;
+    const nominalDoorMm = Math.max(0, Math.round((wCm - blindW - fillerFrontW) * 10));
+    if (nominalDoorMm < spec.minDoorWidthMm) {
+      issues.push(
+        `Ancho puerta batiente ${nominalDoorMm} mm < mínimo ${spec.minDoorWidthMm} mm (ficha Starax 45 cm)`
+      );
+    }
   }
   if (spec.recommendedMinOuterDepthMm !== undefined && outerDepthMm < spec.recommendedMinOuterDepthMm) {
     issues.push(
@@ -451,5 +604,121 @@ export function computeAccessoryFloorDrillsMm(
     });
   });
 
+  return points;
+}
+
+export function isBlindCornerKidneyAccessoryId(id: string): boolean {
+  return id === 'starax_blind_corner_kidney_left' || id === 'starax_blind_corner_kidney_right';
+}
+
+/**
+ * Mapeo físico verificado contra ficha Starax:
+ * - `corner_blind_right` (Derecho / Ciego Der, puerta a la izquierda) -> Riñón Izquierdo (`Sol-Left`)
+ * - `corner_blind_left` (Izquierdo / Ciego Izq, puerta a la derecha) -> Riñón Derecho (`Sağ-Right`)
+ */
+export function getExpectedBlindCornerKidneyIdForVariant(
+  variant?: string
+): 'starax_blind_corner_kidney_left' | 'starax_blind_corner_kidney_right' {
+  return variant === 'corner_blind_left'
+    ? 'starax_blind_corner_kidney_right'
+    : 'starax_blind_corner_kidney_left';
+}
+
+/**
+ * Sincroniza el accesorio riñón instalado cuando el usuario cambia la mano del esquinero ciego.
+ */
+export function syncBlindCornerAccessoriesForVariant(
+  accessories: CabinetAccessoryId[] | undefined,
+  nextVariant?: string
+): {
+  nextAccessories: CabinetAccessoryId[];
+  changed: boolean;
+  previousId?: CabinetAccessoryId;
+  nextId?: CabinetAccessoryId;
+} {
+  if (!Array.isArray(accessories) || accessories.length === 0) {
+    return { nextAccessories: accessories || [], changed: false };
+  }
+  const expectedId = getExpectedBlindCornerKidneyIdForVariant(nextVariant);
+  let changed = false;
+  let previousId: CabinetAccessoryId | undefined;
+  const nextAccessories = accessories.map((accId) => {
+    if (isBlindCornerKidneyAccessoryId(accId) && accId !== expectedId) {
+      changed = true;
+      previousId = accId;
+      return expectedId;
+    }
+    return accId;
+  });
+  return {
+    nextAccessories,
+    changed,
+    previousId,
+    nextId: changed ? expectedId : undefined,
+  };
+}
+
+export interface BlindCornerRailDrillPointMm {
+  x: number;
+  y: number;
+  rail: 'A' | 'B';
+  heightFromFloorMm: number;
+}
+
+/**
+ * Calcula las 10 perforaciones CNC del Riel A sobre el lateral lado puerta (face_A)
+ * según diagrama Starax A-1 / A-2 (puerta C = 450 mm: A = 26 mm desde canto frontal,
+ * alturas 32..544 mm medidas desde la cara superior del piso = thicknessMm).
+ */
+export function computeBlindCornerRailADrillsMm(
+  spec: CabinetAccessorySpec,
+  lateralDepthMm: number,
+  lateralHeightMm: number,
+  thicknessMm = 18
+): BlindCornerRailDrillPointMm[] {
+  const cfg = spec.cncBlindCornerDrilling;
+  if (!cfg) return [];
+  const x = Number((lateralDepthMm - cfg.railAOffsetFromFrontMm).toFixed(1));
+  if (x <= 4 || x >= lateralDepthMm - 4) return [];
+
+  const points: BlindCornerRailDrillPointMm[] = [];
+  cfg.railHoleHeightsMm.forEach((hMm) => {
+    const y = Number((thicknessMm + hMm).toFixed(1));
+    if (y > 4 && y < lateralHeightMm - 4) {
+      points.push({ x, y, rail: 'A', heightFromFloorMm: hMm });
+    }
+  });
+  return points;
+}
+
+/**
+ * Calcula las 10 perforaciones CNC del Riel B sobre la cara interior (face_A) del Panel Ciego
+ * según diagrama Starax A-1 / A-2 (puerta C = 450 mm: B = 76 mm desde el borde del vano puerta,
+ * alturas 32..544 mm medidas desde el canto inferior del panel ciego embutido sobre piso).
+ * - Apertura Izquierda (`direction === 'left'`, ciego derecho): mirando face_A desde el interior,
+ *   la abertura queda a la derecha -> x = blindPanelWidthMm - B.
+ * - Apertura Derecha (`direction === 'right'`, ciego izquierdo): mirando face_A desde el interior,
+ *   la abertura queda a la izquierda -> x = B.
+ */
+export function computeBlindCornerRailBDrillsMm(
+  spec: CabinetAccessorySpec,
+  blindPanelWidthMm: number,
+  blindPanelHeightMm: number
+): BlindCornerRailDrillPointMm[] {
+  const cfg = spec.cncBlindCornerDrilling;
+  if (!cfg) return [];
+  const x =
+    cfg.direction === 'left'
+      ? Number((blindPanelWidthMm - cfg.railBOffsetFromOpeningMm).toFixed(1))
+      : Number(cfg.railBOffsetFromOpeningMm.toFixed(1));
+  if (x <= 4 || x >= blindPanelWidthMm - 4) return [];
+
+  const points: BlindCornerRailDrillPointMm[] = [];
+  cfg.railHoleHeightsMm.forEach((hMm) => {
+    const y = Number(hMm.toFixed(1));
+    if (y > 4 && y < blindPanelHeightMm - 4) {
+      points.push({ x, y, rail: 'B', heightFromFloorMm: hMm });
+    }
+  });
   return points;
 }
