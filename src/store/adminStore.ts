@@ -782,6 +782,21 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     notes: 'Proveedor DPH · Ref. ROT270-ANT · Incluye 2 cestas, tubo largo y corto de acero, 2 piezas plásticas, 2 pasadores largos, posicionador y 10 tornillos autorroscantes · Valor con IVA incluido'
   },
 
+  {
+    id: 'dph-rotonda-esquinera-270-cromada',
+    category: 'herrajes',
+    name: 'ROTONDA ESQUINERA CROMADA 270° (2 BANDEJAS GIRATORIAS)',
+    code: 'ROT270-CRO',
+    spec: 'Rotonda esquinera giratoria 270° con eje central regulable en altura (560–790 mm) y 2 bandejas independientes en acero cromado (Ø 710 mm, hasta 12 kg/bandeja, reversible). Módulo mín. 800×800×600 mm, prof. brazo ≥ 500 mm. Valor c/IVA $38.600',
+    unit: 'Unid.',
+    priceClp: 38600,
+    providerNetPriceClp: 32437,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 30,
+    notes: 'Proveedor DPH · Ref. ROT270-CRO · 2 bandejas giratorias de acero cromado Ø 710 mm con eje central regulable 560–790 mm · Valor con IVA incluido'
+  },
+
   // Cubiertas y Marmolería Qstone / SYSPROTEC (Cuarzos & Sinterizados Oficiales)
   {
     id: 'qs-pure-white-18',

@@ -4234,7 +4234,11 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      </group>
                   )}
                   {/* Repisa interior en L continua retranqueada (se omite si hay accesorio interior como Rotonda 270°) */}
-                  {!(type === 'base' && hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270')) && shelvesCount !== 0 && (
+                  {!(
+                     type === 'base' &&
+                     (hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270') ||
+                        hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270_chrome'))
+                  ) && shelvesCount !== 0 && (
                      <group position={[0, legsHeight + cabH / 2, 0]}>
                         <Board
                            position={[(shMinX + shInnerX) / 2, 0, (shMinZ + shMaxZ) / 2]}
@@ -4251,8 +4255,10 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      </group>
                   )}
 
-                  {/* Accesorios Interiores Esquinero en L (Rotonda Esquinera Antracita 270° DPH) */}
-                  {type === 'base' && hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270') && (
+                  {/* Accesorios Interiores Esquinero en L (Rotonda Esquinera 270° Antracita / Cromada DPH) */}
+                  {type === 'base' &&
+                     (hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270') ||
+                        hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270_chrome')) && (
                      <CornerCarousel270_3D
                         width={width}
                         depth={depth}
@@ -4261,7 +4267,12 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         thickness={thickness}
                         floorTopY={legsHeight + thickness}
                         ceilingBottomY={legsHeight + cabH - thickness}
-                        isOpen={isElementOpen('acc-corner-carousel-270')}
+                        variant={hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270_chrome') ? 'chrome' : 'anthracite'}
+                        isOpen={
+                           hasCabinetAccessory({ accessories }, 'dph_corner_carousel_270_chrome')
+                              ? isElementOpen('acc-corner-carousel-270-chrome')
+                              : isElementOpen('acc-corner-carousel-270')
+                        }
                      />
                   )}
 

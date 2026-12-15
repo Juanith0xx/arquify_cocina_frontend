@@ -2876,6 +2876,73 @@ export function KitchenModuleContextMenu({
                 const effectivePrice = supplyMatch ? getEffectiveSupplyPrice(supplyMatch) : acc.priceClp;
                 const isAccOpen = acc.openElementKey ? isElementOpen(acc.openElementKey) : false;
 
+                if (acc.compactCard) {
+                  return (
+                    <div
+                      key={acc.id}
+                      className={`flex flex-col gap-2 p-2.5 rounded-xl border transition-all ${
+                        isInstalled
+                          ? isLight
+                            ? 'bg-emerald-50/70 border-emerald-300 shadow-xs'
+                            : 'bg-emerald-500/10 border-emerald-500/40'
+                          : isLight
+                            ? 'bg-slate-50 border-slate-200'
+                            : 'bg-[#1c1c1f] border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className={`min-w-0 flex-1 text-xs font-bold leading-tight ${
+                          isLight ? 'text-slate-900' : 'text-white'
+                        }`}>
+                          {acc.shortLabel}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAccessory(acc)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                            isInstalled
+                              ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
+                              : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
+                          }`}
+                        >
+                          {isInstalled ? (
+                            <>
+                              <Check size={11} strokeWidth={2.5} />
+                              Instalado
+                            </>
+                          ) : (
+                            <>
+                              <PlusCircle size={11} />
+                              Agregar
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {isInstalled && acc.openElementKey && (
+                        <button
+                          type="button"
+                          onClick={() => toggleElementOpen(acc.openElementKey!)}
+                          className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
+                            isAccOpen
+                              ? isLight
+                                ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
+                                : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
+                              : isLight
+                                ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
+                                : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
+                          }`}
+                        >
+                          {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
+                          {isAccOpen
+                            ? (acc.openActionLabels?.close || 'Volver Rotonda a Posición')
+                            : (acc.openActionLabels?.open || 'Rotar Rotonda 270° en 3D')}
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={acc.id}

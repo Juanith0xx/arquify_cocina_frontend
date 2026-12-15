@@ -1,6 +1,9 @@
 import type { CabinetType } from '../store/kitchenStore';
 
-export type CabinetAccessoryId = 'dph_trash_bin_40l' | 'dph_corner_carousel_270';
+export type CabinetAccessoryId =
+  | 'dph_trash_bin_40l'
+  | 'dph_corner_carousel_270'
+  | 'dph_corner_carousel_270_chrome';
 
 export interface CabinetAccessoryFloorDrillingSpec {
   /** Distancia desde el costado opuesto a las bisagras hasta el primer riel (mm) */
@@ -65,6 +68,8 @@ export interface CabinetAccessorySpec {
   compatibleMessage?: string;
   /** Viñetas técnicas mostradas cuando el accesorio está instalado */
   installedSummaryLines?: string[];
+  /** Muestra tarjeta compacta en el menú de accesorios (solo nombre, acción y control 3D) */
+  compactCard?: boolean;
   /** Patrón de perforaciones CNC en el piso del módulo (ficha técnica Hinge Door Type) */
   cncFloorDrilling?: CabinetAccessoryFloorDrillingSpec;
 }
@@ -144,6 +149,48 @@ export const CABINET_ACCESSORY_CATALOG: CabinetAccessorySpec[] = [
       'Repisa interior en L omitida del 3D y del despiece (BOM).',
       'Eje central telescópico regulable 560–790 mm · 2 bandejas antracita (12 kg c/u) · reversible.',
     ],
+    compactCard: true,
+  },
+  {
+    id: 'dph_corner_carousel_270_chrome',
+    supplyId: 'dph-rotonda-esquinera-270-cromada',
+    sku: 'ROT270-CRO',
+    name: 'Rotonda Esquinera Cromada 270° (2 Bandejas Giratorias)',
+    shortLabel: 'Rotonda Esquinera 270° Cromada',
+    description:
+      'Rotonda esquinera giratoria de 270° para muebles bajos en L con eje central regulable (560–790 mm) y 2 bandejas independientes en acero cromado (Ø 710 mm, hasta 12 kg por bandeja, reversible).',
+    supplier: 'DPH',
+    priceClp: 38600,
+    categoryLabel: 'Accesorios Esquineros',
+    compatibleCabinetTypes: ['base'],
+    compatibleVariants: ['corner_l', 'base_corner_l'],
+    dimensionsMm: {
+      width: 710,
+      depth: 500,
+      height: 560,
+    },
+    minInnerWidthMm: 710,
+    minInnerDepthMm: 710,
+    minInnerHeightMm: 560,
+    maxInnerHeightMm: 790,
+    recommendedMinOuterWidthMm: 800,
+    recommendedMinOuterDepthMm: 800,
+    recommendedMinArmDepthMm: 500,
+    recommendedMinCarcassHeightMm: 600,
+    exclusiveGroup: 'corner_l_mechanism',
+    clearsInteriorShelves: true,
+    openElementKey: 'acc-corner-carousel-270-chrome',
+    openElementLabel: 'Rotonda Esquinera 270° Cromada',
+    openActionLabels: {
+      open: 'Rotar Rotonda 270° en 3D',
+      close: 'Volver Rotonda a Posición',
+    },
+    compatibleMessage: 'Dimensiones del esquinero en L compatibles con ficha técnica DPH (270°).',
+    installedSummaryLines: [
+      'Repisa interior en L omitida del 3D y del despiece (BOM).',
+      'Eje central telescópico regulable 560–790 mm · 2 bandejas acero cromado (12 kg c/u) · reversible.',
+    ],
+    compactCard: true,
   },
 ];
 

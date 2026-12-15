@@ -19,6 +19,8 @@ interface CornerCarousel270_3DProps {
   ceilingBottomY: number;
   /** true cuando el usuario activa la rotación demostrativa 270° en 3D */
   isOpen: boolean;
+  /** Acabado de la rotonda: antracita (bandeja sólida MDF+acero) o cromada (varilla de acero cromado) */
+  variant?: 'anthracite' | 'chrome';
 }
 
 /**
@@ -80,8 +82,8 @@ function build270RimShape(outerR: number, innerOffset: number, hubR: number): TH
 }
 
 /**
- * Modelo 3D paramétrico de la Rotonda Esquinera Antracita 270° (DPH · Ref. ROT270-ANT).
- * Ficha técnica: Ø 710 mm (R = 355 mm), eje central telescópico 560–790 mm, 2 bandejas acero + MDF antracita.
+ * Modelo 3D paramétrico de la Rotonda Esquinera 270° (DPH · Ref. ROT270-ANT antracita / ROT270-CRO cromada).
+ * Ficha técnica: Ø 710 mm (R = 355 mm), eje central telescópico 560–790 mm, 2 bandejas giratorias independientes.
  */
 export const CornerCarousel270_3D: React.FC<CornerCarousel270_3DProps> = ({
   width,
@@ -92,7 +94,9 @@ export const CornerCarousel270_3D: React.FC<CornerCarousel270_3DProps> = ({
   floorTopY,
   ceilingBottomY,
   isOpen,
+  variant = 'anthracite',
 }) => {
+  const isChrome = variant === 'chrome';
   const lowerTrayRef = useRef<THREE.Group>(null);
   const upperTrayRef = useRef<THREE.Group>(null);
 
@@ -129,6 +133,7 @@ export const CornerCarousel270_3D: React.FC<CornerCarousel270_3DProps> = ({
   const upperTrayY = Math.max(lowerTrayY + 24, Math.min(innerH - 15, innerH * 0.64));
 
   const geometries = useMemo(() => {
+    if (isChrome) return null;
     const deckShape = build270TrayShape(trayR - 0.35, hubR);
     const deckGeo = new THREE.ExtrudeGeometry(deckShape, {
       depth: 1.15,
@@ -160,7 +165,66 @@ export const CornerCarousel270_3D: React.FC<CornerCarousel270_3DProps> = ({
     railRimGeo.rotateX(-Math.PI / 2);
 
     return { deckGeo, lowerLipGeo, railRimGeo };
-  }, [trayR, hubR]);
+  }, [trayR, hubR, isChrome]);
+
+  // Geometrías de varilla de acero cromado (Ø 710 mm, 270°, rejilla concéntrica + radial + baranda perimetral)
+  const chromeWireData = useMemo(() => {
+    if (!isChrome) return null;
+    const arc270 = (3 * Math.PI) / 2;
+    const hubWireR = hubR + 0.6;
+    const ringCount = 10;
+    const ringGeos: THREE.TorusGeometry[] = [];
+    for (let i = 0; i < ringCount; i++) {
+      const r = hubWireR + 1.8 + ((trayR - hubWireR - 1.8) * i) / (ringCount - 1);
+      const tubeR = i === ringCount - 1 ? 0.22 : 0.15;
+      const g = new THREE.TorusGeometry(r, tubeR, 8, 48, arc270);
+      g.rotateX(-Math.PI / 2);
+      ringGeos.push(g);
+    }
+
+    const baseHubRingGeo = new THREE.TorusGeometry(hubWireR, 0.2, 8, 28);
+    baseHubRingGeo.rotateX(-Math.PI / 2);
+
+    const topArcGeo = new THREE.TorusGeometry(trayR, 0.28, 10, 56, arc270);
+    topArcGeo.rotateX(-Math.PI / 2);
+
+    const topHubArcGeo = new THREE.TorusGeometry(hubWireR, 0.28, 10, 16, Math.PI / 2);
+    topHubArcGeo.rotateZ(arc270);
+    topHubArcGeo.rotateX(-Math.PI / 2);
+
+    const spokeLen = trayR - hubWireR;
+    const spokeMid = (hubWireR + trayR) / 2;
+    const radialSpokes = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI, (5 * Math.PI) / 4, arc270].map(
+      (theta, idx) => ({
+        x: spokeMid * Math.cos(theta),
+        z: -spokeMid * Math.sin(theta),
+        rotY: theta,
+        isEdge: idx === 0 || idx === 6,
+      })
+    );
+
+    const verticalPosts: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i <= 12; i++) {
+      const theta = (arc270 * i) / 12;
+      verticalPosts.push({ x: trayR * Math.cos(theta), z: -trayR * Math.sin(theta) });
+    }
+    [0, 0.2, 0.4, 0.6, 0.8].forEach((f) => {
+      const dist = hubWireR + (trayR - hubWireR) * f;
+      verticalPosts.push({ x: dist, z: 0 });
+      verticalPosts.push({ x: 0, z: dist });
+    });
+
+    return {
+      ringGeos,
+      baseHubRingGeo,
+      topArcGeo,
+      topHubArcGeo,
+      spokeLen,
+      spokeMid,
+      radialSpokes,
+      verticalPosts,
+    };
+  }, [trayR, hubR, isChrome]);
 
   // Posiciones de postes verticales de la baranda perimetral (arco 270° + 2 cantos rectos)
   const guardPosts = useMemo(() => {
@@ -205,34 +269,93 @@ export const CornerCarousel270_3D: React.FC<CornerCarousel270_3DProps> = ({
 
   const renderTray = (refObj: React.RefObject<THREE.Group | null>, yPos: number, key: string) => (
     <group key={key} ref={refObj} position={[0, yPos, 0]}>
-      {/* Base estructural antracita de la bandeja */}
-      <mesh geometry={geometries.lowerLipGeo} position={[0, -0.8, 0]} castShadow receiveShadow>
-        <meshStandardMaterial color="#353942" roughness={0.55} metalness={0.22} />
-      </mesh>
-      {/* Superficie interior MDF antideslizante antracita */}
-      <mesh geometry={geometries.deckGeo} position={[0, 0.9, 0]} castShadow receiveShadow>
-        <meshStandardMaterial color="#4b505a" roughness={0.68} metalness={0.08} />
-      </mesh>
-      {/* Baranda perimetral superior plana en acero antracita */}
-      <mesh geometry={geometries.railRimGeo} position={[0, 6.2, 0]} castShadow>
-        <meshStandardMaterial color="#25282f" roughness={0.4} metalness={0.58} />
-      </mesh>
-      {/* Baranda intermedia de refuerzo (perfil fino perimetral) */}
-      <mesh geometry={geometries.railRimGeo} position={[0, 2.0, 0]} castShadow>
-        <meshStandardMaterial color="#2a2d35" roughness={0.42} metalness={0.55} />
-      </mesh>
-      {/* Postes verticales de la galería perimetral */}
-      {guardPosts.map((pt, idx) => (
-        <mesh
-          key={`post-${idx}`}
-          position={[pt.x, 4.1, pt.z]}
-          rotation={[0, pt.rotY, 0]}
-          castShadow
-        >
-          <boxGeometry args={[0.35, 5.2, 0.9]} />
-          <meshStandardMaterial color="#25282f" roughness={0.4} metalness={0.58} />
-        </mesh>
-      ))}
+      {isChrome && chromeWireData ? (
+        <>
+          {/* Anillos concéntricos de varilla de acero cromado (base de cesta 270°) */}
+          {chromeWireData.ringGeos.map((ringGeo, idx) => (
+            <mesh key={`wire-ring-${idx}`} geometry={ringGeo} position={[0, 0.2, 0]} castShadow>
+              <meshStandardMaterial color="#e6ecf2" roughness={0.16} metalness={0.92} />
+            </mesh>
+          ))}
+          {/* Anillo interior junto al buje central */}
+          <mesh geometry={chromeWireData.baseHubRingGeo} position={[0, 0.2, 0]} castShadow>
+            <meshStandardMaterial color="#e6ecf2" roughness={0.16} metalness={0.92} />
+          </mesh>
+          {/* Radios estructurales inferiores de soporte (0°..270° cada 45°) */}
+          {chromeWireData.radialSpokes.map((sp, idx) => (
+            <mesh
+              key={`wire-spoke-${idx}`}
+              position={[sp.x, -0.05, sp.z]}
+              rotation={[0, sp.rotY, Math.PI / 2]}
+              castShadow
+            >
+              <cylinderGeometry args={[sp.isEdge ? 0.24 : 0.2, sp.isEdge ? 0.24 : 0.2, chromeWireData.spokeLen, 8]} />
+              <meshStandardMaterial color="#e6ecf2" roughness={0.16} metalness={0.92} />
+            </mesh>
+          ))}
+          {/* Baranda perimetral superior de varilla cromada (arco 270° + cantos rectos + curva buje) */}
+          <mesh geometry={chromeWireData.topArcGeo} position={[0, 6.2, 0]} castShadow>
+            <meshStandardMaterial color="#eef3f8" roughness={0.14} metalness={0.94} />
+          </mesh>
+          <mesh geometry={chromeWireData.topHubArcGeo} position={[0, 6.2, 0]} castShadow>
+            <meshStandardMaterial color="#eef3f8" roughness={0.14} metalness={0.94} />
+          </mesh>
+          <mesh
+            position={[chromeWireData.spokeMid, 6.2, 0]}
+            rotation={[0, 0, Math.PI / 2]}
+            castShadow
+          >
+            <cylinderGeometry args={[0.28, 0.28, chromeWireData.spokeLen, 10]} />
+            <meshStandardMaterial color="#eef3f8" roughness={0.14} metalness={0.94} />
+          </mesh>
+          <mesh
+            position={[0, 6.2, chromeWireData.spokeMid]}
+            rotation={[Math.PI / 2, 0, 0]}
+            castShadow
+          >
+            <cylinderGeometry args={[0.28, 0.28, chromeWireData.spokeLen, 10]} />
+            <meshStandardMaterial color="#eef3f8" roughness={0.14} metalness={0.94} />
+          </mesh>
+          {/* Parantes verticales de la galería perimetral cromada */}
+          {chromeWireData.verticalPosts.map((pt, idx) => (
+            <mesh key={`wire-post-${idx}`} position={[pt.x, 3.2, pt.z]} castShadow>
+              <cylinderGeometry args={[0.2, 0.2, 6.0, 8]} />
+              <meshStandardMaterial color="#e6ecf2" roughness={0.16} metalness={0.92} />
+            </mesh>
+          ))}
+        </>
+      ) : geometries ? (
+        <>
+          {/* Base estructural antracita de la bandeja */}
+          <mesh geometry={geometries.lowerLipGeo} position={[0, -0.8, 0]} castShadow receiveShadow>
+            <meshStandardMaterial color="#353942" roughness={0.55} metalness={0.22} />
+          </mesh>
+          {/* Superficie interior MDF antideslizante antracita */}
+          <mesh geometry={geometries.deckGeo} position={[0, 0.9, 0]} castShadow receiveShadow>
+            <meshStandardMaterial color="#4b505a" roughness={0.68} metalness={0.08} />
+          </mesh>
+          {/* Baranda perimetral superior plana en acero antracita */}
+          <mesh geometry={geometries.railRimGeo} position={[0, 6.2, 0]} castShadow>
+            <meshStandardMaterial color="#25282f" roughness={0.4} metalness={0.58} />
+          </mesh>
+          {/* Baranda intermedia de refuerzo (perfil fino perimetral) */}
+          <mesh geometry={geometries.railRimGeo} position={[0, 2.0, 0]} castShadow>
+            <meshStandardMaterial color="#2a2d35" roughness={0.42} metalness={0.55} />
+          </mesh>
+          {/* Postes verticales de la galería perimetral */}
+          {guardPosts.map((pt, idx) => (
+            <mesh
+              key={`post-${idx}`}
+              position={[pt.x, 4.1, pt.z]}
+              rotation={[0, pt.rotY, 0]}
+              castShadow
+            >
+              <boxGeometry args={[0.35, 5.2, 0.9]} />
+              <meshStandardMaterial color="#25282f" roughness={0.4} metalness={0.58} />
+            </mesh>
+          ))}
+        </>
+      ) : null}
       {/* Buje central plástico / tuerca estriada de regulación sobre el eje */}
       <mesh position={[0, 0.2, 0]} castShadow>
         <cylinderGeometry args={[3.4, 3.8, 2.6, 24]} />
