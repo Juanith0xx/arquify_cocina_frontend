@@ -1705,6 +1705,54 @@ export function resolvePlacement({
     };
   }
 
+  // 1.5 Imán de esquina interior dedicado para Esquinero en L (alinea respaldos -Z y -X a ambos muros rotando 90° automáticamente)
+  if ((variant === 'corner_l' || variant === 'base_corner_l') && effectiveWalls.length >= 2) {
+    const cornerCandidates = computeCornerLInteriorCornerCandidates(
+      cabWidth,
+      cabDepth,
+      defaultY,
+      effectiveWalls,
+      roomPoly
+    );
+    let bestCornerSnap: { pos: [number, number, number]; rot: number; dist: number } | null = null;
+    const cornerPullRadius = Math.max(65, Math.max(cabWidth, cabDepth) * 0.72);
+
+    for (const cand of cornerCandidates) {
+      const distToVertex = Math.hypot(mouseX - cand.vertex[0], mouseZ - cand.vertex[1]);
+      const distToCenter = Math.hypot(mouseX - cand.position[0], mouseZ - cand.position[2]);
+      const dist = Math.min(distToVertex, distToCenter);
+      if (dist > cornerPullRadius) continue;
+
+      const valid = isCandidateValid(
+        {
+          position: cand.position,
+          width: cabWidth,
+          depth: cabDepth,
+          height: cabHeight,
+          rotation: cand.rotation,
+          type: cabType,
+        },
+        otherCabinets,
+        effectiveWalls,
+        ignoreId,
+        roomPoly,
+        architecturalElements
+      );
+      if (valid && (!bestCornerSnap || dist < bestCornerSnap.dist)) {
+        bestCornerSnap = { pos: cand.position, rot: cand.rotation, dist };
+      }
+    }
+
+    if (bestCornerSnap) {
+      return {
+        position: bestCornerSnap.pos,
+        rotation: bestCornerSnap.rot,
+        isSnapped: true,
+        isColliding: false,
+      };
+    }
+  }
+
   // 2. Detección y atracción magnética directa al muro para muebles
   // Los muebles base, despensa (tall), murales (wall) y electrodomésticos se anclan SIEMPRE a muro por su cara posterior
   const isWallBound =
@@ -2971,6 +3019,122 @@ export function findSmartWallPlacement(
  * Si hay un mueble perpendicular adosado a su frente ciego (como una cajonera), también
  * calcula la posición de dicho mueble para que su trasera quede a plomo contra el muro perpendicular.
  */
+/**
+ * Calcula todos los encajes exactos en esquinas interiores (cóncavas) para el Esquinero en L (corner_l),
+ * garantizando que sus dos respaldos (-Z y -X) queden a 0mm contra los dos muros que forman el rincón
+ * y que la abertura bi-fold (+X, +Z) apunte siempre hacia el interior de la cocina.
+ */
+function computeCornerLInteriorCornerCandidates(
+  cabWidth: number,
+  cabDepth: number,
+  defaultY: number,
+  walls: any[],
+  roomPoly: [number, number][] = []
+): Array<{
+  vertex: [number, number];
+  position: [number, number, number];
+  rotation: number;
+}> {
+  const results: Array<{
+    vertex: [number, number];
+    position: [number, number, number];
+    rotation: number;
+  }> = [];
+
+  for (let i = 0; i < walls.length; i++) {
+    const w1 = walls[i];
+    const [x1a, z1a] = w1.start;
+    const [x1b, z1b] = w1.end;
+    const len1 = Math.hypot(x1b - x1a, z1b - z1a);
+    if (len1 < 15) continue;
+    const mid1: [number, number] = [(x1a + x1b) / 2, (z1a + z1b) / 2];
+    const [n1xBase, n1zBase] = getWallInwardNormal(x1a, z1a, x1b, z1b, roomPoly);
+    const isInt1 = Boolean(w1.isInterior || (w1.id && !w1.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w1.id)));
+    const dirs1 = isInt1 ? [1, -1] : [1];
+    const t1 = w1.thickness || 20;
+
+    for (let j = i + 1; j < walls.length; j++) {
+      const w2 = walls[j];
+      const [x2a, z2a] = w2.start;
+      const [x2b, z2b] = w2.end;
+      const len2 = Math.hypot(x2b - x2a, z2b - z2a);
+      if (len2 < 15) continue;
+      const mid2: [number, number] = [(x2a + x2b) / 2, (z2a + z2b) / 2];
+      const [n2xBase, n2zBase] = getWallInwardNormal(x2a, z2a, x2b, z2b, roomPoly);
+      const isInt2 = Boolean(w2.isInterior || (w2.id && !w2.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w2.id)));
+      const dirs2 = isInt2 ? [1, -1] : [1];
+      const t2 = w2.thickness || 20;
+
+      // Buscar vértice compartido entre w1 y w2
+      const pairs: Array<[[number, number], [number, number]]> = [
+        [w1.start, w2.start],
+        [w1.start, w2.end],
+        [w1.end, w2.start],
+        [w1.end, w2.end],
+      ];
+      let sharedVertex: [number, number] | null = null;
+      let minVDist = 45;
+      for (const [p1, p2] of pairs) {
+        const d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+        if (d < minVDist) {
+          minVDist = d;
+          sharedVertex = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+        }
+      }
+      if (!sharedVertex) continue;
+
+      for (const d1 of dirs1) {
+        const n1x = n1xBase * d1;
+        const n1z = n1zBase * d1;
+        for (const d2 of dirs2) {
+          const n2x = n2xBase * d2;
+          const n2z = n2zBase * d2;
+
+          // Deben ser aproximadamente perpendiculares
+          if (Math.abs(n1x * n2x + n1z * n2z) >= 0.45) continue;
+
+          // Validar que sea una esquina interior (cóncava): cada muro debe extenderse hacia la normal interior del otro
+          const proj2On1 = (mid2[0] - sharedVertex[0]) * n1x + (mid2[1] - sharedVertex[1]) * n1z;
+          const proj1On2 = (mid1[0] - sharedVertex[0]) * n2x + (mid1[1] - sharedVertex[1]) * n2z;
+          if (proj2On1 <= 5 || proj1On2 <= 5) continue;
+
+          // En corner_l: +Z (nBack) y +X (nLeft) cumplen nLeft = (nBack_z, -nBack_x)
+          // Seleccionamos cuál muro recibe el respaldo -Z (depth) y cuál el respaldo -X (width)
+          const handedness = n1z * n2x - n1x * n2z;
+          let nBackX: number;
+          let nBackZ: number;
+          let tBack: number;
+          let nLeftX: number;
+          let nLeftZ: number;
+          let tLeft: number;
+
+          if (handedness > 0.5) {
+            nBackX = n1x; nBackZ = n1z; tBack = t1;
+            nLeftX = n2x; nLeftZ = n2z; tLeft = t2;
+          } else if (handedness < -0.5) {
+            nBackX = n2x; nBackZ = n2z; tBack = t2;
+            nLeftX = n1x; nLeftZ = n1z; tLeft = t1;
+          } else {
+            continue;
+          }
+
+          const rot = Math.atan2(nBackX, nBackZ);
+          const cx = sharedVertex[0] + (tBack / 2 + cabDepth / 2) * nBackX + (tLeft / 2 + cabWidth / 2) * nLeftX;
+          const cz = sharedVertex[1] + (tBack / 2 + cabDepth / 2) * nBackZ + (tLeft / 2 + cabWidth / 2) * nLeftZ;
+
+          results.push({
+            vertex: sharedVertex,
+            position: [Math.round(cx * 10) / 10, defaultY, Math.round(cz * 10) / 10],
+            rotation: rot,
+          });
+        }
+      }
+    }
+  }
+
+  return results;
+}
+
 export function findCornerSnapForCabinet(
   cab: {
     id?: string;
@@ -2999,6 +3163,47 @@ export function findCornerSnapForCabinet(
   const cabWidth = cab.width;
   const cabDepth = cab.depth;
   const defaultY = cab.position[1];
+
+  // Encaje geométrico exacto para Esquinero en L (respaldos -Z y -X apoyados contra los dos muros de la esquina)
+  if (cab.variant === 'corner_l' || cab.variant === 'base_corner_l') {
+    const candidates = computeCornerLInteriorCornerCandidates(
+      cabWidth,
+      cabDepth,
+      defaultY,
+      walls,
+      roomPoly
+    );
+    if (candidates.length === 0) return null;
+
+    const otherCabs = allCabinets.filter((c) => !cab.id || c.id !== cab.id);
+    const sorted = candidates
+      .map((cand) => ({
+        cand,
+        dist: Math.hypot(cab.position[0] - cand.position[0], cab.position[2] - cand.position[2]),
+        valid: isCandidateValid(
+          {
+            position: cand.position,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cab.height,
+            rotation: cand.rotation,
+            type: cab.type || 'base',
+          },
+          otherCabs,
+          walls,
+          cab.id,
+          roomPoly
+        ),
+      }))
+      .sort((a, b) => a.dist - b.dist);
+
+    const best = sorted.find((s) => s.valid) || sorted[0];
+    return {
+      position: best.cand.position,
+      rotation: best.cand.rotation,
+    };
+  }
+
   const isRightBlind = preferredCorner === 'right' ? true : (preferredCorner === 'left' ? false : !cab.variant?.endsWith('_left'));
 
   // 1. Identificar el muro anfitrión actual (el más cercano al respaldo o al que esté alineado)

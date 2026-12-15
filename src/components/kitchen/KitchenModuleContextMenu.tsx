@@ -671,6 +671,103 @@ export function KitchenModuleContextMenu({
     updateCabinet(activeCabinet.id, patch);
   };
 
+  const handleUpdateCornerL = (updates: {
+    newWidth?: number;
+    newDepth?: number;
+    newLeftDepth?: number;
+    newRightDepth?: number;
+  }) => {
+    const MIN_WING_D = 35;
+    const MAX_WING_D = 70;
+    const MIN_LEAF_W = 20;
+    const MAX_LEAF_W = 55;
+    const MAX_OVERALL = 120;
+    const round1 = (v: number) => Math.round(v * 10) / 10;
+
+    let nextLeftD = activeCabinet.cornerLeftDepth && activeCabinet.cornerLeftDepth > 0
+      ? activeCabinet.cornerLeftDepth
+      : 60;
+    let nextRightD = activeCabinet.cornerRightDepth && activeCabinet.cornerRightDepth > 0
+      ? activeCabinet.cornerRightDepth
+      : 60;
+    let nextW = activeCabinet.width;
+    let nextD = activeCabinet.depth;
+
+    if (updates.newLeftDepth !== undefined) {
+      nextLeftD = round1(Math.max(MIN_WING_D, Math.min(MAX_WING_D, updates.newLeftDepth)));
+      const minW = round1(nextLeftD + MIN_LEAF_W);
+      const maxW = round1(Math.min(MAX_OVERALL, nextLeftD + MAX_LEAF_W));
+      if (nextW < minW) nextW = minW;
+      if (nextW > maxW) nextW = maxW;
+    }
+
+    if (updates.newRightDepth !== undefined) {
+      nextRightD = round1(Math.max(MIN_WING_D, Math.min(MAX_WING_D, updates.newRightDepth)));
+      const minD = round1(nextRightD + MIN_LEAF_W);
+      const maxD = round1(Math.min(MAX_OVERALL, nextRightD + MAX_LEAF_W));
+      if (nextD < minD) nextD = minD;
+      if (nextD > maxD) nextD = maxD;
+    }
+
+    if (updates.newWidth !== undefined) {
+      const minW = round1(nextLeftD + MIN_LEAF_W);
+      const maxW = round1(Math.min(MAX_OVERALL, nextLeftD + MAX_LEAF_W));
+      nextW = round1(Math.max(minW, Math.min(maxW, updates.newWidth)));
+    }
+
+    if (updates.newDepth !== undefined) {
+      const minD = round1(nextRightD + MIN_LEAF_W);
+      const maxD = round1(Math.min(MAX_OVERALL, nextRightD + MAX_LEAF_W));
+      nextD = round1(Math.max(minD, Math.min(maxD, updates.newDepth)));
+    }
+
+    const patch: Partial<CabinetType> = {
+      width: nextW,
+      depth: nextD,
+      cornerLeftDepth: nextLeftD,
+      cornerRightDepth: nextRightD,
+    };
+
+    // Mantener el esquinero en L anclado a los dos muros de la esquina al redimensionar
+    const storeState = useKitchenStore.getState();
+    const effectiveWalls =
+      storeState.walls && storeState.walls.length > 0
+        ? storeState.walls
+        : (storeState.roomConfig?.vertices && storeState.roomConfig.vertices.length >= 3
+            ? storeState.roomConfig.vertices.map((v, i, arr) => {
+                const next = arr[(i + 1) % arr.length];
+                return { id: `wall_v_${i}`, start: [v.x, v.y] as [number, number], end: [next.x, next.y] as [number, number], thickness: 20, height: 240 };
+              })
+            : []);
+    const vertices = storeState.roomConfig?.vertices || [];
+    const roomPoly: [number, number][] = vertices.length >= 3 ? vertices.map(v => [v.x, v.y]) : [];
+
+    const cornerSnap = findCornerSnapForCabinet(
+      { ...activeCabinet, ...patch },
+      cabinets,
+      effectiveWalls,
+      roomPoly
+    );
+
+    if (cornerSnap) {
+      const currentDist = Math.hypot(activeCabinet.position[0] - cornerSnap.position[0], activeCabinet.position[2] - cornerSnap.position[2]);
+      if (currentDist < 35) {
+        patch.position = cornerSnap.position;
+        patch.rotation = cornerSnap.rotation;
+        if (cornerSnap.connectedUpdates && cornerSnap.connectedUpdates.length > 0) {
+          for (const conn of cornerSnap.connectedUpdates) {
+            updateCabinet(conn.id, {
+              position: conn.position,
+              rotation: conn.rotation,
+            });
+          }
+        }
+      }
+    }
+
+    updateCabinet(activeCabinet.id, patch);
+  };
+
   const handleApplyTexture = (url: string, name: string, specificThickness?: number, specificMat?: 'melamina' | 'hpl' | 'durolac') => {
     const nameLower = name.toLowerCase();
     const urlLower = url.toLowerCase();
@@ -1685,6 +1782,72 @@ export function KitchenModuleContextMenu({
             </div>
           )}
 
+          {(activeCabinet.variant === 'corner_l' || activeCabinet.variant === 'base_corner_l') && (
+            <div className={`flex flex-col gap-2.5 p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/30 border-white/5'}`}>
+              <button
+                type="button"
+                onClick={handleSnapToCorner}
+                className={`w-full py-2 px-2.5 rounded-lg text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer border shadow-sm ${
+                  isLight
+                    ? 'bg-orange-500 hover:bg-orange-600 text-black border-orange-600'
+                    : 'bg-orange-500 hover:bg-orange-400 text-black border-orange-400'
+                }`}
+                title="Encajar ambos respaldos del esquinero en L contra los dos muros de la esquina"
+              >
+                <Maximize2 size={13} />
+                <span>Ajustar a Esquina de Muro (Tope a Fondo)</span>
+              </button>
+
+              {(() => {
+                const leftWingD = activeCabinet.cornerLeftDepth && activeCabinet.cornerLeftDepth > 0
+                  ? activeCabinet.cornerLeftDepth
+                  : 60;
+                const rightWingD = activeCabinet.cornerRightDepth && activeCabinet.cornerRightDepth > 0
+                  ? activeCabinet.cornerRightDepth
+                  : 60;
+                const leafRightMm = Math.max(0, Math.round((activeCabinet.width - leftWingD) * 10));
+                const leafLeftMm = Math.max(0, Math.round((activeCabinet.depth - rightWingD) * 10));
+
+                return (
+                  <div className={`pt-2 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-slate-800' : 'text-orange-400'}`}>
+                        Profundidad de Brazos Colindantes
+                      </span>
+                    </div>
+
+                    <DimensionMmControl
+                      isLight={isLight}
+                      label="Profundidad Lado Derecho (+X)"
+                      valueCm={rightWingD}
+                      minCm={35}
+                      maxCm={70}
+                      stepMm={1}
+                      onChangeCm={(val) => handleUpdateCornerL({ newRightDepth: val })}
+                    />
+
+                    <DimensionMmControl
+                      isLight={isLight}
+                      label="Profundidad Lado Izquierdo (+Z)"
+                      valueCm={leftWingD}
+                      minCm={35}
+                      maxCm={70}
+                      stepMm={1}
+                      onChangeCm={(val) => handleUpdateCornerL({ newLeftDepth: val })}
+                    />
+
+                    <div className={`text-[10px] leading-snug rounded-lg px-2 py-1.5 border ${isLight ? 'bg-white border-slate-200 text-slate-600' : 'bg-white/5 border-white/10 text-slate-300'}`}>
+                      Ajusta cada brazo para empatar con muebles vecinos de distinta profundidad (ej. 60 cm y 40 cm).<br />
+                      <span className="font-mono font-bold">
+                        Vano puertas bi-fold: Der {leafRightMm} mm · Izq {leafLeftMm} mm
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
           {/* ELEVACIÓN EN MURO (MUEBLES AÉREOS) */}
           {activeCabinet.type === 'wall' && (
             <div className={`flex flex-col gap-1.5 p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/30 border-white/5'}`}>
@@ -1713,11 +1876,24 @@ export function KitchenModuleContextMenu({
 
           {/* DIMENSIONES DEL MÓDULO (PRECISIÓN MM Y TECLADO) */}
           <div className="flex flex-col gap-2.5">
+            {(() => {
+              const isCornerLMod = activeCabinet.variant === 'corner_l' || activeCabinet.variant === 'base_corner_l';
+              const cornerLLeftD = activeCabinet.cornerLeftDepth && activeCabinet.cornerLeftDepth > 0 ? activeCabinet.cornerLeftDepth : 60;
+              const cornerLRightD = activeCabinet.cornerRightDepth && activeCabinet.cornerRightDepth > 0 ? activeCabinet.cornerRightDepth : 60;
+              const cornerLMinW = Math.round((cornerLLeftD + 20) * 10) / 10;
+              const cornerLMaxW = Math.min(120, Math.round((cornerLLeftD + 55) * 10) / 10);
+              const cornerLMinD = Math.round((cornerLRightD + 20) * 10) / 10;
+              const cornerLMaxD = Math.min(120, Math.round((cornerLRightD + 55) * 10) / 10);
+
+              return (
+                <>
             {/* Ancho */}
             <DimensionMmControl
               isLight={isLight}
               label={
-                activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind'
+                isCornerLMod
+                  ? 'Largo Muro Fondo (Ancho Total)'
+                  : activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind'
                   ? 'Ancho Total Módulo (Ciego + Puerta)'
                   : activeCabinet.isPeninsulaConnector
                   ? 'Ancho (Proyección desde Muro)'
@@ -1727,6 +1903,7 @@ export function KitchenModuleContextMenu({
               }
               valueCm={activeCabinet.width}
               minCm={
+                isCornerLMod ? cornerLMinW :
                 activeCabinet.variant === 'wall_hood_new_flow' ? 60 :
                 activeCabinet.variant === "spice_rack" ? 15 : 
                 activeCabinet.variant === 'tall_terminal_shelves' ? 40 :
@@ -1739,6 +1916,7 @@ export function KitchenModuleContextMenu({
                   : ((activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 80 : 30)))
               }
               maxCm={
+                isCornerLMod ? cornerLMaxW :
                 activeCabinet.variant === 'wall_hood_new_flow' ? 60 :
                 activeCabinet.variant === "spice_rack" ? 30 :
                 activeCabinet.variant === 'tall_terminal_shelves' ? 120 :
@@ -1770,6 +1948,10 @@ export function KitchenModuleContextMenu({
                   : undefined
               }
               onChangeCm={(val) => {
+                if (isCornerLMod) {
+                  handleUpdateCornerL({ newWidth: val });
+                  return;
+                }
                 if (activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind') {
                   handleUpdateCornerBlind({ newTotalWidth: val });
                   return;
@@ -1797,18 +1979,29 @@ export function KitchenModuleContextMenu({
             <DimensionMmControl
               isLight={isLight}
               label={
-                activeCabinet.isPeninsulaConnector && activeCabinet.peninsulaConnectorMode !== 'corner_blind'
+                isCornerLMod
+                  ? 'Largo Muro Izquierdo (Prof. Total)'
+                  : activeCabinet.isPeninsulaConnector && activeCabinet.peninsulaConnectorMode !== 'corner_blind'
                   ? 'Fondo (Ancho de Península)'
                   : activeCabinet.variant === 'tall_terminal_shelves'
                   ? 'Profundidad de Repisas (Saliente)'
                   : 'Profundidad'
               }
               valueCm={activeCabinet.depth}
-              minCm={activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25)))))}
-              maxCm={activeCabinet.variant === 'wall_hood_new_flow' ? 40 : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80)))}
+              minCm={isCornerLMod ? cornerLMinD : (activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))))}
+              maxCm={isCornerLMod ? cornerLMaxD : (activeCabinet.variant === 'wall_hood_new_flow' ? 40 : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80))))}
               stepMm={1}
-              onChangeCm={(val) => updateCabinet(activeCabinet.id, { depth: val })}
+              onChangeCm={(val) => {
+                if (isCornerLMod) {
+                  handleUpdateCornerL({ newDepth: val });
+                  return;
+                }
+                updateCabinet(activeCabinet.id, { depth: val });
+              }}
             />
+                </>
+              );
+            })()}
           </div>
 
           {/* CONFIGURACIÓN INFERIOR TORRE HORNO + MICRO */}

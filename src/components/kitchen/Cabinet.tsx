@@ -952,6 +952,9 @@ export function AnimatedDoor({
 
 export function AnimatedBiFoldCornerLDoors({
   doorW,
+  door1W: propDoor1W,
+  door2W: propDoor2W,
+  gap = 0.3,
   doorH,
   thickness,
   position,
@@ -962,7 +965,10 @@ export function AnimatedBiFoldCornerLDoors({
   isUpper,
   handleConfig: propHandleConfig,
 }: {
-  doorW: number;
+  doorW?: number;
+  door1W?: number;
+  door2W?: number;
+  gap?: number;
   doorH: number;
   thickness: number;
   position: [number, number, number];
@@ -973,12 +979,14 @@ export function AnimatedBiFoldCornerLDoors({
   isUpper?: boolean;
   handleConfig?: import('../../types/handle').KitchenHandleConfig;
 }) {
+  const door1W = propDoor1W ?? doorW ?? 30;
+  const door2W = propDoor2W ?? doorW ?? 30;
   const door1Ref = useRef<THREE.Group>(null);
   const door2Ref = useRef<THREE.Group>(null);
 
   useFrame((state, delta) => {
     // Puerta 1: anclada en el lateral derecho de la abertura.
-    // Cerrada: 0 rad (cubre Face 1 en Z = 15).
+    // Cerrada: 0 rad (cubre Face 1 en Z = innerCarcassZ + thickness/2).
     // Abierta: Gira hacia AFUERA / FRENTE (rotación positiva +Y) hacia el usuario (+Z).
     const targetRot1 = forceOpen ? Math.PI * 0.52 : 0;
     if (door1Ref.current) {
@@ -986,7 +994,7 @@ export function AnimatedBiFoldCornerLDoors({
     }
 
     // Puerta 2: unida a Puerta 1 mediante bisagra bi-fold de rincón 135° en el vértice.
-    // Cerrada: 0 rad (cubre Face 2 a escuadra de 90° en X = 15, extendiéndose a lo largo de +Z).
+    // Cerrada: 0 rad (cubre Face 2 a escuadra de 90° extendiéndose a lo largo de +Z).
     // Abierta: Pliega hacia el frente solidaria a la Puerta 1 (-Math.PI * 0.48), quedando ambas proyectadas al frente exterior.
     const targetRot2 = forceOpen ? -Math.PI * 0.48 : 0;
     if (door2Ref.current) {
@@ -1007,10 +1015,10 @@ export function AnimatedBiFoldCornerLDoors({
     : handleLenCm;
 
   const pestanaMargin = 0.8;
-  const effectivePestanaLen = Math.min(handleLenCm, Math.max(2, doorW - 1.6));
+  const effectivePestanaLen = Math.min(handleLenCm, Math.max(2, door2W - 1.6));
   const handleCornerZ = isPestana
-    ? (doorW - pestanaMargin - effectivePestanaLen / 2)
-    : (doorW - 4.5);
+    ? (gap + door2W - pestanaMargin - effectivePestanaLen / 2)
+    : (gap + Math.max(4.5, door2W - 4.5));
 
   let handleCornerY = 0;
   if (isPestana) {
@@ -1044,11 +1052,11 @@ export function AnimatedBiFoldCornerLDoors({
       <group ref={door1Ref}>
         {/* Tablero Puerta 1 */}
         <Board
-          position={[-doorW / 2, 0, 0]}
-          args={[doorW, doorH, thickness]}
+          position={[-door1W / 2, 0, 0]}
+          args={[door1W, doorH, thickness]}
           {...colorProps}
           isFrontPanel={true}
-          globalPosition={[safePos[0] + position[0] - doorW / 2, safePos[1] + position[1], safePos[2] + position[2]]}
+          globalPosition={[safePos[0] + position[0] - door1W / 2, safePos[1] + position[1], safePos[2] + position[2]]}
           assemblyPartKey="door_bifold_1"
         />
 
@@ -1066,16 +1074,16 @@ export function AnimatedBiFoldCornerLDoors({
           </group>
         ))}
 
-        {/* Grupo Articulado Hoja 2 (Bisagra de Rincón 135° Blum en la esquina) */}
-        <group position={[-doorW, 0, 0]}>
+        {/* Grupo Articulado Hoja 2 (Bisagra de Rincón 135° Blum en el vértice exterior interior) */}
+        <group position={[-door1W - gap, 0, thickness / 2]}>
           {/* Herraje Bisagra Bi-Fold de rincón en la unión entre hojas */}
           {hingeYs.map((hy, idx) => (
             <group key={`hinge-bifold-${idx}`} position={[0, hy, 0]}>
-              <mesh position={[0.2, 0, -thickness / 2]}>
+              <mesh position={[0.5, 0, -thickness / 2]}>
                 <boxGeometry args={[1.2, 2.4, 0.5]} />
                 <meshStandardMaterial color="#cbd5e1" metalness={0.8} roughness={0.25} />
               </mesh>
-              <mesh position={[0, 0, 0]}>
+              <mesh position={[0.25, 0, 0]}>
                 <cylinderGeometry args={[0.25, 0.25, 1.6]} />
                 <meshStandardMaterial color="#64748b" metalness={0.9} roughness={0.2} />
               </mesh>
@@ -1085,11 +1093,11 @@ export function AnimatedBiFoldCornerLDoors({
           <group ref={door2Ref}>
             {/* Tablero Puerta 2 */}
             <Board
-              position={[thickness / 2, 0, doorW / 2]}
-              args={[thickness, doorH, doorW]}
+              position={[thickness / 2, 0, gap + door2W / 2]}
+              args={[thickness, doorH, door2W]}
               {...colorProps}
               isFrontPanel={true}
-              globalPosition={[safePos[0] + position[0] - doorW, safePos[1] + position[1], safePos[2] + position[2] + doorW / 2]}
+              globalPosition={[safePos[0] + position[0] - door1W - gap + thickness / 2, safePos[1] + position[1], safePos[2] + position[2] + thickness / 2 + gap + door2W / 2]}
               assemblyPartKey="door_bifold_2"
             />
             {showHandle && (
@@ -1982,7 +1990,7 @@ interface CabinetProps extends CabinetType {
   overlapCount?: number;
 }
 
-function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, towerLowerType, accessories }: CabinetProps) {
+function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, cornerLeftDepth, cornerRightDepth, towerLowerType, accessories }: CabinetProps) {
    const assemblyHighlight = useAssemblyHighlight();
    const { activeCabinetId, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
    const handleConfig = propHandleConfig || storeHandleConfig;
@@ -4157,30 +4165,85 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             );
          }
 
-         if (effectiveVariant === 'corner_l') {
-            // Módulo esquinero en L articulado (900x900 mm)
-            // Puertas bi-fold articuladas a 90°
-            const doorW = 30 - gap * 2;
+         if (effectiveVariant === 'corner_l' || effectiveVariant === 'base_corner_l') {
+            // Módulo esquinero en L paramétrico con profundidades independientes por brazo
+            const rawLeftD = Number(cornerLeftDepth) > 0 ? Number(cornerLeftDepth) : 60;
+            const rawRightD = Number(cornerRightDepth) > 0 ? Number(cornerRightDepth) : 60;
+            const effLeftD = Math.max(25, Math.min(rawLeftD, width - 15));
+            const effRightD = Math.max(25, Math.min(rawRightD, depth - 15));
+            const innerCarcassX = -width / 2 + (effLeftD - thickness);
+            const innerCarcassZ = -depth / 2 + (effRightD - thickness);
+
+            const door1W = Math.max(12, (width - effLeftD) + thickness - gap * 2);
+            const door2W = Math.max(12, (depth - effRightD) - gap * 2);
             const topDeduct = isGolaActive ? 3.5 : (isBaseOrIsland ? regruesoDeduct : 0);
             const doorH = Math.max(10, cabH - topDeduct - gap * 2);
-            const doorY = isGolaActive ? (legsHeight + (cabH - topDeduct)/2) : (legsHeight + gap + doorH / 2);
+            const doorY = isGolaActive ? (legsHeight + (cabH - topDeduct) / 2) : (legsHeight + gap + doorH / 2);
             const isLOpen = isElementOpen('door-0') || isElementOpen('door-1') || isElementOpen('door-l');
-            
+
+            // Repisa interior en L retranqueada 15mm respecto a ambas puertas (cero colisión ni sobresalientes)
+            const shelfSetback = 1.5;
+            const shelfWallClear = 0.2;
+            const shMinX = -width / 2 + thickness + shelfWallClear;
+            const shMaxX = width / 2 - thickness - shelfWallClear;
+            const shMinZ = -depth / 2 + thickness + shelfWallClear;
+            const shMaxZ = depth / 2 - thickness - shelfWallClear;
+            const shInnerX = Math.max(shMinX + 5, innerCarcassX - shelfSetback);
+            const shInnerZ = Math.max(shMinZ + 5, innerCarcassZ - shelfSetback);
+            const sh1W = Math.max(5, shInnerX - shMinX);
+            const sh1D = Math.max(5, shMaxZ - shMinZ);
+            const sh2W = Math.max(5, shMaxX - shInnerX);
+            const sh2D = Math.max(5, shInnerZ - shMinZ);
+
+            const gola1Span = Math.max(5, width / 2 - innerCarcassX);
+            const gola2Span = Math.max(5, depth / 2 - innerCarcassZ);
+
             return (
                <group key="corner-l-fronts">
-                  {isGolaActive && renderGolaL()}
-                  {/* Repisa interior en L continua retranqueada */}
+                  {isGolaActive && (
+                     <group key={`corner-l-gola-${legsHeight + cabH}`}>
+                        <mesh
+                           geometry={getProvelcarX175Geometry(gola1Span)}
+                           position={[innerCarcassX, legsHeight + cabH, innerCarcassZ]}
+                           rotation={[0, Math.PI / 2, 0]}
+                           castShadow
+                        >
+                           <meshStandardMaterial color={golaColor} metalness={golaMetalness} roughness={golaRoughness} side={THREE.DoubleSide} />
+                        </mesh>
+                        <mesh
+                           geometry={getProvelcarX175Geometry(gola2Span)}
+                           position={[innerCarcassX, legsHeight + cabH, depth / 2]}
+                           rotation={[0, Math.PI, 0]}
+                           castShadow
+                        >
+                           <meshStandardMaterial color={golaColor} metalness={golaMetalness} roughness={golaRoughness} side={THREE.DoubleSide} />
+                        </mesh>
+                     </group>
+                  )}
+                  {/* Repisa interior en L continua retranqueada sin traslape ni cruce con puertas */}
                   <group position={[0, legsHeight + cabH / 2, 0]}>
-                     <Board position={[-15, 0, shelfZ]} args={[width - 30 - 2, thickness, shelfDepth]} {...parseColor(cShelves, shelfMaterial)} assemblyPartKey="shelf_l_main" />
-                     <Board position={[29, 0, shelfZ - 14]} args={[30 - 2, thickness, shelfDepth - 14]} {...parseColor(cShelves, shelfMaterial)} assemblyPartKey="shelf_l_return" />
+                     <Board
+                        position={[(shMinX + shInnerX) / 2, 0, (shMinZ + shMaxZ) / 2]}
+                        args={[sh1W, thickness, sh1D]}
+                        {...parseColor(cShelves, shelfMaterial)}
+                        assemblyPartKey="shelf_l_main"
+                     />
+                     <Board
+                        position={[(shInnerX + shMaxX) / 2, 0, (shMinZ + shInnerZ) / 2]}
+                        args={[sh2W, thickness, sh2D]}
+                        {...parseColor(cShelves, shelfMaterial)}
+                        assemblyPartKey="shelf_l_return"
+                     />
                   </group>
 
-                  {/* Puertas Bi-Fold Articuladas de 90° con cinemática precisa Blum */}
+                  {/* Puertas Bi-Fold Articuladas de 90° con cinemática precisa Blum y hojas independientes */}
                   <AnimatedBiFoldCornerLDoors
-                     doorW={doorW}
+                     door1W={door1W}
+                     door2W={door2W}
+                     gap={gap}
                      doorH={doorH}
                      thickness={thickness}
-                     position={[width / 2 - gap, doorY, 15 + thickness / 2]}
+                     position={[width / 2 - gap, doorY, innerCarcassZ + thickness / 2]}
                      colorProps={parseColor(cDoors, doorMaterial, 'door-0')}
                      forceOpen={isLOpen}
                      onClickAction={() => setOpenElement(id, 'door-0', !isLOpen)}
@@ -4731,59 +4794,105 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
 
       return (
          <group position={[0, -height/2, 0]}>
-            {effectiveVariant === 'corner_l' ? (
-               <>
-                  {/* 6 Patas niveladoras bajo los vértices de la L */}
-                  <mesh position={[-width/2 + 6, legsHeight/2, -depth/2 + 6]} castShadow>
-                     <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
-                     <meshStandardMaterial color="#111" roughness={0.8} />
-                  </mesh>
-                  <mesh position={[width/2 - 6, legsHeight/2, -depth/2 + 6]} castShadow>
-                     <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
-                     <meshStandardMaterial color="#111" roughness={0.8} />
-                  </mesh>
-                  <mesh position={[-width/2 + 6, legsHeight/2, depth/2 - 6]} castShadow>
-                     <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
-                     <meshStandardMaterial color="#111" roughness={0.8} />
-                  </mesh>
-                  <mesh position={[width/2 - 6, legsHeight/2, 15 - 6]} castShadow>
-                     <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
-                     <meshStandardMaterial color="#111" roughness={0.8} />
-                  </mesh>
-                  <mesh position={[15 - 6, legsHeight/2, depth/2 - 6]} castShadow>
-                     <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
-                     <meshStandardMaterial color="#111" roughness={0.8} />
-                  </mesh>
-                  <mesh position={[15 - 6, legsHeight/2, 15 - 6]} castShadow>
-                     <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
-                     <meshStandardMaterial color="#111" roughness={0.8} />
-                  </mesh>
+            {effectiveVariant === 'corner_l' || effectiveVariant === 'base_corner_l' ? (
+               (() => {
+                  const rawLeftD = Number(cornerLeftDepth) > 0 ? Number(cornerLeftDepth) : 60;
+                  const rawRightD = Number(cornerRightDepth) > 0 ? Number(cornerRightDepth) : 60;
+                  const effLeftD = Math.max(25, Math.min(rawLeftD, width - 15));
+                  const effRightD = Math.max(25, Math.min(rawRightD, depth - 15));
+                  const leftBodyD = effLeftD - thickness;
+                  const rightBodyD = effRightD - thickness;
+                  const innerCarcassX = -width / 2 + leftBodyD;
+                  const innerCarcassZ = -depth / 2 + rightBodyD;
 
-                  {/* Piso en L formado por dos tableros sin traslape */}
-                  <Board position={[-15, legsHeight + thickness/2, 0]} args={[width - 30, thickness, depth]} {...parseColor(cStructure, structureMaterial, 'bottom')} />
-                  <Board position={[30, legsHeight + thickness/2, -15]} args={[30, thickness, depth - 30]} {...parseColor(cStructure, structureMaterial, 'bottom')} />
+                  const legInset = 5.5;
+                  const legInnerX = Math.max(-width / 2 + legInset + 4, innerCarcassX - legInset);
+                  const legInnerZ = Math.max(-depth / 2 + legInset + 4, innerCarcassZ - legInset);
 
-                  {/* Trasera posterior (muro fondo) */}
-                  <Board position={[0, legsHeight + cabH/2, -depth/2 + thickness/2]} args={[width, cabH, thickness]} {...parseColor(cBack, backMaterial, 'back')} />
-                  {/* Trasera lateral izquierda (muro perpendicular) */}
-                  <Board position={[-width/2 + thickness/2, legsHeight + cabH/2, thickness/2]} args={[thickness, cabH, depth - thickness]} {...parseColor(cBack, backMaterial, 'back')} />
+                  // Piso en L interior (2 tableros sin traslape entre sí ni con traseras/laterales)
+                  const bot1W = Math.max(5, innerCarcassX - (-width / 2 + thickness));
+                  const bot1X = (-width / 2 + thickness + innerCarcassX) / 2;
+                  const bot1D = Math.max(5, depth - thickness * 2);
 
-                  {/* Lateral derecho (ensamble a mueble contiguo de 60cm fondo) */}
-                  <Board position={[width/2 - thickness/2, legsHeight + cabH/2, -15 + thickness/2]} args={[thickness, cabH, depth - 30 - thickness]} {...parseColor(cStructure, structureMaterial, 'right')} />
-                  {/* Lateral frontal izquierdo (ensamble a mueble contiguo de 60cm fondo) */}
-                  <Board position={[-15 + thickness/2, legsHeight + cabH/2, depth/2 - thickness/2]} args={[width - 30 - thickness, cabH, thickness]} {...parseColor(cStructure, structureMaterial, 'left')} />
+                  const bot2W = Math.max(5, (width / 2 - thickness) - innerCarcassX);
+                  const bot2X = (innerCarcassX + (width / 2 - thickness)) / 2;
+                  const bot2D = Math.max(5, innerCarcassZ - (-depth / 2 + thickness));
+                  const bot2Z = (-depth / 2 + thickness + innerCarcassZ) / 2;
 
-                  {/* Amarres superiores estructurales */}
-                  <Board position={[0, height - thickness/2, -depth/2 + 5]} args={[width - thickness*2, thickness, 10]} {...parseColor(cStructure, structureMaterial, 'top')} />
-                  <Board position={[-width/2 + 5, height - thickness/2, 0]} args={[10, thickness, depth - thickness*2]} {...parseColor(cStructure, structureMaterial, 'top')} />
-                  <Board position={[30, height - thickness/2, 15 - 5]} args={[30 - thickness, thickness, 10]} {...parseColor(cStructure, structureMaterial, 'top')} />
-                  <Board position={[15 - 5, height - thickness/2, 30]} args={[10, thickness, 30 - thickness]} {...parseColor(cStructure, structureMaterial, 'top')} />
-                  {/* Escuadra superior de amarre de cubierta en rincón */}
-                  <Board position={[15 - 5, height - thickness/2, 15 - 5]} args={[10, thickness, 10]} {...parseColor(cStructure, structureMaterial, 'top')} />
+                  // Laterales de empalme exacto a muebles contiguos (enrasados al casco descontando puerta)
+                  const rightSideD = Math.max(5, rightBodyD - thickness);
+                  const rightSideZ = (-depth / 2 + thickness + innerCarcassZ) / 2;
+                  const leftFrontSideW = Math.max(5, leftBodyD - thickness);
+                  const leftFrontSideX = (-width / 2 + thickness + innerCarcassX) / 2;
 
-                  {renderFronts()}
-                  {renderCoverPanels()}
-               </>
+                  // Amarres superiores en L (10 cm ancho, cero cruces ni solapes entre barras)
+                  const railW = Math.max(4, Math.min(10, leftBodyD - thickness - 2, rightBodyD - thickness - 2));
+                  const rearBackRailLen = Math.max(5, width - thickness * 2);
+                  const rearLeftRailStartZ = -depth / 2 + thickness + railW;
+                  const rearLeftRailEndZ = depth / 2 - thickness;
+                  const rearLeftRailLen = Math.max(5, rearLeftRailEndZ - rearLeftRailStartZ);
+
+                  const frontRightRailStartX = Math.max(-width / 2 + thickness + railW, innerCarcassX - railW);
+                  const frontRightRailEndX = width / 2 - thickness;
+                  const frontRightRailLen = Math.max(5, frontRightRailEndX - frontRightRailStartX);
+
+                  const frontLeftRailStartZ = innerCarcassZ;
+                  const frontLeftRailEndZ = depth / 2 - thickness;
+                  const frontLeftRailLen = Math.max(5, frontLeftRailEndZ - frontLeftRailStartZ);
+
+                  return (
+                     <>
+                        {/* 6 Patas niveladoras dinámicas bajo los vértices reales de la L */}
+                        <mesh position={[-width / 2 + legInset, legsHeight / 2, -depth / 2 + legInset]} castShadow>
+                           <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
+                           <meshStandardMaterial color="#111" roughness={0.8} />
+                        </mesh>
+                        <mesh position={[width / 2 - legInset, legsHeight / 2, -depth / 2 + legInset]} castShadow>
+                           <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
+                           <meshStandardMaterial color="#111" roughness={0.8} />
+                        </mesh>
+                        <mesh position={[-width / 2 + legInset, legsHeight / 2, depth / 2 - legInset]} castShadow>
+                           <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
+                           <meshStandardMaterial color="#111" roughness={0.8} />
+                        </mesh>
+                        <mesh position={[width / 2 - legInset, legsHeight / 2, legInnerZ]} castShadow>
+                           <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
+                           <meshStandardMaterial color="#111" roughness={0.8} />
+                        </mesh>
+                        <mesh position={[legInnerX, legsHeight / 2, depth / 2 - legInset]} castShadow>
+                           <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
+                           <meshStandardMaterial color="#111" roughness={0.8} />
+                        </mesh>
+                        <mesh position={[legInnerX, legsHeight / 2, legInnerZ]} castShadow>
+                           <cylinderGeometry args={[1.5, 1.5, legsHeight]} />
+                           <meshStandardMaterial color="#111" roughness={0.8} />
+                        </mesh>
+
+                        {/* Piso en L formado por dos tableros sin traslape */}
+                        <Board position={[bot1X, legsHeight + thickness / 2, 0]} args={[bot1W, thickness, bot1D]} {...parseColor(cStructure, structureMaterial, 'bottom')} />
+                        <Board position={[bot2X, legsHeight + thickness / 2, bot2Z]} args={[bot2W, thickness, bot2D]} {...parseColor(cStructure, structureMaterial, 'bottom')} />
+
+                        {/* Trasera posterior (muro fondo -Z) */}
+                        <Board position={[0, legsHeight + cabH / 2, -depth / 2 + thickness / 2]} args={[width, cabH, thickness]} {...parseColor(cBack, backMaterial, 'back')} />
+                        {/* Trasera lateral izquierda (muro perpendicular -X) */}
+                        <Board position={[-width / 2 + thickness / 2, legsHeight + cabH / 2, thickness / 2]} args={[thickness, cabH, depth - thickness]} {...parseColor(cBack, backMaterial, 'back')} />
+
+                        {/* Lateral derecho (empalme a mueble contiguo en +X con profundidad effRightD) */}
+                        <Board position={[width / 2 - thickness / 2, legsHeight + cabH / 2, rightSideZ]} args={[thickness, cabH, rightSideD]} {...parseColor(cStructure, structureMaterial, 'right')} />
+                        {/* Lateral frontal izquierdo (empalme a mueble contiguo en +Z con profundidad effLeftD) */}
+                        <Board position={[leftFrontSideX, legsHeight + cabH / 2, depth / 2 - thickness / 2]} args={[leftFrontSideW, cabH, thickness]} {...parseColor(cStructure, structureMaterial, 'left')} />
+
+                        {/* Amarres superiores estructurales en L (sin cruces ni traslapes) */}
+                        <Board position={[0, height - thickness / 2, -depth / 2 + thickness + railW / 2]} args={[rearBackRailLen, thickness, railW]} {...parseColor(cStructure, structureMaterial, 'top')} />
+                        <Board position={[-width / 2 + thickness + railW / 2, height - thickness / 2, (rearLeftRailStartZ + rearLeftRailEndZ) / 2]} args={[railW, thickness, rearLeftRailLen]} {...parseColor(cStructure, structureMaterial, 'top')} />
+                        <Board position={[(frontRightRailStartX + frontRightRailEndX) / 2, height - thickness / 2, innerCarcassZ - railW / 2]} args={[frontRightRailLen, thickness, railW]} {...parseColor(cStructure, structureMaterial, 'top')} />
+                        <Board position={[innerCarcassX - railW / 2, height - thickness / 2, (frontLeftRailStartZ + frontLeftRailEndZ) / 2]} args={[railW, thickness, frontLeftRailLen]} {...parseColor(cStructure, structureMaterial, 'top')} />
+
+                        {renderFronts()}
+                        {renderCoverPanels()}
+                     </>
+                  );
+               })()
             ) : (
                <>
             {isBaseOrTall && (
