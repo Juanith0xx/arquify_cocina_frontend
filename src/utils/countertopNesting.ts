@@ -950,7 +950,64 @@ export function detectContinuousCabinetRuns(
   roomConfig?: any,
   islandBackConfig?: IslandBackConfig
 ): ContinuousRunInfo[] {
-  const eligible = cabinets.filter(
+  const isCornerLCabinet = (c: CabinetType) =>
+    c.type === 'base' && (c.variant === 'corner_l' || c.variant === 'base_corner_l');
+
+  // Descomponer cada Esquinero en L (corner_l) en sus dos brazos rectangulares reales
+  // para encadenarlos con sus corridas contiguas y evitar una cubierta cuadrada 90x92 en el rincón.
+  const expandCornerLToArmSegments = (cab: CabinetType): CabinetType[] => {
+    const rawLeftD = Number(cab.cornerLeftDepth) > 0 ? Number(cab.cornerLeftDepth) : 60;
+    const rawRightD = Number(cab.cornerRightDepth) > 0 ? Number(cab.cornerRightDepth) : 60;
+    const effLeftD = Math.max(25, Math.min(rawLeftD, cab.width - 15));
+    const effRightD = Math.max(25, Math.min(rawRightD, cab.depth - 15));
+    const rightArmW = Math.max(5, cab.width - effLeftD);
+    const leftArmW = Math.max(5, cab.depth - effRightD);
+
+    const rot = cab.rotation || 0;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    const cx = cab.position?.[0] ?? 0;
+    const cy = cab.position?.[1] ?? 0;
+    const cz = cab.position?.[2] ?? 0;
+
+    // Three.js: uX = [cos, -sin], uZ = [sin, cos]
+    const toWorldXZ = (lx: number, lz: number): [number, number] => [
+      cx + lx * cos + lz * sin,
+      cz - lx * sin + lz * cos,
+    ];
+
+    // Brazo derecho (apoyado en muro -Z, frente hacia +Z, rotación = rot)
+    const [rX, rZ] = toWorldXZ(effLeftD / 2, -cab.depth / 2 + effRightD / 2);
+    const rightArm: CabinetType = {
+      ...cab,
+      id: `${cab.id}__cornerl_right`,
+      width: rightArmW,
+      depth: effRightD,
+      position: [rX, cy, rZ],
+      rotation: rot,
+      leftCoverPanel: undefined,
+    };
+
+    // Brazo izquierdo (apoyado en muro -X, frente hacia +X, rotación = rot + PI/2)
+    const [lX, lZ] = toWorldXZ(-cab.width / 2 + effLeftD / 2, effRightD / 2);
+    const leftArm: CabinetType = {
+      ...cab,
+      id: `${cab.id}__cornerl_left`,
+      width: leftArmW,
+      depth: effLeftD,
+      position: [lX, cy, lZ],
+      rotation: rot + Math.PI / 2,
+      rightCoverPanel: undefined,
+    };
+
+    return [rightArm, leftArm];
+  };
+
+  const normalizedCabinets: CabinetType[] = cabinets.flatMap((c) =>
+    isCornerLCabinet(c) ? expandCornerLToArmSegments(c) : [c]
+  );
+
+  const eligible = normalizedCabinets.filter(
     (c) => (c.type === 'base' || c.type === 'island') && !c.variant?.startsWith('deco_')
   );
   if (eligible.length === 0) return [];
@@ -1176,10 +1233,10 @@ export function detectContinuousCabinetRuns(
 
       // Detección de bloqueos de cascada
       const isLeftBlockedByTall = isFlankBlockedByTall(effectiveStartFlank, cabinets);
-      const isLeftBlockedByAny = isFlankBlockedByAnyCabinet(effectiveStartFlank, runCabIds, cabinets);
+      const isLeftBlockedByAny = isFlankBlockedByAnyCabinet(effectiveStartFlank, runCabIds, normalizedCabinets);
       const isLeftBlockedByPillar = isFlankBlockedByPillar(effectiveStartFlank, architecturalElements, walls);
       const isRightBlockedByTall = isFlankBlockedByTall(effectiveEndFlank, cabinets);
-      const isRightBlockedByAny = isFlankBlockedByAnyCabinet(effectiveEndFlank, runCabIds, cabinets);
+      const isRightBlockedByAny = isFlankBlockedByAnyCabinet(effectiveEndFlank, runCabIds, normalizedCabinets);
       const isRightBlockedByPillar = isFlankBlockedByPillar(effectiveEndFlank, architecturalElements, walls);
 
       const canWaterfallLeft = !isLeftBlockedByTall && !isLeftBlockedByAny && !isLeftBlockedByPillar && penConn?.side !== 'left';
@@ -1304,10 +1361,10 @@ export function detectContinuousCabinetRuns(
     const cabIds = new Set([cab.id]);
 
     const isLeftBlockedByTall = isFlankBlockedByTall(effectiveStartFlank, cabinets);
-    const isLeftBlockedByAny = isFlankBlockedByAnyCabinet(effectiveStartFlank, cabIds, cabinets);
+    const isLeftBlockedByAny = isFlankBlockedByAnyCabinet(effectiveStartFlank, cabIds, normalizedCabinets);
     const isLeftBlockedByPillar = isFlankBlockedByPillar(effectiveStartFlank, architecturalElements, walls);
     const isRightBlockedByTall = isFlankBlockedByTall(effectiveEndFlank, cabinets);
-    const isRightBlockedByAny = isFlankBlockedByAnyCabinet(effectiveEndFlank, cabIds, cabinets);
+    const isRightBlockedByAny = isFlankBlockedByAnyCabinet(effectiveEndFlank, cabIds, normalizedCabinets);
     const isRightBlockedByPillar = isFlankBlockedByPillar(effectiveEndFlank, architecturalElements, walls);
 
     let peninsulaBackExtLeftMm = 0;
@@ -1414,7 +1471,7 @@ export function detectContinuousCabinetRuns(
         architecturalElements,
         maxGapCm,
         roomConfig,
-        cabinets,
+        normalizedCabinets,
         new Set(run.cabinets.map(c => c.id))
       );
       if (run.extensionToWallLeftMm > 0) {
@@ -1430,7 +1487,7 @@ export function detectContinuousCabinetRuns(
         architecturalElements,
         maxGapCm,
         roomConfig,
-        cabinets,
+        normalizedCabinets,
         new Set(run.cabinets.map(c => c.id))
       );
       if (run.extensionToWallRightMm > 0) {
