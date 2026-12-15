@@ -693,6 +693,191 @@ function resolveCabinetsWithResize(
     }
   }
 
+  const isCornerLTarget =
+    target.variant === 'corner_l' ||
+    target.variant === 'base_corner_l' ||
+    updatedTarget.variant === 'corner_l' ||
+    updatedTarget.variant === 'base_corner_l';
+
+  if (isCornerLTarget) {
+    const deltaWCorner = updatedTarget.width - target.width;
+    const deltaDCorner = updatedTarget.depth - target.depth;
+    if (deltaWCorner === 0 && deltaDCorner === 0) {
+      return nextCabinets;
+    }
+
+    const rot = updatedTarget.rotation ?? target.rotation ?? 0;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    const uX: [number, number] = [cos, -sin];
+    const uZ: [number, number] = [sin, cos];
+
+    // Si updates.position no vino ya anclado a la esquina, desplazar el centro en +uX para mantener el respaldo -X fijo al muro izquierdo
+    // (el desplazamiento en +uZ por cambio de depth ya fue aplicado en el bloque de depth anterior).
+    if (
+      deltaWCorner !== 0 &&
+      (!updates.position || updates.position[0] === undefined || updates.position[2] === undefined)
+    ) {
+      updatedTarget.position = [
+        updatedTarget.position[0] + (deltaWCorner / 2) * uX[0],
+        updatedTarget.position[1],
+        updatedTarget.position[2] + (deltaWCorner / 2) * uX[1],
+      ];
+    }
+
+    const cx = updatedTarget.position[0];
+    const cz = updatedTarget.position[2];
+    const rawLeftD = Number(updatedTarget.cornerLeftDepth) > 0 ? Number(updatedTarget.cornerLeftDepth) : 60;
+    const rawRightD = Number(updatedTarget.cornerRightDepth) > 0 ? Number(updatedTarget.cornerRightDepth) : 60;
+    const effLeftD = Math.max(25, Math.min(rawLeftD, updatedTarget.width - 15));
+    const effRightD = Math.max(25, Math.min(rawRightD, updatedTarget.depth - 15));
+
+    const getLocalAABBInCornerFrame = (cab: CabinetType) => {
+      const oRot = cab.rotation || 0;
+      const oCos = Math.cos(oRot);
+      const oSin = Math.sin(oRot);
+      const oUX: [number, number] = [oCos, -oSin];
+      const oUZ: [number, number] = [oSin, oCos];
+      const hw = cab.width / 2;
+      const hd = cab.depth / 2;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const wx = cab.position[0] + sx * hw * oUX[0] + sz * hd * oUZ[0];
+          const wz = cab.position[2] + sx * hw * oUX[1] + sz * hd * oUZ[1];
+          const lx = (wx - cx) * uX[0] + (wz - cz) * uX[1];
+          const lz = (wx - cx) * uZ[0] + (wz - cz) * uZ[1];
+          if (lx < minX) minX = lx;
+          if (lx > maxX) maxX = lx;
+          if (lz < minZ) minZ = lz;
+          if (lz > maxZ) maxZ = lz;
+        }
+      }
+      return { minX, maxX, minZ, maxZ };
+    };
+
+    // 1. Empuje en cadena a lo largo de +uX (corrida sobre muro fondo -Z) si el borde derecho topa con vecinos
+    if (deltaWCorner > 0) {
+      const pushEdgeX = updatedTarget.width / 2;
+      const armZMin = -updatedTarget.depth / 2;
+      const armZMax = -updatedTarget.depth / 2 + effRightD;
+      const pushedQueueX: CabinetType[] = [];
+
+      const candidatesX = nextCabinets
+        .filter((other) => other.id !== targetId && hasVerticalOverlap(updatedTarget, other))
+        .map((other) => ({ cab: other, box: getLocalAABBInCornerFrame(other) }))
+        .filter(({ box }) => {
+          const zOverlap = Math.min(box.maxZ, armZMax) - Math.max(box.minZ, armZMin);
+          const centerX = (box.minX + box.maxX) / 2;
+          return zOverlap > 2 && centerX > 0 && box.minX < pushEdgeX - 0.05;
+        })
+        .sort((a, b) => a.box.minX - b.box.minX);
+
+      let currentPushX = pushEdgeX;
+      for (const { cab, box } of candidatesX) {
+        const shift = currentPushX - box.minX;
+        if (shift > 0.05) {
+          cab.position = [
+            cab.position[0] + shift * uX[0],
+            cab.position[1],
+            cab.position[2] + shift * uX[1],
+          ];
+          currentPushX = box.maxX + shift;
+          pushedQueueX.push(cab);
+        } else {
+          currentPushX = Math.max(currentPushX, box.maxX);
+        }
+      }
+
+      let guardX = 0;
+      while (pushedQueueX.length > 0 && guardX < 64) {
+        guardX++;
+        const mover = pushedQueueX.shift()!;
+        const mBox = getLocalAABBInCornerFrame(mover);
+        const mCenterX = (mBox.minX + mBox.maxX) / 2;
+        for (const other of nextCabinets) {
+          if (other.id === targetId || other.id === mover.id) continue;
+          if (!hasVerticalOverlap(mover, other)) continue;
+          const oBox = getLocalAABBInCornerFrame(other);
+          const zOverlap = Math.min(mBox.maxZ, oBox.maxZ) - Math.max(mBox.minZ, oBox.minZ);
+          const oCenterX = (oBox.minX + oBox.maxX) / 2;
+          if (zOverlap > 2 && oCenterX > mCenterX && oBox.minX < mBox.maxX - 0.05) {
+            const shift = mBox.maxX - oBox.minX;
+            other.position = [
+              other.position[0] + shift * uX[0],
+              other.position[1],
+              other.position[2] + shift * uX[1],
+            ];
+            pushedQueueX.push(other);
+          }
+        }
+      }
+    }
+
+    // 2. Empuje en cadena a lo largo de +uZ (corrida sobre muro izquierdo -X) si el borde frontal-izquierdo topa con vecinos
+    if (deltaDCorner > 0) {
+      const pushEdgeZ = updatedTarget.depth / 2;
+      const armXMin = -updatedTarget.width / 2;
+      const armXMax = -updatedTarget.width / 2 + effLeftD;
+      const pushedQueueZ: CabinetType[] = [];
+
+      const candidatesZ = nextCabinets
+        .filter((other) => other.id !== targetId && hasVerticalOverlap(updatedTarget, other))
+        .map((other) => ({ cab: other, box: getLocalAABBInCornerFrame(other) }))
+        .filter(({ box }) => {
+          const xOverlap = Math.min(box.maxX, armXMax) - Math.max(box.minX, armXMin);
+          const centerZ = (box.minZ + box.maxZ) / 2;
+          return xOverlap > 2 && centerZ > 0 && box.minZ < pushEdgeZ - 0.05;
+        })
+        .sort((a, b) => a.box.minZ - b.box.minZ);
+
+      let currentPushZ = pushEdgeZ;
+      for (const { cab, box } of candidatesZ) {
+        const shift = currentPushZ - box.minZ;
+        if (shift > 0.05) {
+          cab.position = [
+            cab.position[0] + shift * uZ[0],
+            cab.position[1],
+            cab.position[2] + shift * uZ[1],
+          ];
+          currentPushZ = box.maxZ + shift;
+          pushedQueueZ.push(cab);
+        } else {
+          currentPushZ = Math.max(currentPushZ, box.maxZ);
+        }
+      }
+
+      let guardZ = 0;
+      while (pushedQueueZ.length > 0 && guardZ < 64) {
+        guardZ++;
+        const mover = pushedQueueZ.shift()!;
+        const mBox = getLocalAABBInCornerFrame(mover);
+        const mCenterZ = (mBox.minZ + mBox.maxZ) / 2;
+        for (const other of nextCabinets) {
+          if (other.id === targetId || other.id === mover.id) continue;
+          if (!hasVerticalOverlap(mover, other)) continue;
+          const oBox = getLocalAABBInCornerFrame(other);
+          const xOverlap = Math.min(mBox.maxX, oBox.maxX) - Math.max(mBox.minX, oBox.minX);
+          const oCenterZ = (oBox.minZ + oBox.maxZ) / 2;
+          if (xOverlap > 2 && oCenterZ > mCenterZ && oBox.minZ < mBox.maxZ - 0.05) {
+            const shift = mBox.maxZ - oBox.minZ;
+            other.position = [
+              other.position[0] + shift * uZ[0],
+              other.position[1],
+              other.position[2] + shift * uZ[1],
+            ];
+            pushedQueueZ.push(other);
+          }
+        }
+      }
+    }
+
+    return nextCabinets;
+  }
+
   const isPeninsulaTarget = Boolean(target.isPeninsulaConnector || updatedTarget.isPeninsulaConnector);
   let deltaW = 0;
   let u: [number, number];
@@ -1720,6 +1905,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           c.id === id &&
           !peninsulaWingIds.has(c.id) &&
           !(c.isPeninsulaConnector && c.peninsulaConnectorMode !== 'corner_blind') &&
+          c.variant !== 'corner_l' &&
+          c.variant !== 'base_corner_l' &&
           (c.type === 'wall' || (updates.depth !== undefined && (c.type === 'base' || c.type === 'tall' || c.variant === 'deco_hood')))
         ) {
           let bestWall: any = null;

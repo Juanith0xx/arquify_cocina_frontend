@@ -4195,21 +4195,33 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             const sh2W = Math.max(5, shMaxX - shInnerX);
             const sh2D = Math.max(5, shInnerZ - shMinZ);
 
-            const gola1Span = Math.max(5, width / 2 - innerCarcassX);
-            const gola2Span = Math.max(5, depth / 2 - innerCarcassZ);
+            const gola1StartX = innerCarcassX + 0.2;
+            const gola1Span = Math.max(2, width / 2 - gola1StartX);
+            const gola2StartZ = innerCarcassZ + 1.5;
+            const gola2Span = Math.max(2, depth / 2 - gola2StartZ);
 
             return (
                <group key="corner-l-fronts">
                   {isGolaActive && (
                      <group key={`corner-l-gola-${legsHeight + cabH}`}>
+                        {/* Conector esquinero interior 90° oficial para Perfil Gola L */}
+                        <GolaCornerJoint3D
+                           position={[innerCarcassX - 2.6, legsHeight + cabH, innerCarcassZ]}
+                           isRight={false}
+                           color={golaColor}
+                           metalness={golaMetalness}
+                           roughness={golaRoughness}
+                        />
+                        {/* Tramo recto brazo derecho (+X, mirando hacia +Z) */}
                         <mesh
                            geometry={getProvelcarX175Geometry(gola1Span)}
-                           position={[innerCarcassX, legsHeight + cabH, innerCarcassZ]}
+                           position={[gola1StartX, legsHeight + cabH, innerCarcassZ]}
                            rotation={[0, Math.PI / 2, 0]}
                            castShadow
                         >
                            <meshStandardMaterial color={golaColor} metalness={golaMetalness} roughness={golaRoughness} side={THREE.DoubleSide} />
                         </mesh>
+                        {/* Tramo recto brazo izquierdo (+Z, mirando hacia +X) */}
                         <mesh
                            geometry={getProvelcarX175Geometry(gola2Span)}
                            position={[innerCarcassX, legsHeight + cabH, depth / 2]}
@@ -4825,18 +4837,22 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   const leftFrontSideW = Math.max(5, leftBodyD - thickness);
                   const leftFrontSideX = (-width / 2 + thickness + innerCarcassX) / 2;
 
-                  // Amarres superiores en L (10 cm ancho, cero cruces ni solapes entre barras)
-                  const railW = Math.max(4, Math.min(10, leftBodyD - thickness - 2, rightBodyD - thickness - 2));
+                  // Amarres superiores en L (10 cm ancho, retranqueados 2.8 cm si Gola está activo, cero cruces ni solapes)
+                  const golaSetback = isGolaActive ? 2.8 : 0;
+                  const railW = Math.max(4, Math.min(10, leftBodyD - thickness - golaSetback - 2, rightBodyD - thickness - golaSetback - 2));
                   const rearBackRailLen = Math.max(5, width - thickness * 2);
                   const rearLeftRailStartZ = -depth / 2 + thickness + railW;
                   const rearLeftRailEndZ = depth / 2 - thickness;
                   const rearLeftRailLen = Math.max(5, rearLeftRailEndZ - rearLeftRailStartZ);
 
-                  const frontRightRailStartX = Math.max(-width / 2 + thickness + railW, innerCarcassX - railW);
+                  const frontRightRailZ = innerCarcassZ - golaSetback;
+                  const frontLeftRailX = innerCarcassX - golaSetback;
+
+                  const frontRightRailStartX = Math.max(-width / 2 + thickness + railW, frontLeftRailX - railW);
                   const frontRightRailEndX = width / 2 - thickness;
                   const frontRightRailLen = Math.max(5, frontRightRailEndX - frontRightRailStartX);
 
-                  const frontLeftRailStartZ = innerCarcassZ;
+                  const frontLeftRailStartZ = frontRightRailZ;
                   const frontLeftRailEndZ = depth / 2 - thickness;
                   const frontLeftRailLen = Math.max(5, frontLeftRailEndZ - frontLeftRailStartZ);
 
@@ -4877,16 +4893,44 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         {/* Trasera lateral izquierda (muro perpendicular -X) */}
                         <Board position={[-width / 2 + thickness / 2, legsHeight + cabH / 2, thickness / 2]} args={[thickness, cabH, depth - thickness]} {...parseColor(cBack, backMaterial, 'back')} />
 
-                        {/* Lateral derecho (empalme a mueble contiguo en +X con profundidad effRightD) */}
-                        <Board position={[width / 2 - thickness / 2, legsHeight + cabH / 2, rightSideZ]} args={[thickness, cabH, rightSideD]} {...parseColor(cStructure, structureMaterial, 'right')} />
-                        {/* Lateral frontal izquierdo (empalme a mueble contiguo en +Z con profundidad effLeftD) */}
-                        <Board position={[leftFrontSideX, legsHeight + cabH / 2, depth / 2 - thickness / 2]} args={[leftFrontSideW, cabH, thickness]} {...parseColor(cStructure, structureMaterial, 'left')} />
+                        {/* Lateral derecho (empalme a mueble contiguo en +X con profundidad effRightD, con destaje CNC si Gola está activo) */}
+                        {isGolaActive ? (
+                           <NotchedLateralBoard
+                              position={[width / 2 - thickness / 2, legsHeight + cabH / 2, rightSideZ]}
+                              thickness={thickness}
+                              cabH={cabH}
+                              bodyDepth={rightSideD}
+                              notchDepth={2.8}
+                              notchHeight={5.6}
+                              colorProps={parseColor(cStructure, structureMaterial, 'right')}
+                              assemblyPartKey="lateral_right"
+                           />
+                        ) : (
+                           <Board position={[width / 2 - thickness / 2, legsHeight + cabH / 2, rightSideZ]} args={[thickness, cabH, rightSideD]} {...parseColor(cStructure, structureMaterial, 'right')} />
+                        )}
+                        {/* Lateral frontal izquierdo (empalme a mueble contiguo en +Z con profundidad effLeftD, con destaje CNC si Gola está activo) */}
+                        {isGolaActive ? (
+                           <group position={[leftFrontSideX, legsHeight + cabH / 2, depth / 2 - thickness / 2]} rotation={[0, Math.PI / 2, 0]}>
+                              <NotchedLateralBoard
+                                 position={[0, 0, 0]}
+                                 thickness={thickness}
+                                 cabH={cabH}
+                                 bodyDepth={leftFrontSideW}
+                                 notchDepth={2.8}
+                                 notchHeight={5.6}
+                                 colorProps={parseColor(cStructure, structureMaterial, 'left')}
+                                 assemblyPartKey="lateral_left"
+                              />
+                           </group>
+                        ) : (
+                           <Board position={[leftFrontSideX, legsHeight + cabH / 2, depth / 2 - thickness / 2]} args={[leftFrontSideW, cabH, thickness]} {...parseColor(cStructure, structureMaterial, 'left')} />
+                        )}
 
                         {/* Amarres superiores estructurales en L (sin cruces ni traslapes) */}
                         <Board position={[0, height - thickness / 2, -depth / 2 + thickness + railW / 2]} args={[rearBackRailLen, thickness, railW]} {...parseColor(cStructure, structureMaterial, 'top')} />
                         <Board position={[-width / 2 + thickness + railW / 2, height - thickness / 2, (rearLeftRailStartZ + rearLeftRailEndZ) / 2]} args={[railW, thickness, rearLeftRailLen]} {...parseColor(cStructure, structureMaterial, 'top')} />
-                        <Board position={[(frontRightRailStartX + frontRightRailEndX) / 2, height - thickness / 2, innerCarcassZ - railW / 2]} args={[frontRightRailLen, thickness, railW]} {...parseColor(cStructure, structureMaterial, 'top')} />
-                        <Board position={[innerCarcassX - railW / 2, height - thickness / 2, (frontLeftRailStartZ + frontLeftRailEndZ) / 2]} args={[railW, thickness, frontLeftRailLen]} {...parseColor(cStructure, structureMaterial, 'top')} />
+                        <Board position={[(frontRightRailStartX + frontRightRailEndX) / 2, height - thickness / 2, frontRightRailZ - railW / 2]} args={[frontRightRailLen, thickness, railW]} {...parseColor(cStructure, structureMaterial, 'top')} />
+                        <Board position={[frontLeftRailX - railW / 2, height - thickness / 2, (frontLeftRailStartZ + frontLeftRailEndZ) / 2]} args={[railW, thickness, frontLeftRailLen]} {...parseColor(cStructure, structureMaterial, 'top')} />
 
                         {renderFronts()}
                         {renderCoverPanels()}
