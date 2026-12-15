@@ -47,9 +47,34 @@ function build270TrayShape(outerR: number, hubR: number): THREE.Shape {
  */
 function build270RimShape(outerR: number, innerOffset: number, hubR: number): THREE.Shape {
   const outer = build270TrayShape(outerR, hubR);
-  const inner = build270TrayShape(Math.max(hubR + 2, outerR - innerOffset), hubR + innerOffset);
-  const holePoints = inner.getPoints(48);
-  const hole = new THREE.Path(holePoints);
+
+  // Contorno interior desplazado hacia adentro `w` en todos los bordes (arco 270°,
+  // ambos cantos rectos del vano en 90° y arco del eje central) para evitar que el
+  // agujero cruce el perímetro exterior y genere triángulos espurios en el sacado.
+  const w = Math.max(0.2, Math.min(innerOffset, hubR - 0.6));
+  const innerR = Math.max(hubR + 2, outerR - w);
+  const innerHubR = Math.max(0.5, hubR - w);
+
+  const outerStraightLen = Math.sqrt(Math.max(1, innerR * innerR - w * w));
+  const hubStraightLen = Math.sqrt(Math.max(0.01, innerHubR * innerHubR - w * w));
+  const innerCornerFillet = Math.min(1.0, Math.max(0.3, (outerStraightLen - hubStraightLen) * 0.15));
+
+  const arcStartY = w + innerCornerFillet;
+  const arcStartX = Math.sqrt(Math.max(1, innerR * innerR - arcStartY * arcStartY));
+  const arcStartAngle = Math.atan2(arcStartY, arcStartX);
+  const arcEndAngle = (3 * Math.PI) / 2 - arcStartAngle;
+  const hubEdgeAngle = Math.asin(Math.min(0.99, w / innerHubR));
+
+  // Agujero en sentido horario (CW) estrictamente contenido dentro de `outer`
+  const hole = new THREE.Path();
+  hole.moveTo(hubStraightLen, w);
+  hole.absarc(0, 0, innerHubR, 2 * Math.PI + hubEdgeAngle, (3 * Math.PI) / 2 - hubEdgeAngle, true);
+  hole.lineTo(-w, -(outerStraightLen - innerCornerFillet));
+  hole.quadraticCurveTo(-w, -outerStraightLen, -arcStartY, -arcStartX);
+  hole.absarc(0, 0, innerR, arcEndAngle, arcStartAngle, true);
+  hole.quadraticCurveTo(outerStraightLen, w, outerStraightLen - innerCornerFillet, w);
+  hole.lineTo(hubStraightLen, w);
+
   outer.holes.push(hole);
   return outer;
 }
