@@ -4258,7 +4258,6 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      position={[width / 2 - gap, doorY, innerCarcassZ + thickness / 2]}
                      colorProps={parseColor(cDoors, doorMaterial, 'door-0')}
                      forceOpen={isLOpen}
-                     onClickAction={() => setOpenElement(id, 'door-0', !isLOpen)}
                      safePos={safePos}
                      isUpper={type === 'wall'}
                      handleConfig={handleConfig}
