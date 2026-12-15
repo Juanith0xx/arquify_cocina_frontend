@@ -4848,7 +4848,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   const frontRightRailZ = innerCarcassZ - golaSetback;
                   const frontLeftRailX = innerCarcassX - golaSetback;
 
-                  const frontRightRailStartX = Math.max(-width / 2 + thickness + railW, frontLeftRailX - railW);
+                  const frontRightRailStartX = -width / 2 + thickness + railW;
                   const frontRightRailEndX = width / 2 - thickness;
                   const frontRightRailLen = Math.max(5, frontRightRailEndX - frontRightRailStartX);
 
