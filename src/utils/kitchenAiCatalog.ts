@@ -152,6 +152,7 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_tall_microwave_niche', category: 'tall', name: 'Torre Nicho Microondas', variant: 'tall_microwave_niche', defaultWidth: 60, minWidth: 60, maxWidth: 60, defaultHeight: 215, minHeight: 190, maxHeight: 240, defaultDepth: 60, minDepth: 55, maxDepth: 70, fixedWidth: true, notes: 'ANCHO FIJO 60cm' },
   { tool: 'place_tall_inner_drawers', category: 'tall', name: 'Torre Cajones Interiores', variant: 'tall_inner_drawers', defaultWidth: 60, minWidth: 45, maxWidth: 60, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 60, minDepth: 50, maxDepth: 80, notes: 'Máximo 60cm' },
   { tool: 'place_tall_open', category: 'tall', name: 'Torre Repisas a la Vista', variant: 'tall_open', defaultWidth: 60, minWidth: 40, maxWidth: 80, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 60, minDepth: 35, maxDepth: 70 },
+  { tool: 'place_tall_terminal_shelves', category: 'tall', name: 'Torre Terminal Repisas Abiertas', variant: 'tall_terminal_shelves', defaultWidth: 60, minWidth: 40, maxWidth: 120, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 25, minDepth: 15, maxDepth: 50, notes: 'Módulo terminal de repisas abiertas que se adosa lateralmente al costado de una despensa o torre (fondo 15-50cm)' },
   { tool: 'place_tall_wine_rack', category: 'tall', name: 'Torre Botellero', variant: 'tall_wine_rack', defaultWidth: 30, minWidth: 20, maxWidth: 40, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 60, minDepth: 40, maxDepth: 70 },
 
   // Islas
@@ -941,7 +942,9 @@ export function buildCurrentKitchenStateSummary() {
         enabled: s.countertopConfig.enabled,
         selectedProductId: s.countertopConfig.selectedProductId,
         sinkModel: s.countertopConfig.sinkModel,
+        sinkCabinetId: s.countertopConfig.sinkCabinetId,
         cooktopModel: s.countertopConfig.cooktopModel,
+        cooktopCabinetId: s.countertopConfig.cooktopCabinetId,
         backsplashMode: s.countertopConfig.backsplashMode,
         regruesoCm: s.countertopConfig.regruesoCm,
         baseRegruesoCm: s.countertopConfig.baseRegruesoCm ?? s.countertopConfig.regruesoCm,

@@ -72,6 +72,7 @@ import {
 } from './auxiliaryCountertopGeometry';
 import { MepPoint, MepType, MepPresetType, MEP_TYPE_CONFIGS, MEP_PRESETS } from '../types/mep';
 import { startKitchenBuildAnimation } from './kitchenBuildAnimation';
+import { detectContinuousCabinetRuns } from './countertopNesting';
 
 export interface AiFloorPlanOpening {
   type: 'door' | 'window' | 'pillar' | 'ventanal';
@@ -249,7 +250,9 @@ export interface AiFinishesSpec {
   waterfallRight?: boolean;
   islandBack?: AiIslandBackSpec;
   sinkModel?: SinkModelId;
+  sinkCabinetId?: string | null;
   cooktopModel?: CooktopModelId;
+  cooktopCabinetId?: string | null;
   golaSystem?: GolaSystem;
   handle?: {
     model?: string;
@@ -1803,8 +1806,6 @@ function applyFinishesToStore(
 
   const defaultDoorTex = finishes.doorsTexture
     ? resolveApprovedTexture(finishes.doorsTexture)
-    : finishes.lowerDoorsTexture
-    ? resolveApprovedTexture(finishes.lowerDoorsTexture)
     : null;
 
   const structureTex = finishes.structureTexture
@@ -1829,7 +1830,7 @@ function applyFinishesToStore(
     globalStore.setDrawerFrontColor(defaultDoorTex.texture.url);
     globalStore.setDrawerFrontMaterial(defaultDoorTex.texture.material);
     appliedSummary.push(`Frentes: ${defaultDoorTex.texture.name}`);
-    if (defaultDoorTex.wasFallback && (finishes.doorsTexture || finishes.lowerDoorsTexture)) {
+    if (defaultDoorTex.wasFallback && finishes.doorsTexture) {
       adaptations.push(`Acabado de frentes adaptado a ${defaultDoorTex.texture.name}`);
     }
   }
@@ -1865,6 +1866,12 @@ function applyFinishesToStore(
         });
       }
     }
+    if (lowerTex) {
+      appliedSummary.push(`Muebles bajos/torres: ${lowerTex.texture.name}`);
+      if (lowerTex.wasFallback && finishes.lowerDoorsTexture) {
+        adaptations.push(`Acabado muebles bajos adaptado a ${lowerTex.texture.name}`);
+      }
+    }
     if (upperTex) {
       appliedSummary.push(`Aéreos: ${upperTex.texture.name}`);
       if (upperTex.wasFallback && finishes.upperDoorsTexture) {
@@ -1873,6 +1880,9 @@ function applyFinishesToStore(
     }
     if (islandTex) {
       appliedSummary.push(`Isla: ${islandTex.texture.name}`);
+      if (islandTex.wasFallback && finishes.islandDoorsTexture) {
+        adaptations.push(`Acabado isla adaptado a ${islandTex.texture.name}`);
+      }
     }
   }
 
@@ -2471,34 +2481,144 @@ function applyFinishesToStore(
   }
 
   const latestStore = useKitchenStore.getState();
-  if (finishes.sinkModel && finishes.sinkModel !== 'none') {
-    const targetSinkCab = sinkCabinetId
-      ? latestStore.cabinets.find((c) => c.id === sinkCabinetId)
-      : latestStore.cabinets.find((c) => latestStore.validateCabinetForSink(c, finishes.sinkModel!).valid);
-    if (targetSinkCab) {
-      const check = latestStore.validateCabinetForSink(targetSinkCab, finishes.sinkModel);
-      if (check.valid) {
-        latestStore.setCountertopSink(finishes.sinkModel, targetSinkCab.id);
-        appliedSummary.push(`Lavaplatos: ${finishes.sinkModel === 'alfa_twoc_f5858a' ? 'ALFA 2 tinas' : 'ALFA 1 tina'}`);
-      } else if (finishes.sinkModel === 'alfa_twoc_f5858a' && latestStore.validateCabinetForSink(targetSinkCab, 'alfa_onec_3018').valid) {
-        latestStore.setCountertopSink('alfa_onec_3018', targetSinkCab.id);
-        adaptations.push('Lavaplatos ajustado a ALFA 1 tina por ancho disponible del módulo lavaplatos (80 cm).');
+  const explicitSinkRemoval = finishes.sinkModel === 'none' || finishes.sinkCabinetId === null;
+  const hasSinkRequest =
+    (Boolean(finishes.sinkModel) && finishes.sinkModel !== 'none') ||
+    (typeof finishes.sinkCabinetId === 'string' && finishes.sinkCabinetId.trim().length > 0);
+  const explicitCooktopRemoval = finishes.cooktopModel === 'none' || finishes.cooktopCabinetId === null;
+  const hasCooktopRequest =
+    (Boolean(finishes.cooktopModel) && finishes.cooktopModel !== 'none') ||
+    (typeof finishes.cooktopCabinetId === 'string' && finishes.cooktopCabinetId.trim().length > 0);
+
+  if (explicitSinkRemoval) {
+    latestStore.setCountertopSink('none');
+    appliedSummary.push('Lavaplatos retirado de la cubierta');
+  } else if (hasSinkRequest) {
+    const requestedSinkModel: SinkModelId =
+      finishes.sinkModel && finishes.sinkModel !== 'none'
+        ? finishes.sinkModel
+        : latestStore.countertopConfig.sinkModel !== 'none'
+        ? latestStore.countertopConfig.sinkModel
+        : 'alfa_onec_3018';
+    const explicitSinkCabId =
+      typeof finishes.sinkCabinetId === 'string' && finishes.sinkCabinetId.trim()
+        ? finishes.sinkCabinetId.trim()
+        : sinkCabinetId;
+
+    const targetSinkCab = explicitSinkCabId
+      ? latestStore.cabinets.find((c) => c.id === explicitSinkCabId)
+      : latestStore.cabinets.find(
+          (c) =>
+            c.id !== latestStore.countertopConfig.cooktopCabinetId &&
+            latestStore.validateCabinetForSink(c, requestedSinkModel).valid
+        ) ||
+        (requestedSinkModel === 'alfa_twoc_f5858a'
+          ? latestStore.cabinets.find(
+              (c) =>
+                c.id !== latestStore.countertopConfig.cooktopCabinetId &&
+                latestStore.validateCabinetForSink(c, 'alfa_onec_3018').valid
+            )
+          : undefined);
+
+    if (!targetSinkCab) {
+      if (finishes.sinkCabinetId) {
+        warnings.push(`No se encontró el módulo indicado (${finishes.sinkCabinetId}) para asignar el lavaplatos.`);
+      }
+    } else {
+      const cooktopMovingAway =
+        explicitCooktopRemoval ||
+        (typeof finishes.cooktopCabinetId === 'string' &&
+          finishes.cooktopCabinetId.trim().length > 0 &&
+          finishes.cooktopCabinetId.trim() !== targetSinkCab.id);
+      if (targetSinkCab.id === latestStore.countertopConfig.cooktopCabinetId) {
+        if (cooktopMovingAway) {
+          latestStore.setCountertopCooktop('none');
+        } else {
+          warnings.push('No se puede instalar el lavaplatos en el mismo módulo donde está la encimera.');
+        }
+      }
+
+      const freshForSink = useKitchenStore.getState();
+      if (targetSinkCab.id !== freshForSink.countertopConfig.cooktopCabinetId) {
+        const check = freshForSink.validateCabinetForSink(targetSinkCab, requestedSinkModel);
+        if (check.valid) {
+          freshForSink.setCountertopSink(requestedSinkModel, targetSinkCab.id);
+          appliedSummary.push(
+            `Lavaplatos: ${requestedSinkModel === 'alfa_twoc_f5858a' ? 'ALFA 2 tinas' : 'ALFA 1 tina'}${
+              finishes.sinkCabinetId ? ` en ${getCabinetLabel(targetSinkCab, 0)}` : ''
+            }`
+          );
+        } else if (
+          requestedSinkModel === 'alfa_twoc_f5858a' &&
+          freshForSink.validateCabinetForSink(targetSinkCab, 'alfa_onec_3018').valid
+        ) {
+          freshForSink.setCountertopSink('alfa_onec_3018', targetSinkCab.id);
+          adaptations.push('Lavaplatos ajustado a ALFA 1 tina por ancho disponible del módulo lavaplatos (80 cm).');
+        } else if (finishes.sinkCabinetId) {
+          warnings.push(
+            check.reason || `El módulo ${getCabinetLabel(targetSinkCab, 0)} no es compatible con el lavaplatos solicitado.`
+          );
+        }
       }
     }
   }
 
-  if (finishes.cooktopModel && finishes.cooktopModel !== 'none') {
-    const targetCookCab = cooktopCabinetId
-      ? latestStore.cabinets.find((c) => c.id === cooktopCabinetId)
-      : latestStore.cabinets.find((c) => latestStore.validateCabinetForCooktop(c, finishes.cooktopModel!).valid);
-    if (targetCookCab) {
-      const check = latestStore.validateCabinetForCooktop(targetCookCab, finishes.cooktopModel);
+  const latestAfterSink = useKitchenStore.getState();
+  if (explicitCooktopRemoval) {
+    latestAfterSink.setCountertopCooktop('none');
+    appliedSummary.push('Encimera retirada de la cubierta');
+  } else if (hasCooktopRequest) {
+    const requestedCooktopModel: CooktopModelId =
+      finishes.cooktopModel && finishes.cooktopModel !== 'none'
+        ? finishes.cooktopModel
+        : latestAfterSink.countertopConfig.cooktopModel !== 'none'
+        ? latestAfterSink.countertopConfig.cooktopModel
+        : 'fdv_design_60';
+    const explicitCookCabId =
+      typeof finishes.cooktopCabinetId === 'string' && finishes.cooktopCabinetId.trim()
+        ? finishes.cooktopCabinetId.trim()
+        : cooktopCabinetId;
+
+    const targetCookCab = explicitCookCabId
+      ? latestAfterSink.cabinets.find((c) => c.id === explicitCookCabId)
+      : latestAfterSink.cabinets.find(
+          (c) =>
+            c.id !== latestAfterSink.countertopConfig.sinkCabinetId &&
+            latestAfterSink.validateCabinetForCooktop(c, requestedCooktopModel).valid
+        ) ||
+        (requestedCooktopModel === 'fdv_design_90'
+          ? latestAfterSink.cabinets.find(
+              (c) =>
+                c.id !== latestAfterSink.countertopConfig.sinkCabinetId &&
+                latestAfterSink.validateCabinetForCooktop(c, 'fdv_design_60').valid
+            )
+          : undefined);
+
+    if (!targetCookCab) {
+      if (finishes.cooktopCabinetId) {
+        warnings.push(`No se encontró el módulo indicado (${finishes.cooktopCabinetId}) para asignar la encimera.`);
+      }
+    } else if (targetCookCab.id === latestAfterSink.countertopConfig.sinkCabinetId) {
+      warnings.push('No se puede instalar la encimera en el mismo módulo donde está el lavaplatos.');
+    } else {
+      const check = latestAfterSink.validateCabinetForCooktop(targetCookCab, requestedCooktopModel);
       if (check.valid) {
-        latestStore.setCountertopCooktop(finishes.cooktopModel, targetCookCab.id);
-        appliedSummary.push(`Encimera: ${finishes.cooktopModel === 'fdv_design_90' ? 'FDV 90 (5 platos)' : 'FDV 60 (4 platos)'}`);
-      } else if (finishes.cooktopModel === 'fdv_design_90' && latestStore.validateCabinetForCooktop(targetCookCab, 'fdv_design_60').valid) {
-        latestStore.setCountertopCooktop('fdv_design_60', targetCookCab.id);
+        latestAfterSink.setCountertopCooktop(requestedCooktopModel, targetCookCab.id);
+        appliedSummary.push(
+          `Encimera: ${requestedCooktopModel === 'fdv_design_90' ? 'FDV 90 (5 platos)' : 'FDV 60 (4 platos)'}${
+            finishes.cooktopCabinetId ? ` en ${getCabinetLabel(targetCookCab, 0)}` : ''
+          }`
+        );
+      } else if (
+        requestedCooktopModel === 'fdv_design_90' &&
+        latestAfterSink.validateCabinetForCooktop(targetCookCab, 'fdv_design_60').valid
+      ) {
+        latestAfterSink.setCountertopCooktop('fdv_design_60', targetCookCab.id);
         adaptations.push('Encimera ajustada a FDV 60 (4 platos) por ancho disponible del módulo.');
+      } else if (finishes.cooktopCabinetId) {
+        warnings.push(
+          check.reason || `El módulo ${getCabinetLabel(targetCookCab, 0)} no es compatible con la encimera solicitada.`
+        );
       }
     }
   }
@@ -3196,23 +3316,29 @@ function normalizePeninsulaWingVariant(variant?: string): string {
   return variant || '2_doors';
 }
 
-function resyncPeninsulaWingCabinets(connectorId: string): number {
+function resyncPeninsulaWingCabinets(connectorId: string, knownWingIds?: Set<string>): number {
   const st = useKitchenStore.getState();
   const conn = st.cabinets.find((c) => c.id === connectorId && c.isPeninsulaConnector);
   if (!conn) return 0;
 
-  const wings = detectPeninsulaWings(st.cabinets);
-  const match = wings.find((w) => w.connector.id === connectorId);
-  if (!match || match.wingCabinetIds.size === 0) return 0;
+  let targetWingIds = knownWingIds && knownWingIds.size > 0 ? knownWingIds : undefined;
+  if (!targetWingIds) {
+    const wings = detectPeninsulaWings(st.cabinets);
+    const match = wings.find((w) => w.connector.id === connectorId);
+    if (!match || match.wingCabinetIds.size === 0) return 0;
+    targetWingIds = match.wingCabinetIds;
+  }
 
   const frame = getPeninsulaConnectorFrame(conn);
   const wingCabs = st.cabinets
-    .filter((c) => match.wingCabinetIds.has(c.id))
+    .filter((c) => targetWingIds!.has(c.id))
     .sort((a, b) => {
       const projA = (a.position[0] - conn.position[0]) * frame.uOut[0] + (a.position[2] - conn.position[2]) * frame.uOut[1];
       const projB = (b.position[0] - conn.position[0]) * frame.uOut[0] + (b.position[2] - conn.position[2]) * frame.uOut[1];
       return projA - projB;
     });
+
+  if (wingCabs.length === 0) return 0;
 
   const penSin = Math.sin(frame.islandRot);
   const penCos = Math.cos(frame.islandRot);
@@ -3248,6 +3374,68 @@ function resyncPeninsulaWingCabinets(connectorId: string): number {
   }
 
   return updated;
+}
+
+function applyPeninsulaCountertopConfig(
+  peninsulaSpec: AiPeninsulaSpec,
+  connectorId?: string | null
+): void {
+  const st = useKitchenStore.getState();
+  const rawPenOverhang =
+    peninsulaSpec.overhangBackCm !== undefined ? Number(peninsulaSpec.overhangBackCm) : 30;
+  const safePenOverhang = Number.isFinite(rawPenOverhang)
+    ? clamp(Math.round(rawPenOverhang * 10) / 10, 0, 50)
+    : 30;
+
+  const runs = detectContinuousCabinetRuns(
+    st.cabinets,
+    st.countertopConfig,
+    st.walls,
+    st.architecturalElements,
+    st.roomConfig,
+    st.islandBackConfig
+  );
+  const penRun =
+    runs.find((r) => r.isPeninsulaRun && (!connectorId || r.peninsulaConnectorId === connectorId)) ||
+    runs.find((r) => r.isPeninsulaRun);
+
+  const penWings = detectPeninsulaWings(st.cabinets);
+  const penWingIds = new Set<string>();
+  penWings.forEach((w) => w.wingCabinetIds.forEach((id) => penWingIds.add(id)));
+  const hasFreestandingIsland = st.cabinets.some(
+    (c) => c.type === 'island' && !penWingIds.has(c.id)
+  );
+
+  const wantsWaterfall =
+    peninsulaSpec.waterfallFreeEnd !== undefined ? Boolean(peninsulaSpec.waterfallFreeEnd) : undefined;
+  const freeLeft = penRun ? Boolean(penRun.canWaterfallLeft) : false;
+  const freeRight = penRun ? Boolean(penRun.canWaterfallRight) : false;
+
+  const nextRunOverrides = { ...(st.countertopConfig.runOverrides || {}) };
+  if (penRun) {
+    nextRunOverrides[penRun.id] = {
+      ...(nextRunOverrides[penRun.id] || {}),
+      overhangBackCm: safePenOverhang,
+      ...(wantsWaterfall !== undefined
+        ? {
+            waterfallLeft: wantsWaterfall && freeLeft,
+            waterfallRight: wantsWaterfall && freeRight,
+          }
+        : {}),
+    };
+  }
+
+  st.setCountertopConfig({
+    enabled: true,
+    ...(!hasFreestandingIsland ? { islandOverhangBackCm: safePenOverhang } : {}),
+    ...(!hasFreestandingIsland && wantsWaterfall !== undefined
+      ? {
+          islandWaterfallLeft: wantsWaterfall && freeLeft,
+          islandWaterfallRight: wantsWaterfall && freeRight,
+        }
+      : {}),
+    ...(Object.keys(nextRunOverrides).length > 0 ? { runOverrides: nextRunOverrides } : {}),
+  });
 }
 
 /**
@@ -4542,6 +4730,7 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
 
   // 2b. Península ergonómica (Conexión Base Península + ala perpendicular)
   let peninsulaPlacedCount = 0;
+  let peninsulaConnectorId: string | null = null;
   if (design.peninsula?.enabled && Array.isArray(design.peninsula.modules) && design.peninsula.modules.length > 0) {
     const peninsulaIslandTex = resolveApprovedTexture(
       design.finishes?.islandDoorsTexture || design.finishes?.doorsTexture
@@ -4579,6 +4768,7 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
       design.finishes?.cooktopModel
     );
     peninsulaPlacedCount = penRes.placedCount;
+    peninsulaConnectorId = penRes.createdIds[0] || null;
     if (penRes.sinkCabId) sinkCabinetId = penRes.sinkCabId;
     if (penRes.cooktopCabId) cooktopCabinetId = penRes.cooktopCabId;
   }
@@ -4603,39 +4793,6 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
       : `Módulos instalados: ${placedCabinets.length} piezas del catálogo`
   );
 
-  // Configurar voladizo/cascada de isla después de insertar los gabinetes si la isla se colocó
-  if (islandPlacedCount > 0 && design.island && (design.island.overhangBackCm !== undefined || design.island.waterfallSides)) {
-    const rawOverhangBack = Number(design.island.overhangBackCm);
-    const safeOverhangBack = Number.isFinite(rawOverhangBack)
-      ? clamp(Math.round(rawOverhangBack * 10) / 10, 0, 50)
-      : 30;
-    useKitchenStore.getState().setCountertopConfig({
-      enabled: true,
-      islandOverhangBackCm: safeOverhangBack,
-      islandWaterfallLeft: Boolean(design.island.waterfallSides),
-      islandWaterfallRight: Boolean(design.island.waterfallSides),
-    });
-  }
-
-  // Configurar voladizo/cascada de península después de insertar los gabinetes si la península se colocó
-  if (peninsulaPlacedCount > 0 && design.peninsula) {
-    const rawPenOverhang =
-      design.peninsula.overhangBackCm !== undefined ? Number(design.peninsula.overhangBackCm) : 30;
-    const safePenOverhang = Number.isFinite(rawPenOverhang)
-      ? clamp(Math.round(rawPenOverhang * 10) / 10, 0, 50)
-      : 30;
-    useKitchenStore.getState().setCountertopConfig({
-      enabled: true,
-      islandOverhangBackCm: safePenOverhang,
-      ...(design.peninsula.waterfallFreeEnd !== undefined
-        ? {
-            islandWaterfallLeft: Boolean(design.peninsula.waterfallFreeEnd),
-            islandWaterfallRight: Boolean(design.peninsula.waterfallFreeEnd),
-          }
-        : {}),
-    });
-  }
-
   // Si esta ejecución solo instaló clósets preservando otras zonas, no sobrescribir acabados globales de cubierta/cocina
   const isClosetOnlyRun =
     newlyPlacedCabinets.length > 0 && newlyPlacedCabinets.every((c) => c.type === 'closet');
@@ -4648,6 +4805,29 @@ export function executeFullDesignAction(design: AiFullDesignAction): AiExecution
     };
 
     applyFinishesToStore(finishesWithCountertop, sinkCabinetId, cooktopCabinetId, appliedSummary, warnings, adaptations);
+  }
+
+  // Aplicar voladizo/cascada explícitos de isla después de finishes para que defaults del template no los sobrescriban
+  if (islandPlacedCount > 0 && design.island && (design.island.overhangBackCm !== undefined || design.island.waterfallSides)) {
+    const rawOverhangBack = Number(design.island.overhangBackCm);
+    const safeOverhangBack = Number.isFinite(rawOverhangBack)
+      ? clamp(Math.round(rawOverhangBack * 10) / 10, 0, 50)
+      : undefined;
+    useKitchenStore.getState().setCountertopConfig({
+      enabled: true,
+      ...(safeOverhangBack !== undefined ? { islandOverhangBackCm: safeOverhangBack } : {}),
+      ...(design.island.waterfallSides
+        ? {
+            islandWaterfallLeft: true,
+            islandWaterfallRight: true,
+          }
+        : {}),
+    });
+  }
+
+  // Configurar voladizo/cascada solo en el extremo libre de la península (vía runOverrides para no contaminar otras islas)
+  if (peninsulaPlacedCount > 0 && design.peninsula) {
+    applyPeninsulaCountertopConfig(design.peninsula, peninsulaConnectorId);
   }
 
   if (Array.isArray(design.auxiliaryCountertops) && design.auxiliaryCountertops.length > 0) {
@@ -4769,9 +4949,28 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
   });
 
   if (patch.clearIsland) {
-    const remaining = useKitchenStore.getState().cabinets.filter((c) => c.type !== 'island');
-    useKitchenStore.setState({ cabinets: remaining });
-    appliedSummary.push('Se eliminó la isla central');
+    const currSt = useKitchenStore.getState();
+    const currCabs = currSt.cabinets;
+    const penWings = detectPeninsulaWings(currCabs);
+    const penWingIds = new Set<string>();
+    penWings.forEach((w) => w.wingCabinetIds.forEach((id) => penWingIds.add(id)));
+    const removedIslandIds = new Set<string>();
+    const remaining = currCabs.filter((c) => {
+      if (c.type === 'island' && !penWingIds.has(c.id)) {
+        removedIslandIds.add(c.id);
+        return false;
+      }
+      return true;
+    });
+    if (removedIslandIds.size > 0) {
+      useKitchenStore.setState({
+        cabinets: remaining,
+        ...(currSt.activeCabinetId && removedIslandIds.has(currSt.activeCabinetId) ? { activeCabinetId: null } : {}),
+      });
+      appliedSummary.push(`Se eliminó la isla central (${removedIslandIds.size} módulo(s))`);
+    } else if (penWingIds.size > 0) {
+      warnings.push('No existe una isla central independiente que eliminar (la península existente se conservó intacta).');
+    }
   }
 
   if (patch.clearPeninsula) {
@@ -5248,6 +5447,18 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     }
 
     let shouldResyncPeninsulaWing = false;
+    let preUpdateWingIds: Set<string> | undefined;
+    if (cab.isPeninsulaConnector) {
+      const preMatch = detectPeninsulaWings(useKitchenStore.getState().cabinets).find(
+        (w) => w.connector.id === cab.id
+      );
+      if (preMatch && preMatch.wingCabinetIds.size > 0) {
+        preUpdateWingIds = new Set(preMatch.wingCabinetIds);
+      }
+      if (changes.width !== undefined || changes.depth !== undefined) {
+        shouldResyncPeninsulaWing = true;
+      }
+    }
     if (
       cab.isPeninsulaConnector &&
       (upd.peninsulaConnectorMode !== undefined || upd.peninsulaBackSide !== undefined)
@@ -5286,13 +5497,15 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
           changes.width = 60;
         }
       }
-      shouldResyncPeninsulaWing = nextMode !== frame.mode || nextBackSide !== frame.backSide;
+      if (nextMode !== frame.mode || nextBackSide !== frame.backSide) {
+        shouldResyncPeninsulaWing = true;
+      }
     }
 
     if (Object.keys(changes).length > 0) {
       useKitchenStore.getState().updateCabinet(cab.id, changes);
       if (shouldResyncPeninsulaWing) {
-        resyncPeninsulaWingCabinets(cab.id);
+        resyncPeninsulaWingCabinets(cab.id, preUpdateWingIds);
       }
       appliedSummary.push(`Actualizado ${getCabinetLabel(cab, 0)}`);
     }
@@ -5896,21 +6109,7 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
     if (penRes.placedCount > 0) {
       useKitchenStore.setState({ cabinets: workingCabs });
       addedModuleIds.push(...penRes.createdIds);
-      const rawPenOverhang =
-        patch.peninsula.overhangBackCm !== undefined ? Number(patch.peninsula.overhangBackCm) : 30;
-      const safePenOverhang = Number.isFinite(rawPenOverhang)
-        ? clamp(Math.round(rawPenOverhang * 10) / 10, 0, 50)
-        : 30;
-      useKitchenStore.getState().setCountertopConfig({
-        enabled: true,
-        islandOverhangBackCm: safePenOverhang,
-        ...(patch.peninsula.waterfallFreeEnd !== undefined
-          ? {
-              islandWaterfallLeft: Boolean(patch.peninsula.waterfallFreeEnd),
-              islandWaterfallRight: Boolean(patch.peninsula.waterfallFreeEnd),
-            }
-          : {}),
-      });
+      applyPeninsulaCountertopConfig(patch.peninsula, penRes.createdIds[0]);
       if (penRes.sinkCabId) {
         const latestSt = useKitchenStore.getState();
         const sinkModel = latestSt.countertopConfig.sinkModel !== 'none' ? latestSt.countertopConfig.sinkModel : 'alfa_onec_3018';
@@ -6016,7 +6215,11 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       peninsulaBackSide?: 'left' | 'right';
       dockedAsPeninsula?: boolean;
     };
-    const targetedWall = item.wallLabel ? findWallByLabel(st.walls, item.wallLabel)?.wall : undefined;
+    const forceIslandMode = Boolean(item.isIsland) && !isDeco && !specs.isPeninsulaConnector;
+    const effectiveSpecsForPlacement = forceIslandMode
+      ? { ...specs, type: 'island' as const, variant: normalizePeninsulaWingVariant(specs.variant) }
+      : specs;
+    const targetedWall = !forceIslandMode && item.wallLabel ? findWallByLabel(st.walls, item.wallLabel)?.wall : undefined;
 
     if (item.dockToPeninsula && !specs.isPeninsulaConnector) {
       const existingWings = detectPeninsulaWings(st.cabinets);
@@ -6101,9 +6304,67 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
         rotation: rot,
         ...(isPenConn ? { peninsulaBackSide: connBack } : {}),
       };
+    } else if (
+      forceIslandMode &&
+      (item.xCm !== undefined ||
+        item.zCm !== undefined ||
+        (Array.isArray(item.position) && item.position.length >= 3))
+    ) {
+      const targetX = Array.isArray(item.position) && Number.isFinite(Number(item.position[0]))
+        ? Number(item.position[0])
+        : Number.isFinite(Number(item.xCm))
+        ? Number(item.xCm)
+        : 0;
+      const targetZ = Array.isArray(item.position) && Number.isFinite(Number(item.position[2]))
+        ? Number(item.position[2])
+        : Number.isFinite(Number(item.zCm))
+        ? Number(item.zCm)
+        : 0;
+      const targetRotDeg =
+        item.rotationDeg !== undefined && Number.isFinite(Number(item.rotationDeg))
+          ? normalizeQuarterTurnDegrees(Number(item.rotationDeg)) ?? 0
+          : 0;
+      const rot = normalizeRotationRad((targetRotDeg * Math.PI) / 180);
+      const rawPos: [number, number, number] = [targetX, dims.height / 2, targetZ];
+      const constrainedPos = constrainInsideRoomAndWalls(
+        rawPos,
+        rot,
+        dims.width,
+        dims.depth,
+        dims.height,
+        st.walls,
+        roomPoly,
+        st.architecturalElements
+      );
+      if (
+        !isCandidateValid(
+          {
+            position: constrainedPos,
+            width: dims.width,
+            depth: dims.depth,
+            height: dims.height,
+            rotation: rot,
+            type: 'island',
+          },
+          st.cabinets,
+          st.walls,
+          null,
+          roomPoly,
+          st.architecturalElements
+        )
+      ) {
+        warnings.push(
+          `No se pudo agregar "${entry.name}" como módulo isla en esa ubicación porque colisiona con un muro, pilar u otro mueble.`
+        );
+        continue;
+      }
+      placement = {
+        position: constrainedPos,
+        rotation: rot,
+      };
     } else {
       placement = findSmartWallPlacement(
-        { ...specs, width: dims.width, height: dims.height, depth: dims.depth },
+        { ...effectiveSpecsForPlacement, width: dims.width, height: dims.height, depth: dims.depth },
         st.cabinets,
         st.walls,
         st.roomConfig?.vertices,
@@ -6111,10 +6372,11 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       );
     }
 
-    const effectiveType = placement.dockedAsPeninsula ? 'island' : specs.type;
-    let effectiveVariant = placement.dockedAsPeninsula
-      ? normalizePeninsulaWingVariant(specs.variant)
-      : specs.variant;
+    const effectiveType = placement.dockedAsPeninsula || forceIslandMode ? 'island' : specs.type;
+    let effectiveVariant =
+      placement.dockedAsPeninsula || forceIslandMode
+        ? normalizePeninsulaWingVariant(specs.variant)
+        : specs.variant;
     const resolvedConnMode = item.peninsulaConnectorMode || specs.peninsulaConnectorMode || 'exterior_door';
     const resolvedConnBack = item.peninsulaBackSide || placement.peninsulaBackSide || specs.peninsulaBackSide || 'right';
     if (specs.isPeninsulaConnector) {

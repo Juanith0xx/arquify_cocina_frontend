@@ -284,8 +284,8 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
    - **ANCHOS DE PUERTAS Y EQUIPOS:**
      * Módulos de 1 puerta (place_base_1_door, place_base_1_door_1_drawer, place_wall_1_door, place_tall_1_door, place_tall_split_2_doors, place_tall_inner_drawers): ancho máximo 60 cm.
      * Especiero (place_base_spice_rack): ancho entre 15 y 30 cm.
-     * Lavaplatos: SOLO en place_base_sink_2_doors (Base Lavaplatos 2 Puertas) o place_island_sink_2_doors (Isla Lavaplatos 2 Puertas). Ancho >= 80 cm para "alfa_onec_3018" (1 tina) y >= 90 cm para "alfa_twoc_f5858a" (2 tinas). Marca hasSink: true en ese módulo y sinkModel en finishes.
-     * Encimera: SOLO en place_base_cooktop_3_drawers (Base Encimera) o place_island_cooktop_3_drawers (Isla Encimera, 3 Cajones 1° Fijo) (ancho mínimo 80 cm; >= 90 cm para "fdv_design_90" de 5 platos). Marca hasCooktop: true en ese módulo y cooktopModel en finishes.
+     * Lavaplatos: SOLO en place_base_sink_2_doors (Base Lavaplatos 2 Puertas) o place_island_sink_2_doors (Isla Lavaplatos 2 Puertas). Ancho >= 80 cm para "alfa_onec_3018" (1 tina) y >= 90 cm para "alfa_twoc_f5858a" (2 tinas). Marca hasSink: true en ese módulo y sinkModel en finishes. Para **quitar** un lavaplatos existente usa finishes.sinkModel = "none"; para **reasignarlo** a otro módulo compatible usa finishes.sinkCabinetId (lee el ID actual en currentState.finishes.countertop.sinkCabinetId).
+     * Encimera: SOLO en place_base_cooktop_3_drawers (Base Encimera) o place_island_cooktop_3_drawers (Isla Encimera, 3 Cajones 1° Fijo) (ancho mínimo 80 cm; >= 90 cm para "fdv_design_90" de 5 platos). Marca hasCooktop: true en ese módulo y cooktopModel en finishes. Para **quitar** una encimera existente usa finishes.cooktopModel = "none"; para **reasignarla** a otro módulo compatible usa finishes.cooktopCabinetId (lee el ID actual en currentState.finishes.countertop.cooktopCabinetId).
    - **ESQUINAS, TORRES Y ZONAS DE APERTURA (CRÍTICO — CERO PUERTAS BLOQUEADAS):**
      * JAMÁS coloques un mueble base normal (ej. place_base_1_door, cajoneras) ni un mueble aéreo encerrado en una esquina donde en el muro perpendicular hay una Torre Despensa, Torre Horno o Refrigerador: esa torre ocupa los primeros 65-75 cm del muro adyacente en TODA su altura (bases y aéreos) e impediría abrir la puerta.
      * Ubica las Torres (despensa, horno) y el Refrigerador preferentemente en los EXTREMOS LIBRES de la cocina (alejados de esquinas interiores con otras corridas) o, si una torre termina en una esquina, deja un startOffsetCm >= 72 cm en la corrida perpendicular (tanto para bases como para aéreos).
@@ -482,7 +482,9 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "sideHeightMode": "to_floor | with_socle"
       },
       "sinkModel": "alfa_onec_3018" | "alfa_twoc_f5858a" | "none",
+      "sinkCabinetId": "<opcional: id módulo compatible para reasignar lavaplatos>",
       "cooktopModel": "fdv_design_60" | "fdv_design_90" | "none",
+      "cooktopCabinetId": "<opcional: id módulo compatible para reasignar encimera>",
       "golaSystem": "none" | "aluminum" | "black",
       "handle": { "model": "forza", "finish": "negro", "lengthMm": 128 },
       "showSocle": true,
@@ -546,6 +548,10 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       "islandWaterfallRight": true,
       "baseWaterfallLeft": false,
       "baseWaterfallRight": false,
+      "sinkModel": "alfa_onec_3018 | alfa_twoc_f5858a | none",
+      "sinkCabinetId": "<opcional: id módulo compatible>",
+      "cooktopModel": "fdv_design_60 | fdv_design_90 | none",
+      "cooktopCabinetId": "<opcional: id módulo compatible>",
       "islandBack": {
         "enabled": true,
         "materialType": "decorative | countertop",
