@@ -530,6 +530,7 @@ export function AssemblyJoint({
   thickness,
   count = 2,
   overrideAssemblyType = undefined,
+  useDrawerAssemblyType = false,
   edgeOffset = 5
 }: {
   position: [number, number, number],
@@ -539,12 +540,91 @@ export function AssemblyJoint({
   thickness: number,
   count?: number,
   overrideAssemblyType?: 'spax' | 'minifix',
+  useDrawerAssemblyType?: boolean,
   edgeOffset?: number
 }) {
   const isTransparent = useStore((state) => state.isTransparent);
   const globalAssemblyType = useStore((state) => state.assemblyType);
-  const assemblyType = overrideAssemblyType || globalAssemblyType;
+  const drawerAssemblyType = useStore((state) => state.drawerAssemblyType);
+  const assemblyType = overrideAssemblyType || (useDrawerAssemblyType ? drawerAssemblyType : globalAssemblyType);
   if (!isTransparent) return null;
+
+  let rot: [number, number, number] = [0, 0, 0];
+  if (pointing === 'left') rot = [0, Math.PI, 0];
+  if (pointing === 'up') rot = [0, 0, Math.PI/2];
+  if (pointing === 'down') rot = [0, 0, -Math.PI/2];
+
+  // Distribución paramétrica dedicada para uniones verticales de cajas de cajón
+  if (useDrawerAssemblyType && axis === 'y') {
+    const safeLen = Math.max(8, length);
+    if (assemblyType === 'spax') {
+      const screwCount = safeLen >= 22 ? 3 : 2;
+      const offset = screwCount === 3
+        ? Math.min(3.5, Math.max(2.0, safeLen * 0.14))
+        : Math.min(3.0, Math.max(1.8, safeLen * 0.2));
+      const start = -safeLen / 2 + offset;
+      const end = safeLen / 2 - offset;
+      const step = (end - start) / (screwCount - 1);
+      const screwPoints = Array.from({ length: screwCount }, (_, i) => start + i * step);
+
+      return (
+        <group position={position}>
+          {screwPoints.map((p, i) => (
+            <group key={i} position={[0, p, 0]} rotation={rot}>
+              <mesh position={[-thickness, 0, 0]} rotation={[0, 0, -Math.PI/2]}>
+                <cylinderGeometry args={[0.4, 0.4, 0.1, 12]} />
+                <meshStandardMaterial color="#333333" metalness={0.8} roughness={0.5} />
+              </mesh>
+              <mesh position={[-thickness/2 + 1.25, 0, 0]} rotation={[0, 0, -Math.PI/2]}>
+                <cylinderGeometry args={[0.15, 0.05, thickness + 2.5, 8]} />
+                <meshStandardMaterial color="#555555" metalness={0.8} roughness={0.5} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      );
+    }
+
+    // Minifix + Tarugo en cajas de cajón:
+    // - Cajones altos / olleros (>= 18 cm): 2 pares completos espejados (Minifix en extremos + Tarugo a 32 mm hacia el centro)
+    // - Cajones pequeños (< 18 cm): 2 Minifix en extremos + 1 Tarugo compartido al centro
+    const isTallDrawer = safeLen >= 18;
+    const offset = isTallDrawer
+      ? Math.min(3.5, Math.max(2.8, safeLen * 0.13))
+      : Math.min(3.0, Math.max(2.0, safeLen * 0.2));
+    const minifixYs = [-safeLen / 2 + offset, safeLen / 2 - offset];
+    const dowelYs = isTallDrawer
+      ? [-safeLen / 2 + offset + 3.2, safeLen / 2 - offset - 3.2]
+      : [0];
+
+    return (
+      <group position={position}>
+        {minifixYs.map((p, i) => (
+          <group key={`mf-${i}`} position={[0, p, 0]} rotation={rot}>
+            {/* Perno Minifix Acero Zincado */}
+            <mesh position={[-thickness/2 + 0.75, 0, 0]} rotation={[0, 0, -Math.PI/2]}>
+              <cylinderGeometry args={[0.25, 0.25, thickness + 1.5, 8]} />
+              <meshStandardMaterial color="#888888" metalness={0.9} roughness={0.5} />
+            </mesh>
+            {/* Caja Excéntrica 15mm Zamak */}
+            <mesh position={[1.7, 0, -thickness/2 + 0.25]} rotation={[Math.PI/2, 0, 0]}>
+              <cylinderGeometry args={[0.75, 0.75, 0.5, 16]} />
+              <meshStandardMaterial color="#aaaaaa" metalness={0.5} roughness={0.5} />
+            </mesh>
+          </group>
+        ))}
+        {dowelYs.map((p, i) => (
+          <group key={`dw-${i}`} position={[0, p, 0]} rotation={rot}>
+            {/* Tarugo de Madera Estriada 8x30 */}
+            <mesh position={[0.5, 0, 0]} rotation={[0, 0, -Math.PI/2]}>
+              <cylinderGeometry args={[0.4, 0.4, 3, 8]} />
+              <meshStandardMaterial color="#d4a373" roughness={0.9} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+    );
+  }
 
   const points = [];
   const start = -length / 2 + edgeOffset; 
@@ -553,11 +633,6 @@ export function AssemblyJoint({
   for (let i = 0; i < count; i++) {
     points.push(count === 1 ? 0 : start + i * step);
   }
-
-  let rot: [number, number, number] = [0, 0, 0];
-  if (pointing === 'left') rot = [0, Math.PI, 0];
-  if (pointing === 'up') rot = [0, 0, Math.PI/2];
-  if (pointing === 'down') rot = [0, 0, -Math.PI/2];
 
   return (
     <group position={position}>
@@ -2429,10 +2504,10 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      )}
                      
                      {/* Uniones del Cajón a la Trasera y al Contrafrente */}
-                     <AssemblyJoint position={[-skw/2 + thickness, yBoxCenter, drawerBoxZCenter - drawerBoxLength/2 + thickness]} length={sideHeight} axis="y" pointing="right" thickness={thickness} count={1} overrideAssemblyType={useStore.getState().drawerAssemblyType} />
-                     <AssemblyJoint position={[skw/2 - thickness, yBoxCenter, drawerBoxZCenter - drawerBoxLength/2 + thickness]} length={sideHeight} axis="y" pointing="left" thickness={thickness} count={1} overrideAssemblyType={useStore.getState().drawerAssemblyType} />
-                     <AssemblyJoint position={[-skw/2 + thickness, yBoxCenter, drawerBoxZCenter + drawerBoxLength/2 - thickness]} length={sideHeight} axis="y" pointing="right" thickness={thickness} count={1} overrideAssemblyType={useStore.getState().drawerAssemblyType} />
-                     <AssemblyJoint position={[skw/2 - thickness, yBoxCenter, drawerBoxZCenter + drawerBoxLength/2 - thickness]} length={sideHeight} axis="y" pointing="left" thickness={thickness} count={1} overrideAssemblyType={useStore.getState().drawerAssemblyType} />
+                     <AssemblyJoint position={[-skw/2 + thickness, yBoxCenter + 0.6, drawerBoxZCenter - drawerBoxLength/2 + thickness/2]} length={sideHeight - 1.2} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
+                     <AssemblyJoint position={[skw/2 - thickness, yBoxCenter + 0.6, drawerBoxZCenter - drawerBoxLength/2 + thickness/2]} length={sideHeight - 1.2} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
+                     <AssemblyJoint position={[-skw/2 + thickness, yBoxCenter + 0.6, drawerBoxZCenter + drawerBoxLength/2 - thickness/2]} length={sideHeight - 1.2} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
+                     <AssemblyJoint position={[skw/2 - thickness, yBoxCenter + 0.6, drawerBoxZCenter + drawerBoxLength/2 - thickness/2]} length={sideHeight - 1.2} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
 
                      {/* Rieles Telescópicos Móviles (Fijados al lateral exterior del cajón, a media altura) */}
                      <group position={[-skw/2 - 0.35, yBoxCenter, drawerBoxZCenter]}>
@@ -2595,9 +2670,13 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         assemblyPartKey="u_drawer_inner_front"
                      />
 
-                     {/* Uniones del Cajón al Contrafrente */}
-                     <AssemblyJoint position={[-skw / 2 + thickness, yBoxCenter, drawerBoxZCenter + drawerBoxLength / 2 - thickness]} length={sideHeight} axis="y" pointing="right" thickness={thickness} count={1} overrideAssemblyType={useStore.getState().drawerAssemblyType} />
-                     <AssemblyJoint position={[skw / 2 - thickness, yBoxCenter, drawerBoxZCenter + drawerBoxLength / 2 - thickness]} length={sideHeight} axis="y" pointing="left" thickness={thickness} count={1} overrideAssemblyType={useStore.getState().drawerAssemblyType} />
+                     {/* Uniones del Cajón en U al Contrafrente y a las Traseras de Ambas Alas */}
+                     <AssemblyJoint position={[-skw / 2 + thickness, yBoxCenter + 0.6, drawerBoxZCenter + drawerBoxLength / 2 - thickness / 2]} length={sideHeight - 1.2} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
+                     <AssemblyJoint position={[skw / 2 - thickness, yBoxCenter + 0.6, drawerBoxZCenter + drawerBoxLength / 2 - thickness / 2]} length={sideHeight - 1.2} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
+                     <AssemblyJoint position={[-skw / 2 + thickness, yBoxCenter, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} length={sideHeight} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
+                     <AssemblyJoint position={[-uCutoutW / 2, yBoxCenter, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} length={sideHeight} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
+                     <AssemblyJoint position={[skw / 2 - thickness, yBoxCenter, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} length={sideHeight} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
+                     <AssemblyJoint position={[uCutoutW / 2, yBoxCenter, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} length={sideHeight} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
 
                      {/* Fondo de Cajón con forma en U (alas y unión frontal) según reglas técnicas */}
                      {(() => {
@@ -4512,6 +4591,12 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                               <Board position={[0, yCenter + 0.6, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} args={[skw - thickness * 2, drawerInnerH - 3.2, thickness]} {...parseColor(cInner, drawerInnerMaterial)} assemblyPartKey={`inner_drawer_${idx}_back`} />
                               <Board position={[0, yCenter - drawerInnerH / 2 + 1.35, drawerBoxZCenter]} args={[skw - thickness * 2, 0.3, drawerBoxLength - thickness * 2]} color="#dddddd" assemblyPartKey={`inner_drawer_${idx}_bottom`} />
 
+                              {/* Uniones del Cajón Interior */}
+                              <AssemblyJoint position={[-skw / 2 + thickness, yCenter + 0.6, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} length={drawerInnerH - 3.2} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
+                              <AssemblyJoint position={[skw / 2 - thickness, yCenter + 0.6, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} length={drawerInnerH - 3.2} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
+                              <AssemblyJoint position={[-skw / 2 + thickness, yCenter + 0.6, drawerBoxZCenter + drawerBoxLength / 2 - thickness / 2]} length={drawerInnerH - 3.2} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
+                              <AssemblyJoint position={[skw / 2 - thickness, yCenter + 0.6, drawerBoxZCenter + drawerBoxLength / 2 - thickness / 2]} length={drawerInnerH - 3.2} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
+
                               {/* Rieles Telescópicos Móviles */}
                               <group position={[-skw / 2 - 0.35, yCenter, drawerBoxZCenter]}>
                                  <mesh castShadow>
@@ -4815,6 +4900,11 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                                     <Board position={[skw / 2 - thickness / 2, yBoxCenter, drawerBoxZCenter]} args={[thickness, boxH, drawerBoxLength]} {...parseColor(cInner, drawerInnerMaterial)} />
                                     <Board position={[0, yBoxCenter, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} args={[skw - thickness * 2, boxH, thickness]} {...parseColor(cInner, drawerInnerMaterial)} />
                                     <Board position={[0, yBoxCenter, drawerBoxZCenter + drawerBoxLength / 2 - thickness / 2]} args={[skw - thickness * 2, boxH, thickness]} {...parseColor(cInner, drawerInnerMaterial)} />
+                                    {/* Uniones del Cajón de Clóset */}
+                                    <AssemblyJoint position={[-skw / 2 + thickness, yBoxCenter, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} length={boxH} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
+                                    <AssemblyJoint position={[skw / 2 - thickness, yBoxCenter, drawerBoxZCenter - drawerBoxLength / 2 + thickness / 2]} length={boxH} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
+                                    <AssemblyJoint position={[-skw / 2 + thickness, yBoxCenter, drawerBoxZCenter + drawerBoxLength / 2 - thickness / 2]} length={boxH} axis="y" pointing="right" thickness={thickness} useDrawerAssemblyType />
+                                    <AssemblyJoint position={[skw / 2 - thickness, yBoxCenter, drawerBoxZCenter + drawerBoxLength / 2 - thickness / 2]} length={boxH} axis="y" pointing="left" thickness={thickness} useDrawerAssemblyType />
                                     {/* Fondo del cajón */}
                                     {(() => {
                                        const botSpecs = getDrawerBottomSpecs(width, cInner, drawerInnerMaterial, thickness, drawerBottomMaterial);
