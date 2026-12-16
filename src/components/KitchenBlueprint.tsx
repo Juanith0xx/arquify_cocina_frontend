@@ -3,7 +3,18 @@ import { Printer, Download, X, HelpCircle, FileText, CheckCircle2, Loader2, QrCo
 import { useStore } from '../store';
 import { useKitchenStore, CabinetType } from '../store/kitchenStore';
 import { analyzeRoomWalls, calculatePolygonArea } from '../utils/roomGeometry';
-import { getCabinetBox2D } from '../utils/kitchenCollision';
+import {
+  getCabinetBox2D,
+  isCornerBlindVariant,
+  getCornerFillerDims,
+  findPerpendicularCabinetForCorner,
+} from '../utils/kitchenCollision';
+import {
+  getAccessorySpecById,
+  getRequiredBlindCornerDoorHingeSide,
+  hasBlindCornerKidneyAccessory,
+  computeBlindCornerRailBDrillsMm,
+} from '../types/accessories';
 import { Part } from '../utils/manufacturing';
 import { generateKitchenPartsList, generateKitchenHardwareList, HARDWARE_SPECS, getResolvedCabinetShelfElevations, isCabinetWithDoors, isCabinetWithSplitDoors, isHplFinish } from '../utils/kitchenManufacturing';
 import { optimizeNesting, NestingPart, BoardResult } from '../utils/nesting';
@@ -467,6 +478,10 @@ export function KitchenBlueprint({
       const dMin = Math.min(...ds);
 
       if (dMin <= 75 && tMax >= -10 && tMin <= L + 10) {
+        const rot = cab.rotation || 0;
+        const fx = Math.sin(rot);
+        const fz = Math.cos(rot);
+        const isSideProfile = Math.abs(fx * nx + fz * ny) < 0.5;
         return {
           cab,
           t: (tMin + tMax) / 2,
@@ -474,6 +489,7 @@ export function KitchenBlueprint({
           widthMm: Math.round((tMax - tMin) * 10),
           heightMm: Math.round(cab.height * 10),
           yBottomMm: Math.round((cab.position[1] - cab.height / 2) * 10),
+          isSideProfile,
         };
       }
       return null;
@@ -484,6 +500,7 @@ export function KitchenBlueprint({
       widthMm: number;
       heightMm: number;
       yBottomMm: number;
+      isSideProfile: boolean;
     }[];
 
     cabsOnWall.sort((a, b) => a.t - b.t);
@@ -503,6 +520,7 @@ export function KitchenBlueprint({
         widthMm: Math.round(cab.width * 10),
         heightMm: Math.round(cab.height * 10),
         yBottomMm: Math.round((cab.position[1] - cab.height / 2) * 10),
+        isSideProfile: false,
       };
       runningOffsetMm += Math.round(cab.width * 10);
       return item;
@@ -528,6 +546,58 @@ export function KitchenBlueprint({
     if (cab.type === 'tall') return 'MUEBLE TORRE / DESPENSA';
     if (cab.type === 'island') return 'MUEBLE ISLA';
     return 'MUEBLE BASE';
+  };
+
+  /**
+   * Resuelve geometría exacta en milímetros de un módulo esquinero ciego
+   * (puerta frontal, escuadra ala frontal + ala retorno, panel ciego embutido y sentido de bisagra)
+   * replicando las mismas reglas constructivas del visor 3D y despiece industrial.
+   */
+  const resolveBlindCornerBlueprintDims = (cab: CabinetType) => {
+    const isWallCorner = Boolean(cab.variant?.startsWith('wall_corner_blind'));
+    const isBlindRight = cab.variant !== 'corner_blind_left' && cab.variant !== 'wall_corner_blind_left';
+    const perpCab = findPerpendicularCabinetForCorner(cab, realCabinets);
+    const blindWCm = (perpCab && perpCab.depth > 0)
+      ? perpCab.depth
+      : (cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (isWallCorner ? cab.depth : 60));
+    const { frontCm: fillerFrontCm, returnCm: fillerReturnCm } = getCornerFillerDims(cab);
+    const cabWMm = Math.round(cab.width * 10);
+    const blindWMm = Math.round(blindWCm * 10);
+    const fillerFrontMm = Math.round(fillerFrontCm * 10);
+    const fillerReturnMm = Math.round(fillerReturnCm * 10);
+    const blindFaceWMm = blindWMm + fillerFrontMm;
+    const doorWMm = Math.max(150, Math.round((cab.width - (blindWCm + fillerFrontCm) - 0.6) * 10));
+    const doorDrawWMm = Math.max(150, cabWMm - blindFaceWMm);
+    const blindPanelWMm = Math.max(100, blindFaceWMm - thicknessMm);
+    const hasKidney = cab.type === 'base' && hasBlindCornerKidneyAccessory(cab);
+    const hingeSide: 'left' | 'right' = hasKidney
+      ? getRequiredBlindCornerDoorHingeSide(cab.variant)
+      : (cab.doorHingeSides?.['door-0'] || cab.hingeSide || (isBlindRight ? 'left' : 'right'));
+
+    // Posiciones horizontales en Vista Frontal / Planta (X = 0..cabWMm)
+    const doorStartX = isBlindRight ? 0 : blindFaceWMm;
+    const fillerStartX = isBlindRight ? (cabWMm - blindFaceWMm) : blindWMm;
+    const blindStartX = isBlindRight ? (cabWMm - blindWMm) : 0;
+    const returnWingX = isBlindRight ? (cabWMm - blindWMm) : (blindWMm - thicknessMm);
+    const blindPanelStartX = isBlindRight ? (cabWMm - thicknessMm - blindPanelWMm) : thicknessMm;
+
+    return {
+      isWallCorner,
+      isBlindRight,
+      blindWMm,
+      fillerFrontMm,
+      fillerReturnMm,
+      blindFaceWMm,
+      doorWMm,
+      doorDrawWMm,
+      blindPanelWMm,
+      hingeSide,
+      doorStartX,
+      fillerStartX,
+      blindStartX,
+      returnWingX,
+      blindPanelStartX,
+    };
   };
 
   /**
@@ -560,9 +630,17 @@ export function KitchenBlueprint({
     const isBarraAmarre = isBackRail || isFrontTopRail || part.name.includes("Barra") || part.name.includes("Amarre");
     const isRepisa = part.name.includes("Repisa") || part.name.includes("Divisor");
     const isPuerta = part.name.includes("Puerta");
+    const isPanelCiego = partNameLower.includes("panel ciego");
     const isLateralCajon = part.name.includes("Lateral Cajón");
     const isFondoTrasera = !isBackRail && !isDrawerPart && (partNameLower.includes("trasera") || partNameLower.includes("fondo"));
     const isMelamineFondoTrasera = isFondoTrasera && Math.round(part.thickness) >= 12;
+
+    const blindCornerDrillingSpec =
+      cab && Array.isArray(cab.accessories)
+        ? cab.accessories
+            .map((accId) => getAccessorySpecById(accId))
+            .find((spec) => Boolean(spec?.cncBlindCornerDrilling))
+        : undefined;
 
     const isMinifix = state.assemblyType === 'minifix';
     const isDurolacBackCab = isCabinetDurolacBack(cab);
@@ -719,28 +797,32 @@ export function KitchenBlueprint({
             {pw}
           </text>
 
-          {/* Cota Interior Azul (Corte de Plancha / Sustrato) */}
-          <line x1={0} y1={-cotaTopBlueY} x2={pw} y2={-cotaTopBlueY} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed} />
-          <line x1={0} y1={-2} x2={0} y2={-cotaTopBlueY - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeThin} />
-          <line x1={pw} y1={-2} x2={pw} y2={-cotaTopBlueY - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeThin} />
-          <line x1={-4} y1={-cotaTopBlueY + 4} x2={4} y2={-cotaTopBlueY - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed * 1.3} />
-          <line x1={pw - 4} y1={-cotaTopBlueY + 4} x2={pw + 4} y2={-cotaTopBlueY - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed * 1.3} />
-          <text 
-            x={pw / 2} 
-            y={-cotaTopBlueY - 5} 
-            fontSize={Math.round(fSizeCotaHoriz * 0.9)} 
-            fill={COLOR_BLUE_CUT} 
-            stroke="#ffffff"
-            strokeWidth={haloWidth}
-            paintOrder="stroke fill"
-            strokeLinejoin="round"
-            fontWeight="800" 
-            fontFamily="monospace"
-            textAnchor="middle"
-            textRendering="geometricPrecision"
-          >
-            {pwCut}
-          </text>
+          {/* Cota Interior Azul (Corte de Plancha / Sustrato — solo cuando hay descuento de tapacanto en este eje) */}
+          {pwCut !== pw && (
+            <>
+              <line x1={0} y1={-cotaTopBlueY} x2={pw} y2={-cotaTopBlueY} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed} />
+              <line x1={0} y1={-2} x2={0} y2={-cotaTopBlueY - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeThin} />
+              <line x1={pw} y1={-2} x2={pw} y2={-cotaTopBlueY - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeThin} />
+              <line x1={-4} y1={-cotaTopBlueY + 4} x2={4} y2={-cotaTopBlueY - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed * 1.3} />
+              <line x1={pw - 4} y1={-cotaTopBlueY + 4} x2={pw + 4} y2={-cotaTopBlueY - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed * 1.3} />
+              <text 
+                x={pw / 2} 
+                y={-cotaTopBlueY - 5} 
+                fontSize={Math.round(fSizeCotaHoriz * 0.9)} 
+                fill={COLOR_BLUE_CUT} 
+                stroke="#ffffff"
+                strokeWidth={haloWidth}
+                paintOrder="stroke fill"
+                strokeLinejoin="round"
+                fontWeight="800" 
+                fontFamily="monospace"
+                textAnchor="middle"
+                textRendering="geometricPrecision"
+              >
+                {pwCut}
+              </text>
+            </>
+          )}
         </g>
 
         {/* 4. COTA IZQUIERDA DE LARGO: DOBLE COTA (ROJA EXTERIOR = MEDIDA TOTAL CON TAPACANTO, AZUL INTERIOR = MEDIDA CORTE PLANCHA) */}
@@ -769,29 +851,33 @@ export function KitchenBlueprint({
             {pl}
           </text>
 
-          {/* Cota Interior Azul (Corte de Plancha / Sustrato) */}
-          <line x1={-cotaLeftBlueX} y1={0} x2={-cotaLeftBlueX} y2={pl} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed} />
-          <line x1={-2} y1={0} x2={-cotaLeftBlueX - 4} y2={0} stroke={COLOR_BLUE_CUT} strokeWidth={strokeThin} />
-          <line x1={-2} y1={pl} x2={-cotaLeftBlueX - 4} y2={pl} stroke={COLOR_BLUE_CUT} strokeWidth={strokeThin} />
-          <line x1={-cotaLeftBlueX - 4} y1={4} x2={-cotaLeftBlueX + 4} y2={-4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed * 1.3} />
-          <line x1={-cotaLeftBlueX - 4} y1={pl + 4} x2={-cotaLeftBlueX + 4} y2={pl - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed * 1.3} />
-          <text 
-            x={-cotaLeftBlueX - 6} 
-            y={pl / 2} 
-            fontSize={Math.round(fSizeCotaVert * 0.9)} 
-            fill={COLOR_BLUE_CUT} 
-            stroke="#ffffff"
-            strokeWidth={haloWidth}
-            paintOrder="stroke fill"
-            strokeLinejoin="round"
-            fontWeight="800" 
-            fontFamily="monospace"
-            textAnchor="middle"
-            textRendering="geometricPrecision"
-            transform={`rotate(-90 ${-cotaLeftBlueX - 6} ${pl / 2})`}
-          >
-            {plCut}
-          </text>
+          {/* Cota Interior Azul (Corte de Plancha / Sustrato — solo cuando hay descuento de tapacanto en este eje) */}
+          {plCut !== pl && (
+            <>
+              <line x1={-cotaLeftBlueX} y1={0} x2={-cotaLeftBlueX} y2={pl} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed} />
+              <line x1={-2} y1={0} x2={-cotaLeftBlueX - 4} y2={0} stroke={COLOR_BLUE_CUT} strokeWidth={strokeThin} />
+              <line x1={-2} y1={pl} x2={-cotaLeftBlueX - 4} y2={pl} stroke={COLOR_BLUE_CUT} strokeWidth={strokeThin} />
+              <line x1={-cotaLeftBlueX - 4} y1={4} x2={-cotaLeftBlueX + 4} y2={-4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed * 1.3} />
+              <line x1={-cotaLeftBlueX - 4} y1={pl + 4} x2={-cotaLeftBlueX + 4} y2={pl - 4} stroke={COLOR_BLUE_CUT} strokeWidth={strokeMed * 1.3} />
+              <text 
+                x={-cotaLeftBlueX - 6} 
+                y={pl / 2} 
+                fontSize={Math.round(fSizeCotaVert * 0.9)} 
+                fill={COLOR_BLUE_CUT} 
+                stroke="#ffffff"
+                strokeWidth={haloWidth}
+                paintOrder="stroke fill"
+                strokeLinejoin="round"
+                fontWeight="800" 
+                fontFamily="monospace"
+                textAnchor="middle"
+                textRendering="geometricPrecision"
+                transform={`rotate(-90 ${-cotaLeftBlueX - 6} ${pl / 2})`}
+              >
+                {plCut}
+              </text>
+            </>
+          )}
         </g>
 
         {/* 5. Mecanizados y Perforaciones Técnicas con Tipografía Grande y Definida */}
@@ -1431,34 +1517,40 @@ export function KitchenBlueprint({
           );
         })()}
 
-        {/* Cazoletas de Bisagra en Puertas */}
-        {isPuerta && (
+        {/* Cazoletas de Bisagra en Puertas (coordenadas sincronizadas con CNC DXF) */}
+        {isPuerta && (() => {
+          const doorHingeX = 21.5;
+          const doorHingeOffset = blindCornerDrillingSpec?.cncBlindCornerDrilling?.doorHingeOffsetMm ?? 100;
+          const hingeYs: number[] = [doorHingeOffset, pl - doorHingeOffset];
+          if (pl >= 950) hingeYs.push(Math.round(pl / 2));
+          if (pl >= 1600) hingeYs.push(Math.round(pl * 0.25), Math.round(pl * 0.75));
+          return (
           <g key="machining-door">
-            {[90, pl - 90].map((hy, idx) => (
+            {hingeYs.map((hy, idx) => (
               <g key={idx}>
-                <circle cx={22.5} cy={hy} r={Math.max(16, Math.round(vMax * 0.040))} fill="none" stroke="#ea580c" strokeWidth={strokeMed} strokeDasharray="3,2" />
-                <circle cx={22.5} cy={hy} r={Math.max(3.5, Math.round(vMax * 0.010))} fill="#ea580c" />
-                <line x1={12} y1={hy} x2={33} y2={hy} stroke="#ea580c" strokeWidth={strokeThin} />
-                <line x1={22.5} y1={hy - 10} x2={22.5} y2={hy + 10} stroke="#ea580c" strokeWidth={strokeThin} />
+                <circle cx={doorHingeX} cy={hy} r={Math.max(16, Math.round(vMax * 0.040))} fill="none" stroke="#ea580c" strokeWidth={strokeMed} strokeDasharray="3,2" />
+                <circle cx={doorHingeX} cy={hy} r={Math.max(3.5, Math.round(vMax * 0.010))} fill="#ea580c" />
+                <line x1={doorHingeX - 10} y1={hy} x2={doorHingeX + 10} y2={hy} stroke="#ea580c" strokeWidth={strokeThin} />
+                <line x1={doorHingeX} y1={hy - 10} x2={doorHingeX} y2={hy + 10} stroke="#ea580c" strokeWidth={strokeThin} />
                 <text x={48} y={hy + fSizeSm * 0.35} fontSize={fSizeSm} fill="#ea580c" stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">Ø35</text>
               </g>
             ))}
-            {/* Cota horizontal eje a 22.5mm */}
-            <line x1={0} y1={90 - 32} x2={22.5} y2={90 - 32} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <line x1={0} y1={90 - 40} x2={0} y2={90} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <line x1={22.5} y1={90 - 40} x2={22.5} y2={90} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <text x={11.25} y={90 - 35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">22.5</text>
+            {/* Cota horizontal eje a 21.5mm */}
+            <line x1={0} y1={doorHingeOffset - 32} x2={doorHingeX} y2={doorHingeOffset - 32} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            <line x1={0} y1={doorHingeOffset - 40} x2={0} y2={doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            <line x1={doorHingeX} y1={doorHingeOffset - 40} x2={doorHingeX} y2={doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            <text x={doorHingeX / 2} y={doorHingeOffset - 35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">21.5</text>
 
-            {/* Cotas verticales eje a 90mm de extremos */}
-            <line x1={-padL * 0.40} y1={0} x2={-padL * 0.40} y2={90} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            {/* Cotas verticales eje desde extremos (80mm con Riñón Starax / 100mm estándar) */}
+            <line x1={-padL * 0.40} y1={0} x2={-padL * 0.40} y2={doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
             <line x1={-padL * 0.52} y1={0} x2={0} y2={0} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <line x1={-padL * 0.52} y1={90} x2={22.5} y2={90} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <text x={-padL * 0.65} y={45} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision" transform={`rotate(-90 -${padL * 0.65} 45)`}>90</text>
+            <line x1={-padL * 0.52} y1={doorHingeOffset} x2={doorHingeX} y2={doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            <text x={-padL * 0.65} y={doorHingeOffset / 2} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision" transform={`rotate(-90 -${padL * 0.65} ${doorHingeOffset / 2})`}>{doorHingeOffset}</text>
 
-            <line x1={-padL * 0.40} y1={pl - 90} x2={-padL * 0.40} y2={pl} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <line x1={-padL * 0.52} y1={pl - 90} x2={22.5} y2={pl - 90} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            <line x1={-padL * 0.40} y1={pl - doorHingeOffset} x2={-padL * 0.40} y2={pl} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            <line x1={-padL * 0.52} y1={pl - doorHingeOffset} x2={doorHingeX} y2={pl - doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
             <line x1={-padL * 0.52} y1={pl} x2={0} y2={pl} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <text x={-padL * 0.65} y={pl - 45} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision" transform={`rotate(-90 -${padL * 0.65} ${pl - 45})`}>90</text>
+            <text x={-padL * 0.65} y={pl - doorHingeOffset / 2} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision" transform={`rotate(-90 -${padL * 0.65} ${pl - doorHingeOffset / 2})`}>{doorHingeOffset}</text>
 
             {/* Perforaciones de Tirador en Puerta (lado opuesto a bisagras - Cotas limpias sin colisión) */}
             {(() => {
@@ -1544,7 +1636,97 @@ export function KitchenBlueprint({
               );
             })()}
           </g>
-        )}
+          );
+        })()}
+
+        {/* Panel Ciego de Esquinero: Perforaciones CNC Riel B (Riñón Extraíble Starax) */}
+        {isPanelCiego && blindCornerDrillingSpec?.cncBlindCornerDrilling && (() => {
+          const cfg = blindCornerDrillingSpec.cncBlindCornerDrilling;
+          const railBPoints = computeBlindCornerRailBDrillsMm(blindCornerDrillingSpec, pw, pl);
+          if (railBPoints.length === 0) return null;
+          const railX = railBPoints[0].x;
+          const svgYs = railBPoints.map((pt) => pl - pt.y);
+          const minSvgY = Math.min(...svgYs);
+          const maxSvgY = Math.max(...svgYs);
+          const isFromRightEdge = cfg.direction === 'left';
+          const dimStartX = isFromRightEdge ? railX : 0;
+          const dimEndX = isFromRightEdge ? pw : railX;
+          const dimY = Math.max(42, minSvgY - 40);
+          return (
+            <g key="machining-panel-ciego-railb">
+              <line
+                x1={railX}
+                y1={minSvgY - 12}
+                x2={railX}
+                y2={maxSvgY + 12}
+                stroke={COLOR_DETALLE}
+                strokeWidth={strokeThin}
+                strokeDasharray="6,4"
+              />
+              {railBPoints.map((pt, idx) => {
+                const sy = pl - pt.y;
+                return (
+                  <circle
+                    key={`railb-${idx}`}
+                    cx={pt.x}
+                    cy={sy}
+                    r={Math.max(5.5, Math.round(vMax * 0.011))}
+                    fill={COLOR_SPAX}
+                    stroke="#ffffff"
+                    strokeWidth={strokeThin * 0.8}
+                  />
+                );
+              })}
+              {/* Cota horizontal B desde borde de abertura */}
+              <line x1={dimStartX} y1={dimY} x2={dimEndX} y2={dimY} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <line x1={dimStartX} y1={dimY - 8} x2={dimStartX} y2={minSvgY} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <line x1={dimEndX} y1={dimY - 8} x2={dimEndX} y2={minSvgY} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+              <text
+                x={(dimStartX + dimEndX) / 2}
+                y={dimY - 8}
+                fontSize={fSizeSm}
+                fill={COLOR_DETALLE}
+                stroke="#ffffff"
+                strokeWidth={haloWidth}
+                paintOrder="stroke fill"
+                textAnchor="middle"
+                fontWeight="900"
+                fontFamily="monospace"
+              >
+                {cfg.railBOffsetFromOpeningMm}
+              </text>
+              {/* Rótulo de perforaciones Riel B orientado al interior */}
+              <text
+                x={isFromRightEdge ? (railX - 24) : (railX + 24)}
+                y={(minSvgY + maxSvgY) / 2}
+                fontSize={Math.round(fSizeSm * 0.85)}
+                fill={COLOR_DETALLE}
+                stroke="#ffffff"
+                strokeWidth={haloWidth}
+                paintOrder="stroke fill"
+                textAnchor={isFromRightEdge ? 'end' : 'start'}
+                fontWeight="900"
+                fontFamily="monospace"
+              >
+                {railBPoints.length}x Ø{cfg.pilotDiameterMm} Riel B
+              </text>
+              <text
+                x={isFromRightEdge ? (railX - 24) : (railX + 24)}
+                y={(minSvgY + maxSvgY) / 2 + fSizeSm}
+                fontSize={Math.round(fSizeSm * 0.72)}
+                fill="#475569"
+                stroke="#ffffff"
+                strokeWidth={haloWidth}
+                paintOrder="stroke fill"
+                textAnchor={isFromRightEdge ? 'end' : 'start'}
+                fontWeight="800"
+                fontFamily="monospace"
+              >
+                H=32..544mm
+              </text>
+            </g>
+          );
+        })()}
 
         {/* Frentes de Cajón: Perforaciones de fijación y tirador */}
         {isFrenteCajon && (
@@ -1879,19 +2061,25 @@ export function KitchenBlueprint({
     const legsH = (cab.type === 'base' || cab.type === 'tall' || cab.type === 'island') ? ((kState.socleHeight ?? 10) * 10) : 0;
     const bodyH = cabH - legsH;
 
+    const isCornerBlind = isCornerBlindVariant(cab.variant);
+    const blindCornerDims = isCornerBlind ? resolveBlindCornerBlueprintDims(cab) : null;
+    const extraLatFrontMm = blindCornerDims ? blindCornerDims.fillerReturnMm : 0;
+
     // VISTA DE PLANTA: cotas en TOP (Ancho) y RIGHT (Profundidad)
     const baseDimP = Math.max(cabW, cabD, 400);
     const padLeftP = Math.max(25, Math.round(cabW * 0.05));
     const padTopP = Math.max(75, Math.round(cabD * 0.16));
     const padRightP = Math.max(130, Math.round(cabW * 0.22));
-    const padBottomP = Math.max(25, Math.round(cabD * 0.05));
+    const padBottomP = blindCornerDims
+      ? Math.max(135, blindCornerDims.fillerReturnMm + 95)
+      : Math.max(25, Math.round(cabD * 0.05));
     const fSizeP = Math.max(28, Math.round(baseDimP * 0.075));
     const strokeP = Math.max(1.5, baseDimP * 0.0035);
 
     // VISTAS ELEVACIÓN UNIFICADAS (FRONTAL Y LATERAL): Escala diédrica 1:1 idéntica (ISO 128 / DIN)
     const isTall = cab.type === 'tall';
     const viewGap = Math.max(160, Math.round(cabW * 0.25));
-    const totalElevW = cabW + viewGap + cabD;
+    const totalElevW = cabW + viewGap + cabD + extraLatFrontMm;
     const padLeftElev = Math.max(150, Math.round(cabH * (isTall ? 0.08 : 0.20)));
     const padRightElev = Math.max(150, Math.round(cabH * (isTall ? 0.08 : 0.20)));
     const padTopElev = isTall ? Math.max(220, Math.round(Math.max(cabW, cabD) * 0.40)) : Math.max(140, Math.round(Math.max(cabW, cabD) * 0.28));
@@ -1942,9 +2130,194 @@ export function KitchenBlueprint({
             className="w-full h-[150px] max-h-[160px] overflow-visible"
             preserveAspectRatio="xMidYMid meet"
           >
-            <rect x={0} y={0} width={cabW} height={cabD} fill="#f8fafc" stroke="#0f172a" strokeWidth={strokeP * 1.5} />
-            <line x1={0} y1={0} x2={cabW} y2={cabD} stroke="#94a3b8" strokeWidth={strokeP * 0.6} strokeDasharray="4,4" />
-            <line x1={0} y1={cabD} x2={cabW} y2={0} stroke="#94a3b8" strokeWidth={strokeP * 0.6} strokeDasharray="4,4" />
+            {isCornerBlind && blindCornerDims ? (
+              <g>
+                {/* Casco del mueble esquinero en planta */}
+                <rect x={0} y={0} width={cabW} height={cabD - thicknessMm} fill="#f8fafc" stroke="#0f172a" strokeWidth={strokeP * 1.5} />
+
+                {/* Zona Ciega interior diferenciada con trama suave */}
+                <rect
+                  x={blindCornerDims.blindStartX}
+                  y={0}
+                  width={blindCornerDims.blindWMm}
+                  height={cabD - thicknessMm}
+                  fill="#f1f5f9"
+                  stroke="#475569"
+                  strokeWidth={strokeP * 0.9}
+                />
+                <line
+                  x1={blindCornerDims.blindStartX}
+                  y1={0}
+                  x2={blindCornerDims.blindStartX + blindCornerDims.blindWMm}
+                  y2={cabD - thicknessMm}
+                  stroke="#cbd5e1"
+                  strokeWidth={strokeP * 0.6}
+                  strokeDasharray="6,4"
+                />
+                <line
+                  x1={blindCornerDims.blindStartX + blindCornerDims.blindWMm}
+                  y1={0}
+                  x2={blindCornerDims.blindStartX}
+                  y2={cabD - thicknessMm}
+                  stroke="#cbd5e1"
+                  strokeWidth={strokeP * 0.6}
+                  strokeDasharray="6,4"
+                />
+                <text
+                  x={blindCornerDims.blindStartX + blindCornerDims.blindWMm / 2}
+                  y={(cabD - thicknessMm) / 2 + fSizeP * 0.18}
+                  fontSize={Math.max(20, Math.round(fSizeP * 0.42))}
+                  fill="#64748b"
+                  fontWeight="800"
+                  fontFamily="monospace"
+                  textAnchor="middle"
+                >
+                  ZONA CIEGA
+                </text>
+
+                {/* Vano de Puerta interior */}
+                <text
+                  x={blindCornerDims.doorStartX + blindCornerDims.doorDrawWMm / 2}
+                  y={(cabD - thicknessMm) / 2 + fSizeP * 0.18}
+                  fontSize={Math.max(18, Math.round(fSizeP * 0.38))}
+                  fill="#334155"
+                  fontWeight="800"
+                  fontFamily="monospace"
+                  textAnchor="middle"
+                >
+                  VANO PUERTA
+                </text>
+
+                {/* Panel Ciego Embutido de estructura (retranqueado tras el plano de puerta) */}
+                <rect
+                  x={blindCornerDims.blindPanelStartX}
+                  y={cabD - thicknessMm * 2}
+                  width={blindCornerDims.blindPanelWMm}
+                  height={thicknessMm}
+                  fill="#cbd5e1"
+                  stroke="#334155"
+                  strokeWidth={strokeP * 0.9}
+                />
+
+                {/* Puerta Frontal Batiente */}
+                <rect
+                  x={blindCornerDims.doorStartX}
+                  y={cabD - thicknessMm}
+                  width={blindCornerDims.doorDrawWMm}
+                  height={thicknessMm}
+                  fill="#f97316"
+                  stroke="#0f172a"
+                  strokeWidth={strokeP * 1.1}
+                />
+                {/* Indicador de abatimiento de puerta en planta (arco 35° desde bisagra real) */}
+                {(() => {
+                  const swingR = Math.min(blindCornerDims.doorDrawWMm * 0.24, 95);
+                  const hingeX = blindCornerDims.hingeSide === 'right'
+                    ? (blindCornerDims.doorStartX + blindCornerDims.doorDrawWMm)
+                    : blindCornerDims.doorStartX;
+                  const leafTipX = blindCornerDims.hingeSide === 'right'
+                    ? (hingeX - swingR * 0.82)
+                    : (hingeX + swingR * 0.82);
+                  const leafTipY = cabD + swingR * 0.57;
+                  const arcStartX = blindCornerDims.hingeSide === 'right' ? (hingeX - swingR) : (hingeX + swingR);
+                  const sweepFlag = blindCornerDims.hingeSide === 'right' ? 0 : 1;
+                  return (
+                    <g>
+                      <line x1={hingeX} y1={cabD} x2={leafTipX} y2={leafTipY} stroke="#c026d3" strokeWidth={strokeP * 0.9} strokeDasharray="5,3" />
+                      <path
+                        d={`M ${arcStartX} ${cabD} A ${swingR} ${swingR} 0 0 ${sweepFlag} ${leafTipX} ${leafTipY}`}
+                        fill="none"
+                        stroke="#c026d3"
+                        strokeWidth={strokeP * 0.7}
+                        strokeDasharray="4,3"
+                      />
+                    </g>
+                  );
+                })()}
+
+                {/* Escuadra Esquinero - Ala Frontal (coplanar a puerta) */}
+                <rect
+                  x={blindCornerDims.fillerStartX}
+                  y={cabD - thicknessMm}
+                  width={blindCornerDims.fillerFrontMm}
+                  height={thicknessMm}
+                  fill="#fed7aa"
+                  stroke="#c2410c"
+                  strokeWidth={strokeP * 1.1}
+                />
+
+                {/* Escuadra Esquinero - Ala Retorno (sobresale en +Z hacia el mueble perpendicular) */}
+                <rect
+                  x={blindCornerDims.returnWingX}
+                  y={cabD - thicknessMm}
+                  width={thicknessMm}
+                  height={blindCornerDims.fillerReturnMm + thicknessMm}
+                  fill="#ea580c"
+                  stroke="#7c2d12"
+                  strokeWidth={strokeP * 1.1}
+                />
+
+                {/* Sub-cotas frontales en Planta (Puerta | Ala Frontal | Zona Ciega) */}
+                {(() => {
+                  const subY = cabD + blindCornerDims.fillerReturnMm + 48;
+                  const subFSize = Math.max(20, Math.round(fSizeP * 0.56));
+                  const COLOR_SUB = '#1e40af';
+                  const segments = [
+                    { x1: blindCornerDims.doorStartX, x2: blindCornerDims.doorStartX + blindCornerDims.doorDrawWMm, label: `${blindCornerDims.doorWMm}` },
+                    { x1: blindCornerDims.fillerStartX, x2: blindCornerDims.fillerStartX + blindCornerDims.fillerFrontMm, label: `${blindCornerDims.fillerFrontMm}` },
+                    { x1: blindCornerDims.blindStartX, x2: blindCornerDims.blindStartX + blindCornerDims.blindWMm, label: `${blindCornerDims.blindWMm}` },
+                  ];
+                  return (
+                    <g>
+                      <line x1={0} y1={subY} x2={cabW} y2={subY} stroke={COLOR_SUB} strokeWidth={strokeP * 0.85} />
+                      {segments.map((seg, sIdx) => (
+                        <g key={`bc-plan-seg-${sIdx}`}>
+                          <line x1={seg.x1} y1={cabD + 4} x2={seg.x1} y2={subY + 10} stroke={COLOR_SUB} strokeWidth={strokeP * 0.65} strokeDasharray="3,2" />
+                          <line x1={seg.x2} y1={cabD + 4} x2={seg.x2} y2={subY + 10} stroke={COLOR_SUB} strokeWidth={strokeP * 0.65} strokeDasharray="3,2" />
+                          <line x1={seg.x1 - 4} y1={subY + 4} x2={seg.x1 + 4} y2={subY - 4} stroke={COLOR_SUB} strokeWidth={strokeP * 1.3} />
+                          <line x1={seg.x2 - 4} y1={subY + 4} x2={seg.x2 + 4} y2={subY - 4} stroke={COLOR_SUB} strokeWidth={strokeP * 1.3} />
+                          <text
+                            x={(seg.x1 + seg.x2) / 2}
+                            y={subY + subFSize + 4}
+                            fontSize={subFSize}
+                            fill={COLOR_SUB}
+                            stroke="#ffffff"
+                            strokeWidth={strokeP * 1.6}
+                            paintOrder="stroke fill"
+                            fontWeight="800"
+                            fontFamily="monospace"
+                            textAnchor="middle"
+                          >
+                            {seg.label}
+                          </text>
+                        </g>
+                      ))}
+                      {/* Cota saliente Ala Retorno */}
+                      <text
+                        x={blindCornerDims.returnWingX + (blindCornerDims.isBlindRight ? thicknessMm + 16 : -16)}
+                        y={cabD + blindCornerDims.fillerReturnMm * 0.72}
+                        fontSize={Math.max(18, Math.round(fSizeP * 0.48))}
+                        fill="#c2410c"
+                        stroke="#ffffff"
+                        strokeWidth={strokeP * 1.5}
+                        paintOrder="stroke fill"
+                        fontWeight="900"
+                        fontFamily="monospace"
+                        textAnchor={blindCornerDims.isBlindRight ? 'start' : 'end'}
+                      >
+                        RET +{blindCornerDims.fillerReturnMm}
+                      </text>
+                    </g>
+                  );
+                })()}
+              </g>
+            ) : (
+              <>
+                <rect x={0} y={0} width={cabW} height={cabD} fill="#f8fafc" stroke="#0f172a" strokeWidth={strokeP * 1.5} />
+                <line x1={0} y1={0} x2={cabW} y2={cabD} stroke="#94a3b8" strokeWidth={strokeP * 0.6} strokeDasharray="4,4" />
+                <line x1={0} y1={cabD} x2={cabW} y2={0} stroke="#94a3b8" strokeWidth={strokeP * 0.6} strokeDasharray="4,4" />
+              </>
+            )}
 
             {/* Riel Gola en Vista de Planta (Paso de lado a lado continuo) */}
             {isBaseGola && (
@@ -2050,7 +2423,153 @@ export function KitchenBlueprint({
               )}
 
               {/* Frentes / Puertas / Cajones según tipología exacta */}
-              {cab.variant === '4_drawers' ? (
+              {isCornerBlind && blindCornerDims ? (
+                (() => {
+                  const yDoorT = isBaseGola ? 35 : 0;
+                  const doorHDraw = bodyH - yDoorT;
+                  const doorMidY = yDoorT + doorHDraw / 2;
+                  const isRightHinge = blindCornerDims.hingeSide === 'right';
+                  const returnLineX = blindCornerDims.isBlindRight
+                    ? blindCornerDims.blindStartX
+                    : (blindCornerDims.blindStartX + blindCornerDims.blindWMm);
+
+                  return (
+                    <g>
+                      {/* Zona Ciega (Panel Ciego embutido) */}
+                      <rect
+                        x={blindCornerDims.blindStartX}
+                        y={yDoorT}
+                        width={blindCornerDims.blindWMm}
+                        height={doorHDraw}
+                        fill="#f1f5f9"
+                        stroke="#334155"
+                        strokeWidth={strokeElev}
+                      />
+                      <line
+                        x1={blindCornerDims.blindStartX}
+                        y1={yDoorT}
+                        x2={blindCornerDims.blindStartX + blindCornerDims.blindWMm}
+                        y2={bodyH}
+                        stroke="#cbd5e1"
+                        strokeWidth={strokeElev * 0.7}
+                        strokeDasharray="8,6"
+                      />
+                      <line
+                        x1={blindCornerDims.blindStartX + blindCornerDims.blindWMm}
+                        y1={yDoorT}
+                        x2={blindCornerDims.blindStartX}
+                        y2={bodyH}
+                        stroke="#cbd5e1"
+                        strokeWidth={strokeElev * 0.7}
+                        strokeDasharray="8,6"
+                      />
+                      <text
+                        x={blindCornerDims.blindStartX + blindCornerDims.blindWMm / 2}
+                        y={doorMidY - 8}
+                        fontSize={Math.max(24, Math.round(fSizeElev * 0.44))}
+                        fill="#475569"
+                        stroke="#f1f5f9"
+                        strokeWidth={strokeElev * 2}
+                        paintOrder="stroke fill"
+                        fontWeight="900"
+                        fontFamily="monospace"
+                        textAnchor="middle"
+                      >
+                        PANEL CIEGO
+                      </text>
+                      <text
+                        x={blindCornerDims.blindStartX + blindCornerDims.blindWMm / 2}
+                        y={doorMidY + Math.max(26, Math.round(fSizeElev * 0.42))}
+                        fontSize={Math.max(22, Math.round(fSizeElev * 0.38))}
+                        fill="#64748b"
+                        stroke="#f1f5f9"
+                        strokeWidth={strokeElev * 2}
+                        paintOrder="stroke fill"
+                        fontWeight="800"
+                        fontFamily="monospace"
+                        textAnchor="middle"
+                      >
+                        {blindCornerDims.blindWMm} mm
+                      </text>
+
+                      {/* Escuadra Esquinero - Ala Frontal + arista vertical de Ala Retorno */}
+                      <rect
+                        x={blindCornerDims.fillerStartX}
+                        y={yDoorT}
+                        width={blindCornerDims.fillerFrontMm}
+                        height={doorHDraw}
+                        fill="#fff7ed"
+                        stroke="#ea580c"
+                        strokeWidth={strokeElev * 1.1}
+                      />
+                      <line
+                        x1={returnLineX}
+                        y1={yDoorT}
+                        x2={returnLineX}
+                        y2={bodyH}
+                        stroke="#c2410c"
+                        strokeWidth={strokeElev * 2.2}
+                      />
+                      {blindCornerDims.fillerFrontMm >= 45 && (
+                        <text
+                          x={blindCornerDims.fillerStartX + blindCornerDims.fillerFrontMm / 2}
+                          y={doorMidY}
+                          fontSize={Math.max(20, Math.round(fSizeElev * 0.34))}
+                          fill="#c2410c"
+                          fontWeight="900"
+                          fontFamily="monospace"
+                          textAnchor="middle"
+                          transform={`rotate(-90 ${blindCornerDims.fillerStartX + blindCornerDims.fillerFrontMm / 2} ${doorMidY})`}
+                        >
+                          ESCUADRA {blindCornerDims.fillerFrontMm}
+                        </text>
+                      )}
+
+                      {/* Puerta Frontal Batiente */}
+                      <rect
+                        x={blindCornerDims.doorStartX}
+                        y={yDoorT}
+                        width={blindCornerDims.doorDrawWMm}
+                        height={doorHDraw}
+                        fill="#ffffff"
+                        stroke="#0f172a"
+                        strokeWidth={strokeElev * 1.2}
+                      />
+                      {isRightHinge ? (
+                        <path
+                          d={`M ${blindCornerDims.doorStartX + blindCornerDims.doorDrawWMm} ${yDoorT} L ${blindCornerDims.doorStartX} ${doorMidY} L ${blindCornerDims.doorStartX + blindCornerDims.doorDrawWMm} ${bodyH}`}
+                          fill="none"
+                          stroke="#c026d3"
+                          strokeWidth={strokeElev * 0.9}
+                          strokeDasharray="6,5"
+                        />
+                      ) : (
+                        <path
+                          d={`M ${blindCornerDims.doorStartX} ${yDoorT} L ${blindCornerDims.doorStartX + blindCornerDims.doorDrawWMm} ${doorMidY} L ${blindCornerDims.doorStartX} ${bodyH}`}
+                          fill="none"
+                          stroke="#c026d3"
+                          strokeWidth={strokeElev * 0.9}
+                          strokeDasharray="6,5"
+                        />
+                      )}
+                      <text
+                        x={blindCornerDims.doorStartX + blindCornerDims.doorDrawWMm / 2}
+                        y={doorMidY + Math.max(10, Math.round(fSizeElev * 0.15))}
+                        fontSize={Math.max(22, Math.round(fSizeElev * 0.38))}
+                        fill="#a21caf"
+                        stroke="#ffffff"
+                        strokeWidth={strokeElev * 2}
+                        paintOrder="stroke fill"
+                        fontWeight="900"
+                        fontFamily="monospace"
+                        textAnchor="middle"
+                      >
+                        PTA {blindCornerDims.doorWMm}
+                      </text>
+                    </g>
+                  );
+                })()
+              ) : cab.variant === '4_drawers' ? (
                 isBaseGola ? (
                   <g>
                     {/* Cajón 1 (Superior) */}
@@ -2509,6 +3028,25 @@ export function KitchenBlueprint({
                       />
                     </g>
                   );
+                } else if (isCornerBlind && blindCornerDims) {
+                  const isRightHinge = blindCornerDims.hingeSide === 'right';
+                  const bcHandleX = isRightHinge
+                    ? (blindCornerDims.doorStartX + 45)
+                    : (blindCornerDims.doorStartX + blindCornerDims.doorDrawWMm - 45 - hThick);
+                  return (
+                    <g key="front-handles">
+                      <rect
+                        x={bcHandleX}
+                        y={vHandleY}
+                        width={hThick}
+                        height={hLen}
+                        rx={2}
+                        fill={hColor}
+                        stroke="#0f172a"
+                        strokeWidth={strokeElev * 0.6}
+                      />
+                    </g>
+                  );
                 } else {
                   // 1 puerta estándar
                   return (
@@ -2618,7 +3156,20 @@ export function KitchenBlueprint({
                   {isCabinetDurolacBack(cab) ? (
                     <>
                       <rect x={latX + 15} y={0} width={4} height={bodyH} fill="#9333ea" />
-                      <text x={latX + 17} y={bodyH / 2} fontSize={Math.max(14, fSizeElev * 0.45)} fill="#9333ea" fontWeight="bold" transform={`rotate(-90 ${latX + 17} ${bodyH / 2})`} textAnchor="middle">DUROLAC</text>
+                      <text
+                        x={latX + 36}
+                        y={bodyH / 2}
+                        fontSize={Math.max(14, fSizeElev * 0.42)}
+                        fill="#9333ea"
+                        stroke="#ffffff"
+                        strokeWidth={strokeElev * 1.8}
+                        paintOrder="stroke fill"
+                        fontWeight="bold"
+                        transform={`rotate(-90 ${latX + 36} ${bodyH / 2})`}
+                        textAnchor="middle"
+                      >
+                        DUROLAC
+                      </text>
                     </>
                   ) : (() => {
                     const backThickLat = cab.backThickness || thicknessMm;
@@ -2739,6 +3290,47 @@ export function KitchenBlueprint({
                       />
                     )
                   )}
+
+                  {/* Proyección Esquinero Ciego en Vista Lateral: Panel Ciego embutido y Ala Retorno saliente */}
+                  {isCornerBlind && blindCornerDims && (
+                    <g>
+                      {/* Panel Ciego embutido retranqueado */}
+                      <rect
+                        x={latX + bodyDMm - frontThickMm}
+                        y={isBaseGola ? 56 : thicknessMm}
+                        width={frontThickMm}
+                        height={Math.max(20, bodyH - (isBaseGola ? (56 + thicknessMm) : (thicknessMm * 2)))}
+                        fill="#e2e8f0"
+                        fillOpacity={0.75}
+                        stroke="#475569"
+                        strokeWidth={strokeElev * 0.7}
+                        strokeDasharray="6,4"
+                      />
+                      {/* Ala Retorno de Escuadra sobresaliendo en +Z */}
+                      <rect
+                        x={latX + cabD}
+                        y={isBaseGola ? 35 : 0}
+                        width={blindCornerDims.fillerReturnMm}
+                        height={isBaseGola ? (bodyH - 35) : bodyH}
+                        fill="#ffedd5"
+                        stroke="#ea580c"
+                        strokeWidth={strokeElev * 0.9}
+                        strokeDasharray="8,4"
+                      />
+                      <text
+                        x={latX + cabD + blindCornerDims.fillerReturnMm / 2}
+                        y={bodyH / 2}
+                        fontSize={Math.max(16, Math.round(fSizeElev * 0.30))}
+                        fill="#c2410c"
+                        fontWeight="900"
+                        fontFamily="monospace"
+                        textAnchor="middle"
+                        transform={`rotate(-90 ${latX + cabD + blindCornerDims.fillerReturnMm / 2} ${bodyH / 2})`}
+                      >
+                        ALA RET +{blindCornerDims.fillerReturnMm}
+                      </text>
+                    </g>
+                  )}
                   
                   {/* Zócalo Lateral */}
                   {legsH > 0 && (
@@ -2772,13 +3364,13 @@ export function KitchenBlueprint({
                   </text>
                   
                   {/* Cota Alto Derecha Lateral (Balanceada y exacta) */}
-                  <line x1={latX + cabD + padRightElev * 0.42} y1={0} x2={latX + cabD + padRightElev * 0.42} y2={cabH} stroke={COLOR_MAGENTA} strokeWidth={strokeElev} />
-                  <line x1={latX + cabD} y1={0} x2={latX + cabD + padRightElev * 0.52} y2={0} stroke={COLOR_MAGENTA} strokeWidth={strokeElev * 0.8} />
-                  <line x1={latX + cabD} y1={cabH} x2={latX + cabD + padRightElev * 0.52} y2={cabH} stroke={COLOR_MAGENTA} strokeWidth={strokeElev * 0.8} />
-                  <line x1={latX + cabD + padRightElev * 0.42 - 5} y1={5} x2={latX + cabD + padRightElev * 0.42 + 5} y2={-5} stroke={COLOR_MAGENTA} strokeWidth={strokeElev * 1.6} />
-                  <line x1={latX + cabD + padRightElev * 0.42 - 5} y1={cabH + 5} x2={latX + cabD + padRightElev * 0.42 + 5} y2={cabH - 5} stroke={COLOR_MAGENTA} strokeWidth={strokeElev * 1.6} />
+                  <line x1={latX + cabD + extraLatFrontMm + padRightElev * 0.42} y1={0} x2={latX + cabD + extraLatFrontMm + padRightElev * 0.42} y2={cabH} stroke={COLOR_MAGENTA} strokeWidth={strokeElev} />
+                  <line x1={latX + cabD + extraLatFrontMm} y1={0} x2={latX + cabD + extraLatFrontMm + padRightElev * 0.52} y2={0} stroke={COLOR_MAGENTA} strokeWidth={strokeElev * 0.8} />
+                  <line x1={latX + cabD + extraLatFrontMm} y1={cabH} x2={latX + cabD + extraLatFrontMm + padRightElev * 0.52} y2={cabH} stroke={COLOR_MAGENTA} strokeWidth={strokeElev * 0.8} />
+                  <line x1={latX + cabD + extraLatFrontMm + padRightElev * 0.42 - 5} y1={5} x2={latX + cabD + extraLatFrontMm + padRightElev * 0.42 + 5} y2={-5} stroke={COLOR_MAGENTA} strokeWidth={strokeElev * 1.6} />
+                  <line x1={latX + cabD + extraLatFrontMm + padRightElev * 0.42 - 5} y1={cabH + 5} x2={latX + cabD + extraLatFrontMm + padRightElev * 0.42 + 5} y2={cabH - 5} stroke={COLOR_MAGENTA} strokeWidth={strokeElev * 1.6} />
                   <text 
-                    x={latX + cabD + padRightElev * 0.42 + fSizeElev * 0.65 + 4} 
+                    x={latX + cabD + extraLatFrontMm + padRightElev * 0.42 + fSizeElev * 0.65 + 4} 
                     y={cabH / 2} 
                     fontSize={fSizeElev} 
                     fill={COLOR_MAGENTA} 
@@ -2790,7 +3382,7 @@ export function KitchenBlueprint({
                     fontFamily="monospace" 
                     textAnchor="middle" 
                     textRendering="geometricPrecision"
-                    transform={`rotate(90 ${latX + cabD + padRightElev * 0.42 + fSizeElev * 0.65 + 4} ${cabH / 2})`}
+                    transform={`rotate(90 ${latX + cabD + extraLatFrontMm + padRightElev * 0.42 + fSizeElev * 0.65 + 4} ${cabH / 2})`}
                   >
                     {cabH}
                   </text>
@@ -3279,8 +3871,8 @@ export function KitchenBlueprint({
                 strokeWidth={isStacked ? "1" : "1.2"}
               />
 
-              {/* Cubierta de Trabajo (+0.90) con Respaldo en Rojo */}
-              {isBase && (
+              {/* Cubierta de Trabajo (+0.90) con Respaldo en Rojo (solo cuando la cubierta está activa) */}
+              {isBase && kState.countertopConfig?.enabled && (
                 <g>
                   <rect
                     x={cLeftX - 1}
@@ -3296,6 +3888,36 @@ export function KitchenBlueprint({
 
               {/* Frentes, Cajones, Puertas y Tiradores Técnicos */}
               {(() => {
+                // Si el módulo se proyecta de costado (perpendicular a este muro), dibujar perfil lateral limpio sin puerta ni tirador
+                if (cItem.isSideProfile) {
+                  return (
+                    <g>
+                      <rect
+                        x={cLeftX}
+                        y={cTopY}
+                        width={cW}
+                        height={bodyH}
+                        fill="#f8fafc"
+                        stroke="#0f172a"
+                        strokeWidth={isStacked ? "0.9" : "1.1"}
+                      />
+                      {cW >= 18 && bodyH >= 24 && (
+                        <text
+                          x={cLeftX + cW / 2}
+                          y={cTopY + bodyH / 2 + 2}
+                          fontSize={isStacked ? "3.8" : "4.5"}
+                          fontWeight="bold"
+                          fill="#64748b"
+                          textAnchor="middle"
+                          fontFamily="monospace"
+                        >
+                          COSTADO
+                        </text>
+                      )}
+                    </g>
+                  );
+                }
+
                 const hConfig = cab.handleConfig || kState.handleConfig;
                 const isGolaActive = kState.golaSystem !== 'none';
                 const showHandles = !isGolaActive && hConfig && hConfig.model !== 'none';
@@ -3313,7 +3935,111 @@ export function KitchenBlueprint({
                 const isRightmost = ci === cabs.length - 1;
                 const handleOnLeft = isRightmost;
 
-                if (cab.variant === '4_drawers') {
+                if (isCornerBlindVariant(cab.variant)) {
+                  const bc = resolveBlindCornerBlueprintDims(cab);
+                  const scaleW = cW / Math.max(1, cab.width * 10);
+                  const doorX = cLeftX + bc.doorStartX * scaleW;
+                  const doorW = bc.doorDrawWMm * scaleW;
+                  const fillerX = cLeftX + bc.fillerStartX * scaleW;
+                  const fillerW = bc.fillerFrontMm * scaleW;
+                  const blindX = cLeftX + bc.blindStartX * scaleW;
+                  const blindW = bc.blindWMm * scaleW;
+                  const retLineX = cLeftX + (bc.isBlindRight ? (bc.blindStartX) : (bc.blindStartX + bc.blindWMm)) * scaleW;
+                  const doorMidY = cTopY + bodyH / 2;
+                  const isRightHinge = bc.hingeSide === 'right';
+                  const doorHandleX = isRightHinge
+                    ? (doorX + handleEdgeOffset)
+                    : (doorX + doorW - handleEdgeOffset - hThick);
+
+                  return (
+                    <g>
+                      {/* Zona Ciega */}
+                      <rect
+                        x={blindX}
+                        y={cTopY}
+                        width={blindW}
+                        height={bodyH}
+                        fill="#f1f5f9"
+                        stroke="#475569"
+                        strokeWidth={isStacked ? "0.5" : "0.7"}
+                      />
+                      <line x1={blindX} y1={cTopY} x2={blindX + blindW} y2={bodyBottomY} stroke="#cbd5e1" strokeWidth="0.5" strokeDasharray="2,2" />
+                      <line x1={blindX + blindW} y1={cTopY} x2={blindX} y2={bodyBottomY} stroke="#cbd5e1" strokeWidth="0.5" strokeDasharray="2,2" />
+                      {blindW >= 18 && (
+                        <text
+                          x={blindX + blindW / 2}
+                          y={doorMidY + 2}
+                          fontSize={isStacked ? "3.8" : "4.5"}
+                          fontWeight="bold"
+                          fill="#64748b"
+                          textAnchor="middle"
+                          fontFamily="monospace"
+                        >
+                          CIEGO
+                        </text>
+                      )}
+
+                      {/* Escuadra Esquinero (Ala Frontal + arista de Ala Retorno) */}
+                      <rect
+                        x={fillerX}
+                        y={cTopY}
+                        width={fillerW}
+                        height={bodyH}
+                        fill="#fff7ed"
+                        stroke="#ea580c"
+                        strokeWidth={isStacked ? "0.5" : "0.7"}
+                      />
+                      <line
+                        x1={retLineX}
+                        y1={cTopY}
+                        x2={retLineX}
+                        y2={bodyBottomY}
+                        stroke="#ea580c"
+                        strokeWidth={isStacked ? "1.1" : "1.5"}
+                      />
+
+                      {/* Puerta Frontal del Esquinero */}
+                      <rect
+                        x={doorX}
+                        y={cTopY}
+                        width={doorW}
+                        height={bodyH}
+                        fill="#ffffff"
+                        stroke="#0f172a"
+                        strokeWidth={isStacked ? "0.6" : "0.8"}
+                      />
+                      {isRightHinge ? (
+                        <path
+                          d={`M ${doorX + doorW} ${cTopY} L ${doorX} ${doorMidY} L ${doorX + doorW} ${bodyBottomY}`}
+                          fill="none"
+                          stroke="#c026d3"
+                          strokeWidth={isStacked ? "0.5" : "0.6"}
+                          strokeDasharray="3,2"
+                        />
+                      ) : (
+                        <path
+                          d={`M ${doorX} ${cTopY} L ${doorX + doorW} ${doorMidY} L ${doorX} ${bodyBottomY}`}
+                          fill="none"
+                          stroke="#c026d3"
+                          strokeWidth={isStacked ? "0.5" : "0.6"}
+                          strokeDasharray="3,2"
+                        />
+                      )}
+                      {showHandles && (
+                        <rect
+                          x={doorHandleX}
+                          y={vHandleY}
+                          width={hThick}
+                          height={hLen}
+                          rx={0.5}
+                          fill={hColor}
+                          stroke="#0f172a"
+                          strokeWidth="0.3"
+                        />
+                      )}
+                    </g>
+                  );
+                } else if (cab.variant === '4_drawers') {
                   const dH = bodyH / 4;
                   return (
                     <g>
@@ -5048,25 +5774,108 @@ export function KitchenBlueprint({
                       const latW = 350;
                       const latH = 280;
                       const groundY = latH - 35;
-                      const scale = (groundY - 25) / 2400; // ~0.091 px/mm
 
-                      const hasIsland = realCabinets.some(c => c.type === 'island');
+                      const baseCabs = realCabinets.filter(c => c.type === 'base');
+                      const wallCabs = realCabinets.filter(c => c.type === 'wall');
+                      const tallCabs = realCabinets.filter(c => c.type === 'tall');
+                      const islandCabsLat = realCabinets.filter(c => c.type === 'island');
+
+                      const hasBase = baseCabs.length > 0;
+                      const hasWall = wallCabs.length > 0;
+                      const hasTall = tallCabs.length > 0;
+                      const hasIsland = islandCabsLat.length > 0;
+                      const hasCountertop = Boolean(kState.countertopConfig?.enabled);
+
+                      const socleHMm = Math.round((kState.socleHeight ?? 10) * 10);
+                      const baseDepthMm = hasBase ? Math.round(baseCabs[0].depth * 10) : 600;
+                      const baseTotalHMm = hasBase ? Math.round(baseCabs[0].height * 10) : (socleHMm + 780);
+                      const baseBodyHMm = Math.max(100, baseTotalHMm - socleHMm);
+                      const ctThickMm = hasCountertop ? 20 : 0;
+                      const baseTopSurfaceMm = baseTotalHMm + ctThickMm;
+
+                      const wallCabDepthMm = hasWall ? Math.round(wallCabs[0].depth * 10) : 350;
+                      const wallCabHMm = hasWall ? Math.round(wallCabs[0].height * 10) : 700;
+                      const wallBottomMm = hasWall
+                        ? Math.max(socleHMm + 400, Math.round((wallCabs[0].position[1] - wallCabs[0].height / 2) * 10))
+                        : 1500;
+                      const wallTopMm = wallBottomMm + wallCabHMm;
+
+                      const tallDepthMm = hasTall ? Math.round(tallCabs[0].depth * 10) : 600;
+                      const tallTotalHMm = hasTall ? Math.round(tallCabs[0].height * 10) : 2200;
+
+                      const islandDepthMm = hasIsland ? Math.round(islandCabsLat[0].depth * 10) : 600;
+                      const islandTotalHMm = hasIsland ? Math.round(islandCabsLat[0].height * 10) : baseTotalHMm;
+                      const islandBodyHMm = Math.max(100, islandTotalHMm - socleHMm);
+
+                      const maxSectionHMm = Math.max(
+                        hasWall ? wallTopMm + 150 : 0,
+                        hasTall ? tallTotalHMm + 150 : 0,
+                        hasBase ? baseTopSurfaceMm + 350 : 0,
+                        hasIsland ? islandTotalHMm + ctThickMm + 350 : 0,
+                        1500
+                      );
+                      const scale = (groundY - 25) / Math.max(maxSectionHMm, 1600);
+                      const wallRenderHMm = Math.max(
+                        hasWall ? wallTopMm + 150 : 0,
+                        hasTall ? tallTotalHMm + 150 : 0,
+                        hasBase ? baseTopSurfaceMm + 350 : 1400
+                      );
+
                       const wallX = hasIsland ? 30 : 65;
                       const wallThick = 15;
-                      const baseDepth = 600 * scale;
-                      const baseH = 780 * scale;
-                      const socleH = 100 * scale;
+                      const baseDepth = baseDepthMm * scale;
+                      const baseH = baseBodyHMm * scale;
+                      const socleH = socleHMm * scale;
                       const socleRecess = 50 * scale;
-                      const topOverhang = 25 * scale;
-                      const topH = 20 * scale;
+                      const topOverhang = hasCountertop ? (25 * scale) : 0;
+                      const topH = ctThickMm * scale;
 
-                      const wallCabDepth = 350 * scale;
-                      const wallCabH = 700 * scale;
-                      const wallCabY = groundY - 2200 * scale;
+                      const wallCabDepth = wallCabDepthMm * scale;
+                      const wallCabH = wallCabHMm * scale;
+                      const wallCabY = groundY - wallTopMm * scale;
+
+                      const tallDepth = tallDepthMm * scale;
+                      const tallBodyH = Math.max(100, tallTotalHMm - socleHMm) * scale;
 
                       const islandGapMm = 950;
-                      const islandX = wallX + baseDepth + topOverhang + islandGapMm * scale;
-                      const islandDepth = 600 * scale;
+                      const refFrontDepth = hasBase ? baseDepth : (hasTall ? tallDepth : (hasWall ? wallCabDepth : 0));
+                      const islandX = hasBase || hasTall || hasWall
+                        ? (wallX + refFrontDepth + topOverhang + islandGapMm * scale)
+                        : (wallX + 20);
+                      const islandDepth = islandDepthMm * scale;
+                      const islandBodyH = islandBodyHMm * scale;
+
+                      const betweenGapMm = Math.round(wallBottomMm - baseTopSurfaceMm);
+
+                      const levels: { yMm: number; label: string; color: string }[] = [];
+                      if (hasWall) {
+                        levels.push({ yMm: wallTopMm, label: `+${(wallTopMm / 1000).toFixed(2)}`, color: '#0284c7' });
+                        levels.push({ yMm: wallBottomMm, label: `+${(wallBottomMm / 1000).toFixed(2)}`, color: '#64748b' });
+                      } else if (hasTall) {
+                        levels.push({ yMm: tallTotalHMm, label: `+${(tallTotalHMm / 1000).toFixed(2)}`, color: '#0284c7' });
+                      }
+                      if (hasBase) {
+                        levels.push({
+                          yMm: baseTopSurfaceMm,
+                          label: `+${(baseTopSurfaceMm / 1000).toFixed(2)}`,
+                          color: hasCountertop ? '#e11d48' : '#0f172a',
+                        });
+                      } else if (hasIsland) {
+                        const islTopMm = islandTotalHMm + ctThickMm;
+                        levels.push({
+                          yMm: islTopMm,
+                          label: `+${(islTopMm / 1000).toFixed(2)}`,
+                          color: hasCountertop ? '#e11d48' : '#0f172a',
+                        });
+                      }
+                      if ((hasBase || hasTall || hasIsland) && socleHMm > 0) {
+                        levels.push({ yMm: socleHMm, label: `+${(socleHMm / 1000).toFixed(2)}`, color: '#475569' });
+                      }
+                      levels.push({ yMm: 0, label: '0.00', color: '#0f172a' });
+
+                      const lxStart = hasIsland
+                        ? (islandX + islandDepth + topOverhang + 4)
+                        : (wallX + Math.max(baseDepth + topOverhang, hasWall ? wallCabDepth : 0, hasTall ? tallDepth : 0) + 4);
 
                       return (
                         <svg viewBox={`0 0 ${latW} ${latH}`} className="w-full h-full max-h-[250px]">
@@ -5077,16 +5886,16 @@ export function KitchenBlueprint({
                           {/* Muro Seccionado con Rayado de Albañilería ISO */}
                           <rect
                             x={wallX - wallThick}
-                            y={groundY - 2350 * scale}
+                            y={groundY - wallRenderHMm * scale}
                             width={wallThick}
-                            height={2350 * scale}
+                            height={wallRenderHMm * scale}
                             fill="#f1f5f9"
                             stroke="#334155"
                             strokeWidth="1"
                           />
-                          {/* Tramas diagonales de muro seccionado */}
-                          {Array.from({ length: 14 }).map((_, i) => {
-                            const yP = groundY - 2300 * scale + i * (160 * scale);
+                          {Array.from({ length: Math.max(6, Math.floor(wallRenderHMm / 160)) }).map((_, i) => {
+                            const yP = groundY - wallRenderHMm * scale + 30 * scale + i * (160 * scale);
+                            if (yP >= groundY - 4) return null;
                             return (
                               <line
                                 key={`hatch-${i}`}
@@ -5100,224 +5909,264 @@ export function KitchenBlueprint({
                             );
                           })}
 
-                          {/* Perfil Fantasma Torre Despensa (F=600, H=2200) */}
-                          <rect
-                            x={wallX}
-                            y={groundY - 2200 * scale}
-                            width={baseDepth}
-                            height={2100 * scale}
-                            fill="none"
-                            stroke="#cbd5e1"
-                            strokeWidth="0.8"
-                            strokeDasharray="3,3"
-                          />
-                          <text
-                            x={wallX + baseDepth / 2}
-                            y={groundY - 1850 * scale}
-                            fontSize="5.5"
-                            fill="#94a3b8"
-                            fontWeight="bold"
-                            textAnchor="middle"
-                          >
-                            LÍNEA TORRE (F=600)
-                          </text>
+                          {/* Perfil Torre Despensa (solo si existen módulos torre en el proyecto) */}
+                          {hasTall && (
+                            <g>
+                              <rect
+                                x={wallX}
+                                y={groundY - tallTotalHMm * scale}
+                                width={tallDepth}
+                                height={tallBodyH}
+                                fill={hasBase ? 'none' : '#ffffff'}
+                                stroke={hasBase ? '#94a3b8' : '#0f172a'}
+                                strokeWidth={hasBase ? '0.9' : '1.2'}
+                                strokeDasharray={hasBase ? '3,3' : undefined}
+                              />
+                              <text
+                                x={wallX + tallDepth / 2}
+                                y={groundY - (tallTotalHMm - 300) * scale}
+                                fontSize="5.5"
+                                fill="#64748b"
+                                fontWeight="bold"
+                                textAnchor="middle"
+                              >
+                                TORRE (F={tallDepthMm})
+                              </text>
+                              {!hasBase && socleHMm > 0 && (
+                                <rect
+                                  x={wallX + socleRecess}
+                                  y={groundY - socleH}
+                                  width={tallDepth - socleRecess}
+                                  height={socleH}
+                                  fill="#e2e8f0"
+                                  stroke="#475569"
+                                  strokeWidth="0.8"
+                                />
+                              )}
+                            </g>
+                          )}
 
-                          {/* Zócalo y Pata Regulable Retranqueada */}
-                          <rect
-                            x={wallX + socleRecess}
-                            y={groundY - socleH}
-                            width={baseDepth - socleRecess}
-                            height={socleH}
-                            fill="#e2e8f0"
-                            stroke="#475569"
-                            strokeWidth="0.8"
-                          />
-                          <rect
-                            x={wallX + socleRecess + 6}
-                            y={groundY - socleH}
-                            width={6}
-                            height={socleH}
-                            fill="#94a3b8"
-                            stroke="#475569"
-                            strokeWidth="0.4"
-                          />
+                          {/* Módulo Base (solo si existen muebles base en el proyecto) */}
+                          {hasBase && (
+                            <g>
+                              {/* Zócalo y Pata Regulable Retranqueada */}
+                              {socleHMm > 0 && (
+                                <>
+                                  <rect
+                                    x={wallX + socleRecess}
+                                    y={groundY - socleH}
+                                    width={baseDepth - socleRecess}
+                                    height={socleH}
+                                    fill="#e2e8f0"
+                                    stroke="#475569"
+                                    strokeWidth="0.8"
+                                  />
+                                  <rect
+                                    x={wallX + socleRecess + 6}
+                                    y={groundY - socleH}
+                                    width={6}
+                                    height={socleH}
+                                    fill="#94a3b8"
+                                    stroke="#475569"
+                                    strokeWidth="0.4"
+                                  />
+                                </>
+                              )}
 
-                          {/* Cuerpo Módulo Base (F=600, H=780) */}
-                          <rect
-                            x={wallX}
-                            y={groundY - socleH - baseH}
-                            width={baseDepth}
-                            height={baseH}
-                            fill="#ffffff"
-                            stroke="#0f172a"
-                            strokeWidth="1.2"
-                          />
-                          {/* Puerta frontal en lateral derecho */}
-                          <line
-                            x1={wallX + baseDepth}
-                            y1={groundY - socleH - baseH}
-                            x2={wallX + baseDepth}
-                            y2={groundY - socleH}
-                            stroke="#0f172a"
-                            strokeWidth="1.4"
-                          />
-                          {/* Tirador perfil en extremo superior */}
-                          <rect
-                            x={wallX + baseDepth}
-                            y={groundY - socleH - baseH + 4}
-                            width={3}
-                            height={12}
-                            fill="#0f172a"
-                            rx={0.5}
-                          />
+                              {/* Cuerpo Módulo Base */}
+                              <rect
+                                x={wallX}
+                                y={groundY - socleH - baseH}
+                                width={baseDepth}
+                                height={baseH}
+                                fill="#ffffff"
+                                stroke="#0f172a"
+                                strokeWidth="1.2"
+                              />
+                              {/* Puerta frontal en lateral derecho */}
+                              <line
+                                x1={wallX + baseDepth}
+                                y1={groundY - socleH - baseH}
+                                x2={wallX + baseDepth}
+                                y2={groundY - socleH}
+                                stroke="#0f172a"
+                                strokeWidth="1.4"
+                              />
+                              {/* Tirador perfil en extremo superior (si no hay Gola) */}
+                              {kState.golaSystem === 'none' && kState.handleConfig?.model !== 'none' && (
+                                <rect
+                                  x={wallX + baseDepth}
+                                  y={groundY - socleH - baseH + 4}
+                                  width={3}
+                                  height={12}
+                                  fill="#0f172a"
+                                  rx={0.5}
+                                />
+                              )}
 
-                          {/* Cubierta de Trabajo (+0.90) con Voladizo de 25mm */}
-                          <rect
-                            x={wallX}
-                            y={groundY - 900 * scale}
-                            width={baseDepth + topOverhang}
-                            height={topH}
-                            fill="#fecdd3"
-                            stroke="#e11d48"
-                            strokeWidth="1"
-                          />
-                          <text
-                            x={wallX + (baseDepth + topOverhang) / 2}
-                            y={groundY - 900 * scale - 4}
-                            fontSize="5.5"
-                            fill="#e11d48"
-                            fontWeight="bold"
-                            textAnchor="middle"
-                          >
-                            CUBIERTA 625 mm
-                          </text>
+                              {/* Cubierta de Trabajo (solo si está activada en el proyecto) */}
+                              {hasCountertop && (
+                                <g>
+                                  <rect
+                                    x={wallX}
+                                    y={groundY - baseTopSurfaceMm * scale}
+                                    width={baseDepth + topOverhang}
+                                    height={topH}
+                                    fill="#fecdd3"
+                                    stroke="#e11d48"
+                                    strokeWidth="1"
+                                  />
+                                  <text
+                                    x={wallX + (baseDepth + topOverhang) / 2}
+                                    y={groundY - baseTopSurfaceMm * scale - 4}
+                                    fontSize="5.5"
+                                    fill="#e11d48"
+                                    fontWeight="bold"
+                                    textAnchor="middle"
+                                  >
+                                    CUBIERTA {baseDepthMm + 25} mm
+                                  </text>
+                                </g>
+                              )}
 
-                          {/* Espacio Entre-Mueble (600 mm libre) */}
-                          <g stroke="#94a3b8" strokeWidth="0.6">
-                            <line x1={wallX + 10} y1={groundY - 900 * scale} x2={wallX + 10} y2={groundY - 1500 * scale} strokeDasharray="2,2" />
-                            <line x1={wallX + 6} y1={groundY - 900 * scale} x2={wallX + 14} y2={groundY - 900 * scale} />
-                            <line x1={wallX + 6} y1={groundY - 1500 * scale} x2={wallX + 14} y2={groundY - 1500 * scale} />
-                            <text
-                              x={wallX + 18}
-                              y={groundY - 1200 * scale + 2}
-                              fontSize="5.5"
-                              fill="#64748b"
-                              fontWeight="bold"
-                            >
-                              600
-                            </text>
-                          </g>
+                              {/* Cota Profundidad Base */}
+                              <g stroke="#000" strokeWidth="0.6">
+                                <line x1={wallX} y1={groundY + 16} x2={wallX + baseDepth} y2={groundY + 16} />
+                                <line x1={wallX} y1={groundY + 12} x2={wallX} y2={groundY + 20} />
+                                <line x1={wallX + baseDepth} y1={groundY + 12} x2={wallX + baseDepth} y2={groundY + 20} />
+                                <text x={wallX + baseDepth / 2} y={groundY + 24} fontSize="6.5" fontWeight="bold" fill="#000" stroke="none" textAnchor="middle">
+                                  {baseDepthMm}
+                                </text>
+                              </g>
+                            </g>
+                          )}
 
-                          {/* Módulo Mural / Aéreo (F=350, H=700) */}
-                          <rect
-                            x={wallX}
-                            y={wallCabY}
-                            width={wallCabDepth}
-                            height={wallCabH}
-                            fill="#ffffff"
-                            stroke="#0f172a"
-                            strokeWidth="1.2"
-                          />
-                          <line
-                            x1={wallX + wallCabDepth}
-                            y1={wallCabY}
-                            x2={wallX + wallCabDepth}
-                            y2={wallCabY + wallCabH}
-                            stroke="#0f172a"
-                            strokeWidth="1.4"
-                          />
-                          {/* Tirador en extremo inferior del aéreo */}
-                          <rect
-                            x={wallX + wallCabDepth}
-                            y={wallCabY + wallCabH - 16}
-                            width={3}
-                            height={12}
-                            fill="#0f172a"
-                            rx={0.5}
-                          />
+                          {/* Espacio Entre-Mueble (solo cuando coexisten muebles base y aéreos) */}
+                          {hasBase && hasWall && betweenGapMm > 0 && (
+                            <g stroke="#94a3b8" strokeWidth="0.6">
+                              <line x1={wallX + 10} y1={groundY - baseTopSurfaceMm * scale} x2={wallX + 10} y2={groundY - wallBottomMm * scale} strokeDasharray="2,2" />
+                              <line x1={wallX + 6} y1={groundY - baseTopSurfaceMm * scale} x2={wallX + 14} y2={groundY - baseTopSurfaceMm * scale} />
+                              <line x1={wallX + 6} y1={groundY - wallBottomMm * scale} x2={wallX + 14} y2={groundY - wallBottomMm * scale} />
+                              <text
+                                x={wallX + 18}
+                                y={groundY - ((baseTopSurfaceMm + wallBottomMm) / 2) * scale + 2}
+                                fontSize="5.5"
+                                fill="#64748b"
+                                fontWeight="bold"
+                              >
+                                {betweenGapMm}
+                              </text>
+                            </g>
+                          )}
 
-                          {/* Cotas de Profundidad Normadas (Superior e Inferior) */}
-                          {/* Cota Mural (350) */}
-                          <g stroke="#000" strokeWidth="0.6">
-                            <line x1={wallX} y1={wallCabY - 6} x2={wallX + wallCabDepth} y2={wallCabY - 6} />
-                            <line x1={wallX} y1={wallCabY - 10} x2={wallX} y2={wallCabY - 2} />
-                            <line x1={wallX + wallCabDepth} y1={wallCabY - 10} x2={wallX + wallCabDepth} y2={wallCabY - 2} />
-                            <text x={wallX + wallCabDepth / 2} y={wallCabY - 8} fontSize="6" fontWeight="bold" fill="#000" stroke="none" textAnchor="middle">
-                              350
-                            </text>
-                          </g>
+                          {/* Módulo Mural / Aéreo (solo si existen módulos aéreos en el proyecto) */}
+                          {hasWall && (
+                            <g>
+                              <rect
+                                x={wallX}
+                                y={wallCabY}
+                                width={wallCabDepth}
+                                height={wallCabH}
+                                fill="#ffffff"
+                                stroke="#0f172a"
+                                strokeWidth="1.2"
+                              />
+                              <line
+                                x1={wallX + wallCabDepth}
+                                y1={wallCabY}
+                                x2={wallX + wallCabDepth}
+                                y2={wallCabY + wallCabH}
+                                stroke="#0f172a"
+                                strokeWidth="1.4"
+                              />
+                              {kState.golaSystem === 'none' && kState.handleConfig?.model !== 'none' && (
+                                <rect
+                                  x={wallX + wallCabDepth}
+                                  y={wallCabY + wallCabH - 16}
+                                  width={3}
+                                  height={12}
+                                  fill="#0f172a"
+                                  rx={0.5}
+                                />
+                              )}
 
-                          {/* Cota Base (600) */}
-                          <g stroke="#000" strokeWidth="0.6">
-                            <line x1={wallX} y1={groundY + 16} x2={wallX + baseDepth} y2={groundY + 16} />
-                            <line x1={wallX} y1={groundY + 12} x2={wallX} y2={groundY + 20} />
-                            <line x1={wallX + baseDepth} y1={groundY + 12} x2={wallX + baseDepth} y2={groundY + 20} />
-                            <text x={wallX + baseDepth / 2} y={groundY + 24} fontSize="6.5" fontWeight="bold" fill="#000" stroke="none" textAnchor="middle">
-                              600
-                            </text>
-                          </g>
+                              {/* Cota Mural */}
+                              <g stroke="#000" strokeWidth="0.6">
+                                <line x1={wallX} y1={wallCabY - 6} x2={wallX + wallCabDepth} y2={wallCabY - 6} />
+                                <line x1={wallX} y1={wallCabY - 10} x2={wallX} y2={wallCabY - 2} />
+                                <line x1={wallX + wallCabDepth} y1={wallCabY - 10} x2={wallX + wallCabDepth} y2={wallCabY - 2} />
+                                <text x={wallX + wallCabDepth / 2} y={wallCabY - 8} fontSize="6" fontWeight="bold" fill="#000" stroke="none" textAnchor="middle">
+                                  {wallCabDepthMm}
+                                </text>
+                              </g>
+                            </g>
+                          )}
 
                           {/* SECCIÓN ISLA CENTRAL (SI EXISTEN MUEBLES ISLA) */}
                           {hasIsland && (
                             <g>
-                              {/* Zócalo y Patas Isla */}
-                              <rect
-                                x={islandX + socleRecess}
-                                y={groundY - socleH}
-                                width={islandDepth - socleRecess * 2}
-                                height={socleH}
-                                fill="#e2e8f0"
-                                stroke="#475569"
-                                strokeWidth="0.8"
-                              />
-                              <rect
-                                x={islandX + socleRecess + 6}
-                                y={groundY - socleH}
-                                width={6}
-                                height={socleH}
-                                fill="#94a3b8"
-                                stroke="#475569"
-                                strokeWidth="0.4"
-                              />
-                              <rect
-                                x={islandX + islandDepth - socleRecess - 12}
-                                y={groundY - socleH}
-                                width={6}
-                                height={socleH}
-                                fill="#94a3b8"
-                                stroke="#475569"
-                                strokeWidth="0.4"
-                              />
+                              {socleHMm > 0 && (
+                                <>
+                                  <rect
+                                    x={islandX + socleRecess}
+                                    y={groundY - socleH}
+                                    width={islandDepth - socleRecess * 2}
+                                    height={socleH}
+                                    fill="#e2e8f0"
+                                    stroke="#475569"
+                                    strokeWidth="0.8"
+                                  />
+                                  <rect
+                                    x={islandX + socleRecess + 6}
+                                    y={groundY - socleH}
+                                    width={6}
+                                    height={socleH}
+                                    fill="#94a3b8"
+                                    stroke="#475569"
+                                    strokeWidth="0.4"
+                                  />
+                                  <rect
+                                    x={islandX + islandDepth - socleRecess - 12}
+                                    y={groundY - socleH}
+                                    width={6}
+                                    height={socleH}
+                                    fill="#94a3b8"
+                                    stroke="#475569"
+                                    strokeWidth="0.4"
+                                  />
+                                </>
+                              )}
 
-                              {/* Cuerpo Módulo Isla (F=600, H=780) */}
                               <rect
                                 x={islandX}
-                                y={groundY - socleH - baseH}
+                                y={groundY - socleH - islandBodyH}
                                 width={islandDepth}
-                                height={baseH}
+                                height={islandBodyH}
                                 fill="#ffffff"
                                 stroke="#0f172a"
                                 strokeWidth="1.2"
                               />
                               <line
                                 x1={islandX + islandDepth}
-                                y1={groundY - socleH - baseH}
+                                y1={groundY - socleH - islandBodyH}
                                 x2={islandX + islandDepth}
                                 y2={groundY - socleH}
                                 stroke="#0f172a"
                                 strokeWidth="1.4"
                               />
-                              <rect
-                                x={islandX + islandDepth}
-                                y={groundY - socleH - baseH + 4}
-                                width={3}
-                                height={12}
-                                fill="#0f172a"
-                                rx={0.5}
-                              />
+                              {kState.golaSystem === 'none' && kState.handleConfig?.model !== 'none' && (
+                                <rect
+                                  x={islandX + islandDepth}
+                                  y={groundY - socleH - islandBodyH + 4}
+                                  width={3}
+                                  height={12}
+                                  fill="#0f172a"
+                                  rx={0.5}
+                                />
+                              )}
                               <text
                                 x={islandX + islandDepth / 2}
-                                y={groundY - socleH - baseH / 2}
+                                y={groundY - socleH - islandBodyH / 2}
                                 fontSize="5.5"
                                 fill="#64748b"
                                 fontWeight="bold"
@@ -5326,42 +6175,35 @@ export function KitchenBlueprint({
                                 ISLA
                               </text>
 
-                              {/* Cubierta Isla (+0.90) con Voladizo */}
-                              <rect
-                                x={islandX - topOverhang}
-                                y={groundY - 900 * scale}
-                                width={islandDepth + topOverhang * 2}
-                                height={topH}
-                                fill="#fecdd3"
-                                stroke="#e11d48"
-                                strokeWidth="1"
-                              />
+                              {hasCountertop && (
+                                <rect
+                                  x={islandX - topOverhang}
+                                  y={groundY - (islandTotalHMm + ctThickMm) * scale}
+                                  width={islandDepth + topOverhang * 2}
+                                  height={topH}
+                                  fill="#fecdd3"
+                                  stroke="#e11d48"
+                                  strokeWidth="1"
+                                />
+                              )}
 
-                              {/* Cota de Profundidad Isla (600) */}
                               <g stroke="#000" strokeWidth="0.6">
                                 <line x1={islandX} y1={groundY + 16} x2={islandX + islandDepth} y2={groundY + 16} />
                                 <line x1={islandX} y1={groundY + 12} x2={islandX} y2={groundY + 20} />
                                 <line x1={islandX + islandDepth} y1={groundY + 12} x2={islandX + islandDepth} y2={groundY + 20} />
                                 <text x={islandX + islandDepth / 2} y={groundY + 24} fontSize="6.5" fontWeight="bold" fill="#000" stroke="none" textAnchor="middle">
-                                  600
+                                  {islandDepthMm}
                                 </text>
                               </g>
                             </g>
                           )}
 
-                          {/* Niveles Arquitectónicos a la Derecha */}
-                          {[
-                            { yMm: 2200, label: '+2.20', color: '#0284c7' },
-                            { yMm: 1500, label: '+1.50', color: '#64748b' },
-                            { yMm: 900, label: '+0.90', color: '#e11d48' },
-                            { yMm: 100, label: '+0.10', color: '#475569' },
-                            { yMm: 0, label: '0.00', color: '#0f172a' },
-                          ].map(lvl => {
+                          {/* Niveles Arquitectónicos Dinámicos a la Derecha */}
+                          {levels.map(lvl => {
                             const yP = groundY - lvl.yMm * scale;
-                            const lxStart = hasIsland ? (islandX + islandDepth + topOverhang + 4) : (wallX + baseDepth + topOverhang + 4);
                             const lxEnd = lxStart + 10;
                             return (
-                              <g key={`lvl-${lvl.yMm}`}>
+                              <g key={`lvl-${lvl.yMm}-${lvl.label}`}>
                                 <circle cx={lxStart} cy={yP} r={1} fill={lvl.color} />
                                 <line x1={lxStart} y1={yP} x2={lxEnd} y2={yP} stroke={lvl.color} strokeWidth="0.6" />
                                 <text x={lxEnd + 2} y={yP + 2} fontSize="5" fontWeight="bold" fill={lvl.color}>
@@ -5577,7 +6419,7 @@ export function KitchenBlueprint({
                     <div key={pSubIdx} className="flex flex-col items-center bg-slate-50/50 p-2.5 rounded-lg border border-slate-200 shadow-2xs">
                       {/* Cabecera de la Pieza */}
                       <div className="w-full flex flex-col items-center mb-1.5 justify-center">
-                        <div className="text-xs font-black text-slate-900 uppercase tracking-tight text-center leading-tight line-clamp-1 max-w-full">
+                        <div className="text-[10.5px] font-black text-slate-900 uppercase tracking-tight text-center leading-tight line-clamp-2 min-h-[26px] flex items-center justify-center max-w-full px-0.5">
                           {part.name.replace(/\(Cab \d+ [^)]+\)/, '')}
                         </div>
                         <div className="flex items-center gap-2 mt-1">
@@ -5710,7 +6552,15 @@ export function KitchenBlueprint({
                         <span className="bg-orange-100 text-orange-800 font-mono font-bold text-[9px] px-1 rounded border border-orange-200">Ø35mm</span>
                       </div>
                       <div className="font-bold text-xs text-slate-900">CAZOLETA BISAGRA</div>
-                      <div className="text-slate-600 font-medium text-[9.5px]">Eje a 22.5mm • A 90mm ext.</div>
+                      <div className="text-slate-600 font-medium text-[9.5px]">
+                        {(() => {
+                          const bcSpec = Array.isArray(cab.accessories)
+                            ? cab.accessories.map((id) => getAccessorySpecById(id)).find((s) => Boolean(s?.cncBlindCornerDrilling))
+                            : undefined;
+                          const hOff = bcSpec?.cncBlindCornerDrilling?.doorHingeOffsetMm ?? 100;
+                          return `Eje a 21.5mm • A ${hOff}mm ext.`;
+                        })()}
+                      </div>
                     </div>
                   </div>
 
@@ -5763,7 +6613,10 @@ export function KitchenBlueprint({
             <div className="flex justify-between items-end border-b-2 border-slate-900 pb-3 mb-2 shrink-0">
               <div>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded bg-orange-100 text-orange-800">
+                  <span
+                    className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded"
+                    style={{ backgroundColor: '#ffedd5', color: '#9a3412' }}
+                  >
                     {board.label}
                   </span>
                   <span className="text-[10px] uppercase font-mono text-slate-500">
@@ -5793,9 +6646,24 @@ export function KitchenBlueprint({
                 <rect x={0} y={0} width={board.w} height={board.h} fill="#f8fafc" stroke="#334155" strokeWidth={3} />
                 
                 {board.placedParts.map((bp, pi) => {
-                  const fontSize = Math.max(16, Math.min(bp.w / 9, bp.h / 4, 34));
+                  const cleanName = bp.name.replace(/\(Cab \d+ [^)]+\)/, '').trim();
+                  const isVerticalText = bp.h > bp.w * 1.4 && bp.w < 260;
+                  const availAlong = isVerticalText ? bp.h : bp.w;
+                  const availCross = isVerticalText ? bp.w : bp.h;
+                  const maxByLength = availAlong / Math.max(8, cleanName.length * 0.62);
+                  const maxByCross = availCross / 2.6;
+                  const fontSize = Math.max(12, Math.min(maxByLength, maxByCross, 32));
+                  const showDims = availCross >= 50 && availAlong >= 110;
+                  const cx = bp.x + bp.w / 2;
+                  const cy = bp.y + bp.h / 2;
+                  const clipId = `nest-clip-${bIndex}-${pi}`;
                   return (
                     <g key={pi}>
+                      <defs>
+                        <clipPath id={clipId}>
+                          <rect x={bp.x + 3} y={bp.y + 3} width={Math.max(1, bp.w - 6)} height={Math.max(1, bp.h - 6)} />
+                        </clipPath>
+                      </defs>
                       <rect
                         x={bp.x}
                         y={bp.y}
@@ -5811,24 +6679,27 @@ export function KitchenBlueprint({
                       {bp.edgeLeft && <line x1={bp.x + 2} y1={bp.y} x2={bp.x + 2} y2={bp.y + bp.h} stroke="#f97316" strokeWidth={4} />}
                       {bp.edgeRight && <line x1={bp.x + bp.w - 2} y1={bp.y} x2={bp.x + bp.w - 2} y2={bp.y + bp.h} stroke="#f97316" strokeWidth={4} />}
 
-                      {bp.h > 40 && bp.w > 60 && (
-                        <>
+                      {availCross >= 26 && availAlong >= 60 && (
+                        <g
+                          clipPath={`url(#${clipId})`}
+                          transform={isVerticalText ? `rotate(-90 ${cx} ${cy})` : undefined}
+                        >
                           <text
-                            x={bp.x + bp.w / 2}
-                            y={bp.y + bp.h / 2 - (bp.h > 75 ? fontSize * 0.35 : 0)}
+                            x={cx}
+                            y={cy - (showDims ? fontSize * 0.25 : -fontSize * 0.32)}
                             textAnchor="middle"
                             fontSize={fontSize}
                             fontWeight="bold"
                             fill="#0f172a"
                           >
-                            {bp.name.replace(/\(Cab \d+ [^)]+\)/, '')}
+                            {cleanName}
                           </text>
-                          {bp.h > 75 && (
+                          {showDims && (
                             <text
-                              x={bp.x + bp.w / 2}
-                              y={bp.y + bp.h / 2 + fontSize * 0.9}
+                              x={cx}
+                              y={cy + fontSize * 0.95}
                               textAnchor="middle"
-                              fontSize={fontSize * 0.8}
+                              fontSize={Math.max(10, fontSize * 0.8)}
                               fontFamily="monospace"
                               fontWeight="bold"
                               fill="#ea580c"
@@ -5836,7 +6707,7 @@ export function KitchenBlueprint({
                               {bp.w} x {bp.h} mm
                             </text>
                           )}
-                        </>
+                        </g>
                       )}
                     </g>
                   );
@@ -5876,7 +6747,10 @@ export function KitchenBlueprint({
             <div className="flex justify-between items-end border-b-2 border-slate-900 pb-3 mb-2 shrink-0">
               <div>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded bg-amber-100 text-amber-900">
+                  <span
+                    className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded"
+                    style={{ backgroundColor: '#fef3c7', color: '#78350f' }}
+                  >
                     Marmolería & Cubiertas Qstone
                   </span>
                   <span className="text-[10px] uppercase font-mono text-slate-500">
@@ -6085,7 +6959,10 @@ export function KitchenBlueprint({
               <div className="flex justify-between items-end border-b-2 border-slate-900 pb-3 mb-3 shrink-0">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded bg-orange-100 text-orange-800">
+                    <span
+                      className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded"
+                      style={{ backgroundColor: '#ffedd5', color: '#9a3412' }}
+                    >
                       CÓMPUTO MÉTRICO & HERRAJES {isMultiPage ? `(PARTE ${bomIdx + 1} DE ${bomChunks.length})` : ''}
                     </span>
                   </div>
@@ -6118,20 +6995,23 @@ export function KitchenBlueprint({
                   </thead>
                   <tbody>
                     {chunk.map((hw, idx) => {
-                      const catColors: Record<string, string> = {
-                        Tableros: 'bg-amber-100 text-amber-900',
-                        Insumos: 'bg-sky-100 text-sky-900',
-                        Quincallería: 'bg-blue-100 text-blue-900',
-                        Zócalos: 'bg-emerald-100 text-emerald-900',
-                        Equipamiento: 'bg-purple-100 text-purple-900',
-                        Decoración: 'bg-pink-100 text-pink-900'
+                      const catStyles: Record<string, { backgroundColor: string; color: string }> = {
+                        Tableros: { backgroundColor: '#fef3c7', color: '#78350f' },
+                        Insumos: { backgroundColor: '#e0f2fe', color: '#0c4a6e' },
+                        Quincallería: { backgroundColor: '#dbeafe', color: '#1e3a8a' },
+                        Zócalos: { backgroundColor: '#d1fae5', color: '#064e3b' },
+                        Equipamiento: { backgroundColor: '#f3e8ff', color: '#581c87' },
+                        Decoración: { backgroundColor: '#fce7f3', color: '#831843' },
                       };
-                      const badgeClass = catColors[hw.Categoria] || 'bg-slate-100 text-slate-800';
+                      const badgeStyle = catStyles[hw.Categoria] || { backgroundColor: '#f1f5f9', color: '#1e293b' };
 
                       return (
                         <tr key={idx} className="border-b border-slate-200 even:bg-slate-50/50">
                           <td className="p-2">
-                            <span className={`px-2 py-0.5 text-[9px] uppercase font-bold rounded ${badgeClass}`}>
+                            <span
+                              className="px-2 py-0.5 text-[9px] uppercase font-bold rounded inline-block"
+                              style={badgeStyle}
+                            >
                               {hw.Categoria || 'General'}
                             </span>
                           </td>
