@@ -346,6 +346,7 @@ export function VeggieInnerFrontBoard({
   thickness,
   holeW,
   holeH,
+  holeOffsetY = -0.6,
   colorProps,
   assemblyPartKey,
 }: {
@@ -355,6 +356,7 @@ export function VeggieInnerFrontBoard({
   thickness: number;
   holeW: number;
   holeH: number;
+  holeOffsetY?: number;
   colorProps: any;
   assemblyPartKey?: string;
 }) {
@@ -441,12 +443,15 @@ export function VeggieInnerFrontBoard({
     shape.lineTo(-hw, hh);
     shape.closePath();
 
-    // Perforación interior: 2 cm más grande hacia todo el perímetro del borde
-    const innerHoleW = holeW + 4;
-    const innerHoleH = Math.min(height - 1.0, holeH + 4);
+    // Perforación interior: 2 cm más grande hacia todo el perímetro del borde, acotada dentro del contrafrente
+    const innerHoleW = Math.min(width - 1.0, holeW + 4);
+    const desiredHalfH = (holeH + 4) / 2;
+    const holeTop = Math.min(hh - 0.35, holeOffsetY + desiredHalfH);
+    const holeBot = Math.max(-hh + 0.35, holeOffsetY - desiredHalfH);
+    const innerHoleH = Math.max(1.5, holeTop - holeBot);
     const r = innerHoleH / 2;
     const sx = Math.max(0.5, (innerHoleW / 2) - r);
-    const cy = -0.6; // Alineado al centro del óvalo exterior que está en yBoxCenter
+    const cy = (holeTop + holeBot) / 2;
 
     const hole = new THREE.Path();
     hole.moveTo(-sx, cy + r);
@@ -476,7 +481,7 @@ export function VeggieInnerFrontBoard({
     uvAttr.needsUpdate = true;
 
     return g;
-  }, [width, height, thickness, holeW, holeH]);
+  }, [width, height, thickness, holeW, holeH, holeOffsetY]);
 
   const storeColor = useStore((state) => state.structureColor);
   const finalColor = colorProps?.color || storeColor;
@@ -2374,7 +2379,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             drawerKey = 'drawer-0',
             isVeggie = false,
             veggieType: 'lemons' | 'apples' | 'potatoes' | null = null,
-            assemblyDrawerIndex?: number
+            assemblyDrawerIndex?: number,
+            boxSideHeightCm?: number
           ) => {
             const resolvedDrwIdx = assemblyDrawerIndex !== undefined
               ? assemblyDrawerIndex
@@ -2394,9 +2400,11 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             
             // SKW = LW - 26mm (Holgura telescópica estándar 13mm por lado)
             const skw = innerW - 2.6; 
-            const sideHeight = Math.max(10, drawerH - 3);
-            const yBoxCenter = yPos;
-            const yBoxBottom = yBoxCenter - sideHeight/2;
+            const targetSideH = boxSideHeightCm ?? (drawerH > 24 ? 18 : 12);
+            const sideHeight = Math.min(targetSideH, Math.max(10, drawerH - 3));
+            const boxBottomOffset = Math.min(1.8, Math.max(0.8, (drawerH - sideHeight) / 2));
+            const yBoxBottom = (yPos - drawerH / 2) + boxBottomOffset;
+            const yBoxCenter = yBoxBottom + sideHeight / 2;
             const yBottomPanel = yBoxBottom + 1.2;
             
             const botSpecs = getDrawerBottomSpecs(width, cInner, drawerInnerMaterial, thickness, drawerBottomMaterial);
@@ -2435,7 +2443,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      {/* Drawer Front */}
                      {isVeggie ? (
                         <VeggieFrontBoard
-                           position={[0, yBoxCenter, frontZ]}
+                           position={[0, yPos, frontZ]}
                            width={width - gap * 2}
                            height={drawerH}
                            thickness={thickness}
@@ -2445,12 +2453,12 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                            assemblyPartKey={`${drwPrefix}_front`}
                         />
                      ) : (
-                        <Board position={[0, yBoxCenter, frontZ]} args={[width - gap*2, drawerH, thickness]} {...colorProps} isFrontPanel={true} globalPosition={[position[0] + 0, position[1] + yBoxCenter, position[2] + frontZ]} assemblyPartKey={`${drwPrefix}_front`} />
+                        <Board position={[0, yPos, frontZ]} args={[width - gap*2, drawerH, thickness]} {...colorProps} isFrontPanel={true} globalPosition={[position[0] + 0, position[1] + yPos, position[2] + frontZ]} assemblyPartKey={`${drwPrefix}_front`} />
                      )}
 
                      {/* Tirador Cajón 3D (Omitido en verdulero ya que la perforación actúa como tirador) */}
                      {showHandle && !isVeggie && (
-                       <group position={[0, yBoxCenter + (isPestanaHandle ? drawerH / 2 : (drawerH > 22 ? drawerH * 0.15 : 0)), frontZ + thickness / 2]}>
+                       <group position={[0, yPos + (isPestanaHandle ? drawerH / 2 : (drawerH > 22 ? drawerH * 0.15 : 0)), frontZ + thickness / 2]}>
                          <KitchenHandle3D config={handleConfig} orientation="horizontal" isUpper={false} thickness={thickness} />
                        </group>
                      )}
@@ -2467,6 +2475,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                            thickness={thickness}
                            holeW={Math.min(36, Math.max(22, Math.round((width - gap * 2) * 0.55)))}
                            holeH={Math.min(7.0, Math.max(5.0, drawerH * 0.35))}
+                           holeOffsetY={yPos - (yBoxCenter + 0.6)}
                            colorProps={parseColor(cInner, drawerInnerMaterial)}
                            assemblyPartKey={`${drwPrefix}_inner_front`}
                         />
@@ -2543,9 +2552,10 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             const drawerBoxZCenter = (depth / 2 - thickness) - drawerBoxLength / 2;
             const slideZCenter = (depth / 2 - thickness) - nominalLength / 2;
             const skw = innerW - 2.6;
-            const sideHeight = Math.max(10, drawerH - 4);
-            const yBoxCenter = yPos;
-            const yBoxBottom = yBoxCenter - sideHeight / 2;
+            const sideHeight = Math.min(14, Math.max(10, drawerH - 4));
+            const boxBottomOffset = Math.min(1.8, Math.max(0.8, (drawerH - sideHeight) / 2));
+            const yBoxBottom = (yPos - drawerH / 2) + boxBottomOffset;
+            const yBoxCenter = yBoxBottom + sideHeight / 2;
             const yBottomPanel = yBoxBottom + 1.2;
 
             // Dimensiones del calado central en U para salvar el sifón sanitario
@@ -2605,17 +2615,17 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   <AnimatedDrawer openZOffset={drawerBoxLength - 3} forceOpen={isElementOpen(drawerKey)}>
                      {/* Frente de Melamina Exterior */}
                      <Board
-                        position={[0, yBoxCenter, frontZ]}
+                        position={[0, yPos, frontZ]}
                         args={[width - gap * 2, drawerH, thickness]}
                         {...colorProps}
                         isFrontPanel={true}
-                        globalPosition={[position[0], position[1] + yBoxCenter, position[2] + frontZ]}
+                        globalPosition={[position[0], position[1] + yPos, position[2] + frontZ]}
                         assemblyPartKey="u_drawer_front"
                      />
 
                      {/* Tirador Cajón U 3D */}
                      {showHandle && (
-                       <group position={[0, yBoxCenter + (isPestanaHandle ? drawerH / 2 : (drawerH > 22 ? drawerH * 0.15 : 0)), frontZ + thickness / 2]}>
+                       <group position={[0, yPos + (isPestanaHandle ? drawerH / 2 : (drawerH > 22 ? drawerH * 0.15 : 0)), frontZ + thickness / 2]}>
                          <KitchenHandle3D config={handleConfig} orientation="horizontal" isUpper={false} thickness={thickness} />
                        </group>
                      )}
@@ -2943,8 +2953,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                <>
                   {isDrawers ? (
                      <>
-                        {renderUndermountDrawer('oven-low-0', yDrawerLower, singleDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
-                        {renderUndermountDrawer('oven-low-1', yDrawerUpper, singleDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
+                        {renderUndermountDrawer('oven-low-0', yDrawerLower, singleDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, undefined, 18)}
+                        {renderUndermountDrawer('oven-low-1', yDrawerUpper, singleDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 18)}
                      </>
                   ) : (
                      <>
@@ -3428,7 +3438,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                            </React.Fragment>
                         ));
                      })()}
-                     {renderUndermountDrawer('d1', yBoxCenter, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, 0)}
+                     {renderUndermountDrawer('d1', yBoxCenter, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, 0, 12)}
                   </>
                );
             }
@@ -3468,7 +3478,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         </React.Fragment>
                      ));
                   })()}
-                  {renderUndermountDrawer('d1', yBoxCenter, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, 0)}
+                  {renderUndermountDrawer('d1', yBoxCenter, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, 0, 12)}
                </>
             );
          }
@@ -3485,7 +3495,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      {renderGolaC(yGolaC)}
                      {[0,1,2,3].map(i => {
                        const yBoxCenter = legsHeight + gap + drawerH/2 + i*(drawerH + gap) + (i >= 2 ? 4.0 : 0);
-                       return renderUndermountDrawer('d' + i, yBoxCenter, drawerH, parseColor(cDrawers, drawerFrontMaterial, `drawer-${3 - i}`), `drawer-${3 - i}`);
+                       return renderUndermountDrawer('d' + i, yBoxCenter, drawerH, parseColor(cDrawers, drawerFrontMaterial, `drawer-${3 - i}`), `drawer-${3 - i}`, false, null, undefined, 12);
                      })}
                   </>
                );
@@ -3500,7 +3510,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                     const yBoxCenter = i === 3
                       ? legsHeight + gap + 3*(baseDrawerH + gap) + topDrawerH/2
                       : legsHeight + gap + baseDrawerH/2 + i*(baseDrawerH + gap);
-                    return renderUndermountDrawer('d' + i, yBoxCenter, currentH, parseColor(cDrawers, drawerFrontMaterial, `drawer-${3 - i}`), `drawer-${3 - i}`);
+                    return renderUndermountDrawer('d' + i, yBoxCenter, currentH, parseColor(cDrawers, drawerFrontMaterial, `drawer-${3 - i}`), `drawer-${3 - i}`, false, null, undefined, 12);
                   })}
                </>
             );
@@ -3518,8 +3528,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   <>
                      {renderGolaL()}
                      {renderGolaC(yGolaC)}
-                     {renderUndermountDrawer('p0', yLower, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
-                     {renderUndermountDrawer('p1', yUpper, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
+                     {renderUndermountDrawer('p0', yLower, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, undefined, 18)}
+                     {renderUndermountDrawer('p1', yUpper, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 18)}
                   </>
                );
             }
@@ -3531,8 +3541,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             const yUpper = legsHeight + gap + lowerH + gap + upperH / 2;
             return (
                <>
-                  {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
-                  {renderUndermountDrawer('p1', yUpper, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
+                  {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, undefined, 18)}
+                  {renderUndermountDrawer('p1', yUpper, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 18)}
                </>
             );
          }
@@ -3551,9 +3561,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   <>
                      {renderGolaL()}
                      {renderGolaC(yGolaC)}
-                     {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
-                     {renderUndermountDrawer('d1', yMid, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
-                     {renderUndermountDrawer('d2', yTop, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-2'), 'drawer-2')}
+                     {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, undefined, 18)}
+                     {renderUndermountDrawer('d1', yMid, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 12)}
+                     {renderUndermountDrawer('d2', yTop, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-2'), 'drawer-2', false, null, undefined, 12)}
                   </>
                );
             }
@@ -3568,9 +3578,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             const yTop = legsHeight + gap + lowerH + gap + midDrawerH + gap + topDrawerH / 2;
             return (
                <>
-                  {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
-                  {renderUndermountDrawer('d1', yMid, midDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
-                  {renderUndermountDrawer('d2', yTop, topDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-2'), 'drawer-2')}
+                  {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, undefined, 18)}
+                  {renderUndermountDrawer('d1', yMid, midDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 12)}
+                  {renderUndermountDrawer('d2', yTop, topDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-2'), 'drawer-2', false, null, undefined, 12)}
                </>
             );
          }
@@ -3589,8 +3599,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   <>
                      {renderGolaL()}
                      {renderGolaC(yGolaC)}
-                     {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
-                     {renderUndermountDrawer('d1', yMid, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
+                     {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, undefined, 18)}
+                     {renderUndermountDrawer('d1', yMid, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 12)}
                      {/* FRENTE FIJO SUPERIOR ENCIMERA (Sin correderas ni caja interior) */}
                      <Board
                         position={[0, yTop, frontZ]}
@@ -3614,8 +3624,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             const yTop = legsHeight + gap + lowerH + gap + midDrawerH + gap + topDrawerH / 2;
             return (
                <>
-                  {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
-                  {renderUndermountDrawer('d1', yMid, midDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
+                  {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', false, null, undefined, 18)}
+                  {renderUndermountDrawer('d1', yMid, midDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 12)}
                   {/* FRENTE FIJO SUPERIOR ENCIMERA (Sin correderas ni caja interior) */}
                   <Board
                      position={[0, yTop, frontZ]}
@@ -3649,9 +3659,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   <>
                      {renderGolaL()}
                      {renderGolaC(yGolaC)}
-                     {renderUndermountDrawer('v0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', true, 'potatoes')}
-                     {renderUndermountDrawer('v1', yMid, midH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', true, 'apples')}
-                     {renderUndermountDrawer('v2', yTop, topH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-2'), 'drawer-2', true, 'lemons')}
+                     {renderUndermountDrawer('v0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', true, 'potatoes', undefined, 18)}
+                     {renderUndermountDrawer('v1', yMid, midH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', true, 'apples', undefined, 14)}
+                     {renderUndermountDrawer('v2', yTop, topH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-2'), 'drawer-2', true, 'lemons', undefined, 10)}
                   </>
                );
             }
@@ -3665,9 +3675,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             const yTop = legsHeight + gap + lowerH + gap + midH + gap + topDrawerH / 2;
             return (
                <>
-                  {renderUndermountDrawer('v0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', true, 'potatoes')}
-                  {renderUndermountDrawer('v1', yMid, midH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', true, 'apples')}
-                  {renderUndermountDrawer('v2', yTop, topDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-2'), 'drawer-2', true, 'lemons')}
+                  {renderUndermountDrawer('v0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0', true, 'potatoes', undefined, 18)}
+                  {renderUndermountDrawer('v1', yMid, midH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', true, 'apples', undefined, 14)}
+                  {renderUndermountDrawer('v2', yTop, topDrawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-2'), 'drawer-2', true, 'lemons', undefined, 10)}
                </>
             );
          }
@@ -3684,7 +3694,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   <>
                      {renderGolaL()}
                      {renderGolaC(yGolaC)}
-                     {renderUndermountDrawer('p0', yLower, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
+                     {renderUndermountDrawer('p0', yLower, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 18)}
                      {renderSinkUDrawer(yUpper, drawerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
                   </>
                );
@@ -3697,7 +3707,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             const yUpper = legsHeight + gap + lowerH + gap + upperH / 2;
             return (
                <>
-                  {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1')}
+                  {renderUndermountDrawer('p0', yLower, lowerH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-1'), 'drawer-1', false, null, undefined, 18)}
                   {renderSinkUDrawer(yUpper, upperH, parseColor(cDrawers, drawerFrontMaterial, 'drawer-0'), 'drawer-0')}
                </>
             );

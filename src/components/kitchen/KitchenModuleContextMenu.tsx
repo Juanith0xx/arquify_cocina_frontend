@@ -1054,8 +1054,8 @@ export function KitchenModuleContextMenu({
       elements.push({ id: 'drawer-3', label: 'Cajón Interior 4 (Inf.)', type: 'drawer' });
     } else if (isOvenMicro || variant === 'tall_oven_vent' || variant === 'tall_microwave_niche') {
       if (isOvenMicro && activeCabinet.towerLowerType === 'drawers') {
-        elements.push({ id: 'drawer-0', label: 'Cacerolero Inferior 1', type: 'drawer' });
-        elements.push({ id: 'drawer-1', label: 'Cacerolero Inferior 2', type: 'drawer' });
+        elements.push({ id: 'drawer-1', label: 'Cacerolero Superior', type: 'drawer' });
+        elements.push({ id: 'drawer-0', label: 'Cacerolero Inferior', type: 'drawer' });
       } else {
         elements.push({ id: 'door-lower', label: 'Puerta Inferior', type: 'door' });
       }
@@ -1069,8 +1069,8 @@ export function KitchenModuleContextMenu({
       elements.push({ id: 'drawer-2', label: 'Cajón 3', type: 'drawer' });
       elements.push({ id: 'drawer-3', label: 'Cajón 4 (Inferior)', type: 'drawer' });
     } else if (is2PotDrawers) {
-      elements.push({ id: 'drawer-0', label: 'Cacerolero Superior', type: 'drawer' });
-      elements.push({ id: 'drawer-1', label: 'Cacerolero Inferior', type: 'drawer' });
+      elements.push({ id: 'drawer-1', label: 'Cacerolero Superior', type: 'drawer' });
+      elements.push({ id: 'drawer-0', label: 'Cacerolero Inferior', type: 'drawer' });
     } else if (variant === '3_drawers_veggie' || variant === 'base_3_drawers_veggie') {
       elements.push({ id: 'drawer-2', label: 'Cajón 1 (Superior)', type: 'drawer' });
       elements.push({ id: 'drawer-1', label: 'Cajón 2 (Medio)', type: 'drawer' });
