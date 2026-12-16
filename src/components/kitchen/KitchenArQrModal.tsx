@@ -191,6 +191,9 @@ export function KitchenArQrModal({ isOpen, onClose, isLight = false }: KitchenAr
           moduleCount: realCabinetsCount || cabinets.length,
           includeWalls,
         });
+        if (!published.savedToCloud) {
+          throw new Error(`No se pudo confirmar la publicación del QR: ${published.cloudError || 'servidor AR no disponible'}. Reintenta la publicación.`);
+        }
         setPublishResult(published);
         setPhase('ready');
       } catch (err) {
@@ -220,7 +223,7 @@ export function KitchenArQrModal({ isOpen, onClose, isLight = false }: KitchenAr
   };
 
   const handleCopyUrl = async () => {
-    if (!publishResult?.viewerUrl) return;
+    if (!publishResult?.savedToCloud || !publishResult.viewerUrl || isLocalhost) return;
     try {
       await navigator.clipboard.writeText(publishResult.viewerUrl);
       setCopied(true);
@@ -388,20 +391,20 @@ export function KitchenArQrModal({ isOpen, onClose, isLight = false }: KitchenAr
           )}
 
           {/* Estado: Listo con Código QR */}
-          {phase === 'ready' && publishResult && exportResult && (
+          {phase === 'ready' && publishResult?.savedToCloud && exportResult && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-center">
                 {/* Tarjeta QR con zona silenciosa blanca */}
                 <div className="flex flex-col items-center justify-center">
                   <div className="bg-white p-3.5 rounded-2xl shadow-lg border border-slate-200">
-                    <QRCodeSVG
+                    {!isLocalhost && <QRCodeSVG
                       value={publishResult.viewerUrl}
                       size={192}
                       level="M"
-                      includeMargin={false}
+                      includeMargin={true}
                       bgColor="#ffffff"
                       fgColor="#0f172a"
-                    />
+                    />}
                   </div>
                   <span
                     className={`mt-2 text-[10px] font-mono uppercase tracking-wider ${
@@ -471,6 +474,7 @@ export function KitchenArQrModal({ isOpen, onClose, isLight = false }: KitchenAr
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
                 <button
                   onClick={handleCopyUrl}
+                  disabled={isLocalhost}
                   className={`flex-1 min-w-[140px] flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                     copied
                       ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500'
@@ -483,7 +487,7 @@ export function KitchenArQrModal({ isOpen, onClose, isLight = false }: KitchenAr
                   <span>{copied ? 'Enlace copiado' : 'Copiar enlace'}</span>
                 </button>
 
-                <a
+                {!isLocalhost && <a
                   href={publishResult.viewerUrl}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -492,7 +496,7 @@ export function KitchenArQrModal({ isOpen, onClose, isLight = false }: KitchenAr
                   <Sparkles size={14} />
                   <span>Abrir AR aquí</span>
                   <ExternalLink size={12} />
-                </a>
+                </a>}
 
                 <button
                   onClick={handleDownloadGlb}

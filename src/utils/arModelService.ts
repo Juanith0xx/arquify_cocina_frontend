@@ -146,9 +146,30 @@ export async function publishArModel(
         'Content-Type': 'model/gltf-binary',
       },
       body: glbBlob,
+      signal: AbortSignal.timeout(90000),
     });
 
     if (response.ok) {
+      const receipt = await response.json();
+      if (response.status !== 201 || receipt?.success !== true || receipt.id !== id || Number(receipt.sizeBytes) !== glbBlob.size) {
+        throw new Error('El servidor no confirmó la publicación del modelo AR.');
+      }
+      const metadataUrl = `${getApiBaseUrl()}/api/v1/ar-models/${encodeURIComponent(id)}`;
+      const verification = await fetch(metadataUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!verification.ok) throw new Error(`No se pudo verificar el modelo AR (HTTP ${verification.status}).`);
+      const verified = await verification.json();
+      if (verified?.success !== true || verified.id !== id || Number(verified.sizeBytes) !== glbBlob.size) {
+        throw new Error('El modelo publicado no coincide con el archivo generado.');
+      }
+      // El GET de metadatos confirma la persistencia del binario y su tamaño.
+      // No depender de Content-Length en HEAD: el proxy puede omitirlo
+      // o modificarlo durante la negociación de contenido.
+      // El visor descarga el GLB desde la misma API al abrir el QR.
       savedToCloud = true;
     } else {
       let detail = `HTTP ${response.status}`;
