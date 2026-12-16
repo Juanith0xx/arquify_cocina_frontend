@@ -147,6 +147,8 @@ export function resolveAssemblyPartKey(part: Part, copyIndex: number): string {
   if (n.startsWith('repisa en l - tramo principal')) return 'shelf_l_main';
   if (n.startsWith('repisa en l - retorno')) return 'shelf_l_return';
   if (n.startsWith('panel ciego') || n.startsWith('tapa esquinero frontal')) return 'blind_panel';
+  if (n.startsWith('escuadra esquinero - ala frontal')) return 'corner_filler_front';
+  if (n.startsWith('escuadra esquinero - ala retorno')) return 'corner_filler_return';
   if (n.startsWith('regleta')) return 'corner_filler';
   if (n.startsWith('poste amarre ciego')) return 'corner_post';
 

@@ -5,10 +5,22 @@ import {
   repositionCabinetsOnRoomChange, 
   resolveCabinetsAgainstPillars, 
   getWallInwardNormal,
+  getWallInteriorSpan,
   findPerpendicularCabinetForCorner,
   findCornerCabinetForPerpendicular,
-  findSmartWallPlacement
+  findSmartWallPlacement,
+  isCandidateValid,
+  getCabinetBox2D,
+  checkOBBCollision,
+  detectPeninsulaWings,
+  getPeninsulaConnectorFrame
 } from '../utils/kitchenCollision';
+import {
+  findConflictingOpenElements,
+  expandCoupledCloseKeys,
+  getOpenableElementKeys,
+  doCabinetElementSetsOverlap,
+} from '../utils/kitchenOpeningCollision';
 import { 
   CountertopConfig, 
   DEFAULT_COUNTERTOP_CONFIG, 
@@ -24,8 +36,14 @@ import {
 import { MepPoint, MepClash, MepPresetType, MEP_PRESETS } from '../types/mep';
 import { generateDefaultMepPoints, calculateMepPositionOnWall } from '../utils/mepGeometry';
 import { KitchenHandleConfig, DEFAULT_HANDLE_CONFIG } from '../types/handle';
+import type { CabinetAccessoryId } from '../types/accessories';
+import {
+  AuxiliaryCountertopItem,
+  AuxiliaryCountertopShape,
+  createDefaultAuxiliaryCountertop,
+} from '../types/auxiliaryCountertop';
 
-export type { IslandBackConfig, KitchenHandleConfig };
+export type { IslandBackConfig, KitchenHandleConfig, AuxiliaryCountertopItem };
 export { DEFAULT_ISLAND_BACK_CONFIG, DEFAULT_HANDLE_CONFIG };
 
 
@@ -49,6 +67,7 @@ export type ToolMode =
   | 'place_base_sink_2_doors'
   | 'place_base_cooktop_3_drawers'
   | 'place_base_corner_l'
+  | 'place_base_peninsula_connector'
   | 'place_wall' 
   | 'place_wall_1_door'
   | 'place_wall_2_doors'
@@ -91,6 +110,7 @@ export type ToolMode =
   | 'place_deco_hood'
   | 'place_deco_plant'
   | 'place_deco_dishwasher'
+  | 'place_deco_barstool'
   | 'place_arch_door'
   | 'place_arch_window'
   | 'place_arch_pillar'
@@ -180,8 +200,16 @@ export interface CabinetType {
   rightCoverPanel?: CoverPanelConfig;
   closetSocleHeight?: number;
   closetSocleColorMode?: 'structure' | 'doors';
-  blindWidth?: number; // cm (ancho independiente de la zona ciega del esquinero, por defecto 65cm)
+  blindWidth?: number; // cm (ancho independiente de la zona ciega del esquinero, por defecto 60cm base / 35cm aéreo)
+  cornerFillerFront?: number; // cm (ala frontal de la escuadra en L del esquinero ciego, por defecto 5cm)
+  cornerFillerReturn?: number; // cm (ala retorno / separación hacia el mueble perpendicular, por defecto 5cm)
+  cornerLeftDepth?: number; // cm (profundidad del brazo izquierdo / retorno en +Z del esquinero en L, por defecto 60cm)
+  cornerRightDepth?: number; // cm (profundidad del brazo derecho en +X del esquinero en L, por defecto 60cm)
   towerLowerType?: 'door' | 'drawers';
+  accessories?: CabinetAccessoryId[];
+  isPeninsulaConnector?: boolean;
+  peninsulaConnectorMode?: 'exterior_door' | 'exterior_open' | 'corner_blind';
+  peninsulaBackSide?: 'left' | 'right';
 }
 
 export interface GolaIncompatibilityAlert {
@@ -191,12 +219,31 @@ export interface GolaIncompatibilityAlert {
   attemptedAction: 'gola' | 'regrueso';
 }
 
+export interface AuxIslandFlushAlert {
+  isOpen: boolean;
+  action: 'insert' | 'switch_to_l' | 'drag_to_island';
+  targetRunId: string;
+  runName: string;
+  auxId?: string;
+  rearOverhangCm: number;
+  maxCabDepthCm: number;
+  backPanelEnabled: boolean;
+  hasExtendedDecorativeSides: boolean;
+  hasWaterfalls: boolean;
+  isCountertopBackMaterial: boolean;
+  hasDecorativeSides: boolean;
+  extendedSideCabinetIds: { id: string; side: 'left' | 'right' }[];
+  previousAuxSnapshot?: Partial<AuxiliaryCountertopItem>;
+}
+
 export function getCabinetLabel(cab: Partial<CabinetType>, index: number): string {
   if (cab.variant === 'deco_hood') return 'Campana FDV Conic 90';
   if (cab.variant === 'deco_stove') return 'Cocina FDV 90';
   if (cab.variant === 'deco_fridge') return 'Refrigerador SBS 513L';
   if (cab.variant === 'deco_plant') return 'Planta Interior';
   if (cab.variant === 'deco_dishwasher') return 'Lavavajillas FDV Active 12C';
+  if (cab.variant === 'deco_barstool') return 'Piso Barra';
+  if (cab.isPeninsulaConnector) return 'Conexión Base Península';
   if (cab.variant === 'sink_u_drawer') return 'Fregadero Cajón en U';
   if (cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') {
     return cab.type === 'island' ? 'Isla Lavaplatos (2 Puertas)' : 'Base Lavaplatos (2 Puertas)';
@@ -290,6 +337,10 @@ export interface WallDecorationItem {
   coveragePerUnitM2?: number;
   notes?: string;
   imageUrl?: string;
+  textureId?: string;
+  coverageMode?: 'full' | 'partial';
+  sectionWidthCm?: number;
+  sectionOffsetCm?: number;
 }
 
 export interface SpaceDecorationConfig {
@@ -318,6 +369,7 @@ interface KitchenState {
   socleHeight: number;
   golaSystem: GolaSystem;
   golaIncompatibilityAlert: GolaIncompatibilityAlert | null;
+  auxIslandFlushAlert: AuxIslandFlushAlert | null;
   drawingStart: [number, number] | null;
   isRoomPlannerOpen: boolean;
   roomConfig: RoomConfig;
@@ -330,8 +382,11 @@ interface KitchenState {
   draggingArchElementId: string | null;
   draggingCabinetId: string | null;
   draggingWallId: string | null;
+  draggingAuxCountertopId: string | null;
   countertopConfig: CountertopConfig;
   islandBackConfig: IslandBackConfig;
+  auxiliaryCountertops: AuxiliaryCountertopItem[];
+  activeAuxCountertopId: string | null;
   qstoneCatalog: QstoneProductItem[];
   handleConfig: KitchenHandleConfig;
   activeDecoWallId: string | null;
@@ -372,9 +427,11 @@ interface KitchenState {
   setSocleHeight: (height: number) => void;
   setGolaSystem: (system: GolaSystem) => void;
   setGolaIncompatibilityAlert: (alert: GolaIncompatibilityAlert | null) => void;
+  setAuxIslandFlushAlert: (alert: AuxIslandFlushAlert | null) => void;
   updateCabinet: (id: string, updates: Partial<CabinetType>) => void;
   moveCabinetTransient: (id: string, updates: Partial<CabinetType>) => void;
   setOpenElement: (id: string, elementKey: string, isOpen: boolean) => void;
+  setCabinetOpenElements: (id: string, openElements: Record<string, boolean>, isOpen?: boolean) => void;
   setRoomPlannerOpen: (open: boolean) => void;
   setRoomConfig: (config: RoomConfig) => void;
   setWallColor: (color: string) => void;
@@ -382,6 +439,11 @@ interface KitchenState {
   applyGlobalTexture: (part: 'structure' | 'doors' | 'drawerFronts' | 'drawerInner' | 'shelves' | 'back' | 'socle' | 'islandBack' | 'coverPanels' | 'all', url: string, mat: 'melamina' | 'hpl' | 'durolac', thicknessMm?: number) => void;
   setCountertopConfig: (config: Partial<CountertopConfig>) => void;
   setIslandBackConfig: (updates: Partial<IslandBackConfig>) => void;
+  addAuxiliaryCountertop: (shape: AuxiliaryCountertopShape, targetRunId?: string | null) => string;
+  updateAuxiliaryCountertop: (id: string, updates: Partial<AuxiliaryCountertopItem>) => void;
+  removeAuxiliaryCountertop: (id: string) => void;
+  setActiveAuxCountertopId: (id: string | null) => void;
+  setDraggingAuxCountertopId: (id: string | null) => void;
   setCountertopSink: (model: SinkModelId, cabinetId?: string | null) => { success: boolean; error?: string };
   setCountertopCooktop: (model: CooktopModelId, cabinetId?: string | null) => { success: boolean; error?: string };
   updateQstoneCatalogItemPrice: (id: string, priceM2Clp: number) => void;
@@ -459,18 +521,25 @@ function resolveCabinetsWithResize(
 
   // Helper to get left and right flanks in XZ (Three.js: uX = [cos, -sin], nFront = [sin, cos])
   const getFlanks = (cab: CabinetType) => {
-    const rot = cab.rotation || 0;
+    const isRotatedPeninsula = Boolean(
+      cab.isPeninsulaConnector && cab.peninsulaConnectorMode !== 'corner_blind'
+    );
+    const rot = isRotatedPeninsula
+      ? getPeninsulaConnectorFrame(cab).wallRot
+      : (cab.rotation || 0);
+    const spanW = isRotatedPeninsula ? (cab.depth || 60) : cab.width;
+    const spanD = isRotatedPeninsula ? cab.width : (cab.depth || 60);
     const cCos = Math.cos(rot);
     const cSin = Math.sin(rot);
     const left: [number, number] = [
-      cab.position[0] - (cab.width / 2) * cCos,
-      cab.position[2] + (cab.width / 2) * cSin,
+      cab.position[0] - (spanW / 2) * cCos,
+      cab.position[2] + (spanW / 2) * cSin,
     ];
     const right: [number, number] = [
-      cab.position[0] + (cab.width / 2) * cCos,
-      cab.position[2] - (cab.width / 2) * cSin,
+      cab.position[0] + (spanW / 2) * cCos,
+      cab.position[2] - (spanW / 2) * cSin,
     ];
-    const halfD = (cab.depth || 60) / 2;
+    const halfD = spanD / 2;
     const frontLeft: [number, number] = [
       left[0] + halfD * cSin,
       left[1] + halfD * cCos,
@@ -479,7 +548,15 @@ function resolveCabinetsWithResize(
       right[0] + halfD * cSin,
       right[1] + halfD * cCos,
     ];
-    return { left, right, frontLeft, frontRight };
+    const backLeft: [number, number] = [
+      left[0] - halfD * cSin,
+      left[1] - halfD * cCos,
+    ];
+    const backRight: [number, number] = [
+      right[0] - halfD * cSin,
+      right[1] - halfD * cCos,
+    ];
+    return { left, right, frontLeft, frontRight, backLeft, backRight, rot };
   };
 
   const dist = (p1: [number, number], p2: [number, number]) => Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
@@ -498,7 +575,7 @@ function resolveCabinetsWithResize(
 
   // Find left neighbor of a cabinet (en islas admite contacto por línea frontal cuando difieren en profundidad)
   const findLeftNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { left, frontLeft } = getFlanks(cab);
+    const { left, frontLeft, backLeft, rot } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id) return false;
       if (!hasVerticalOverlap(cab, other)) return false;
@@ -508,14 +585,17 @@ function resolveCabinetsWithResize(
         (cab.type === 'island' &&
           other.type === 'island' &&
           isAlignedRotation(cab, other) &&
-          dist(frontLeft, otherFlanks.frontRight) < 4.5)
+          dist(frontLeft, otherFlanks.frontRight) < 4.5) ||
+        ((cab.isPeninsulaConnector || other.isPeninsulaConnector) &&
+          Math.cos(rot - otherFlanks.rot) > 0.92 &&
+          dist(backLeft, otherFlanks.backRight) < 4.5)
       );
     });
   };
 
   // Find right neighbor of a cabinet (en islas admite contacto por línea frontal cuando difieren en profundidad)
   const findRightNeighbor = (cab: CabinetType, list: CabinetType[]) => {
-    const { right, frontRight } = getFlanks(cab);
+    const { right, frontRight, backRight, rot } = getFlanks(cab);
     return list.find((other) => {
       if (other.id === cab.id) return false;
       if (!hasVerticalOverlap(cab, other)) return false;
@@ -525,7 +605,10 @@ function resolveCabinetsWithResize(
         (cab.type === 'island' &&
           other.type === 'island' &&
           isAlignedRotation(cab, other) &&
-          dist(frontRight, otherFlanks.frontLeft) < 4.5)
+          dist(frontRight, otherFlanks.frontLeft) < 4.5) ||
+        ((cab.isPeninsulaConnector || other.isPeninsulaConnector) &&
+          Math.cos(rot - otherFlanks.rot) > 0.92 &&
+          dist(backRight, otherFlanks.backLeft) < 4.5)
       );
     });
   };
@@ -574,8 +657,11 @@ function resolveCabinetsWithResize(
       const sin = Math.sin(rot);
       const cos = Math.cos(rot);
       // For wall, base, tall, and deco cabinets: keep the rear face stationary against the wall (+deltaD/2 * [sin, cos]).
-      // For freestanding islands: keep the front face (doors/drawers line) stationary (-deltaD/2 * [sin, cos]).
-      if (updatedTarget.type !== 'island') {
+      // For freestanding islands and peninsula wing cabinets: keep the front face (doors/drawers line) stationary (-deltaD/2 * [sin, cos]).
+      const isPeninsulaWingTarget = detectPeninsulaWings(cabinets).some((w) =>
+        w.wingCabinetIds.has(updatedTarget.id)
+      );
+      if (updatedTarget.type !== 'island' && !isPeninsulaWingTarget) {
         updatedTarget.position = [
           updatedTarget.position[0] + (deltaD / 2) * sin,
           updatedTarget.position[1],
@@ -607,19 +693,245 @@ function resolveCabinetsWithResize(
     }
   }
 
-  // If width is NOT changing, return updated list
-  if (updates.width === undefined || updates.width === target.width) {
+  const isCornerLTarget =
+    target.variant === 'corner_l' ||
+    target.variant === 'base_corner_l' ||
+    updatedTarget.variant === 'corner_l' ||
+    updatedTarget.variant === 'base_corner_l';
+
+  if (isCornerLTarget) {
+    const deltaWCorner = updatedTarget.width - target.width;
+    const deltaDCorner = updatedTarget.depth - target.depth;
+    if (deltaWCorner === 0 && deltaDCorner === 0) {
+      return nextCabinets;
+    }
+
+    const rot = updatedTarget.rotation ?? target.rotation ?? 0;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    const uX: [number, number] = [cos, -sin];
+    const uZ: [number, number] = [sin, cos];
+
+    // Si updates.position no vino ya anclado a la esquina, desplazar el centro en +uX para mantener el respaldo -X fijo al muro izquierdo
+    // (el desplazamiento en +uZ por cambio de depth ya fue aplicado en el bloque de depth anterior).
+    if (
+      deltaWCorner !== 0 &&
+      (!updates.position || updates.position[0] === undefined || updates.position[2] === undefined)
+    ) {
+      updatedTarget.position = [
+        updatedTarget.position[0] + (deltaWCorner / 2) * uX[0],
+        updatedTarget.position[1],
+        updatedTarget.position[2] + (deltaWCorner / 2) * uX[1],
+      ];
+    }
+
+    const cx = updatedTarget.position[0];
+    const cz = updatedTarget.position[2];
+    const rawLeftD = Number(updatedTarget.cornerLeftDepth) > 0 ? Number(updatedTarget.cornerLeftDepth) : 60;
+    const rawRightD = Number(updatedTarget.cornerRightDepth) > 0 ? Number(updatedTarget.cornerRightDepth) : 60;
+    const effLeftD = Math.max(25, Math.min(rawLeftD, updatedTarget.width - 15));
+    const effRightD = Math.max(25, Math.min(rawRightD, updatedTarget.depth - 15));
+
+    const getLocalAABBInCornerFrame = (cab: CabinetType) => {
+      const oRot = cab.rotation || 0;
+      const oCos = Math.cos(oRot);
+      const oSin = Math.sin(oRot);
+      const oUX: [number, number] = [oCos, -oSin];
+      const oUZ: [number, number] = [oSin, oCos];
+      const hw = cab.width / 2;
+      const hd = cab.depth / 2;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const wx = cab.position[0] + sx * hw * oUX[0] + sz * hd * oUZ[0];
+          const wz = cab.position[2] + sx * hw * oUX[1] + sz * hd * oUZ[1];
+          const lx = (wx - cx) * uX[0] + (wz - cz) * uX[1];
+          const lz = (wx - cx) * uZ[0] + (wz - cz) * uZ[1];
+          if (lx < minX) minX = lx;
+          if (lx > maxX) maxX = lx;
+          if (lz < minZ) minZ = lz;
+          if (lz > maxZ) maxZ = lz;
+        }
+      }
+      return { minX, maxX, minZ, maxZ };
+    };
+
+    // 1. Empuje en cadena a lo largo de +uX (corrida sobre muro fondo -Z) si el borde derecho topa con vecinos
+    if (deltaWCorner > 0) {
+      const pushEdgeX = updatedTarget.width / 2;
+      const armZMin = -updatedTarget.depth / 2;
+      const armZMax = -updatedTarget.depth / 2 + effRightD;
+      const pushedQueueX: CabinetType[] = [];
+
+      const candidatesX = nextCabinets
+        .filter((other) => other.id !== targetId && hasVerticalOverlap(updatedTarget, other))
+        .map((other) => ({ cab: other, box: getLocalAABBInCornerFrame(other) }))
+        .filter(({ box }) => {
+          const zOverlap = Math.min(box.maxZ, armZMax) - Math.max(box.minZ, armZMin);
+          const centerX = (box.minX + box.maxX) / 2;
+          return zOverlap > 2 && centerX > 0 && box.minX < pushEdgeX - 0.05;
+        })
+        .sort((a, b) => a.box.minX - b.box.minX);
+
+      let currentPushX = pushEdgeX;
+      for (const { cab, box } of candidatesX) {
+        const shift = currentPushX - box.minX;
+        if (shift > 0.05) {
+          cab.position = [
+            cab.position[0] + shift * uX[0],
+            cab.position[1],
+            cab.position[2] + shift * uX[1],
+          ];
+          currentPushX = box.maxX + shift;
+          pushedQueueX.push(cab);
+        } else {
+          currentPushX = Math.max(currentPushX, box.maxX);
+        }
+      }
+
+      let guardX = 0;
+      while (pushedQueueX.length > 0 && guardX < 64) {
+        guardX++;
+        const mover = pushedQueueX.shift()!;
+        const mBox = getLocalAABBInCornerFrame(mover);
+        const mCenterX = (mBox.minX + mBox.maxX) / 2;
+        for (const other of nextCabinets) {
+          if (other.id === targetId || other.id === mover.id) continue;
+          if (!hasVerticalOverlap(mover, other)) continue;
+          const oBox = getLocalAABBInCornerFrame(other);
+          const zOverlap = Math.min(mBox.maxZ, oBox.maxZ) - Math.max(mBox.minZ, oBox.minZ);
+          const oCenterX = (oBox.minX + oBox.maxX) / 2;
+          if (zOverlap > 2 && oCenterX > mCenterX && oBox.minX < mBox.maxX - 0.05) {
+            const shift = mBox.maxX - oBox.minX;
+            other.position = [
+              other.position[0] + shift * uX[0],
+              other.position[1],
+              other.position[2] + shift * uX[1],
+            ];
+            pushedQueueX.push(other);
+          }
+        }
+      }
+    }
+
+    // 2. Empuje en cadena a lo largo de +uZ (corrida sobre muro izquierdo -X) si el borde frontal-izquierdo topa con vecinos
+    if (deltaDCorner > 0) {
+      const pushEdgeZ = updatedTarget.depth / 2;
+      const armXMin = -updatedTarget.width / 2;
+      const armXMax = -updatedTarget.width / 2 + effLeftD;
+      const pushedQueueZ: CabinetType[] = [];
+
+      const candidatesZ = nextCabinets
+        .filter((other) => other.id !== targetId && hasVerticalOverlap(updatedTarget, other))
+        .map((other) => ({ cab: other, box: getLocalAABBInCornerFrame(other) }))
+        .filter(({ box }) => {
+          const xOverlap = Math.min(box.maxX, armXMax) - Math.max(box.minX, armXMin);
+          const centerZ = (box.minZ + box.maxZ) / 2;
+          return xOverlap > 2 && centerZ > 0 && box.minZ < pushEdgeZ - 0.05;
+        })
+        .sort((a, b) => a.box.minZ - b.box.minZ);
+
+      let currentPushZ = pushEdgeZ;
+      for (const { cab, box } of candidatesZ) {
+        const shift = currentPushZ - box.minZ;
+        if (shift > 0.05) {
+          cab.position = [
+            cab.position[0] + shift * uZ[0],
+            cab.position[1],
+            cab.position[2] + shift * uZ[1],
+          ];
+          currentPushZ = box.maxZ + shift;
+          pushedQueueZ.push(cab);
+        } else {
+          currentPushZ = Math.max(currentPushZ, box.maxZ);
+        }
+      }
+
+      let guardZ = 0;
+      while (pushedQueueZ.length > 0 && guardZ < 64) {
+        guardZ++;
+        const mover = pushedQueueZ.shift()!;
+        const mBox = getLocalAABBInCornerFrame(mover);
+        const mCenterZ = (mBox.minZ + mBox.maxZ) / 2;
+        for (const other of nextCabinets) {
+          if (other.id === targetId || other.id === mover.id) continue;
+          if (!hasVerticalOverlap(mover, other)) continue;
+          const oBox = getLocalAABBInCornerFrame(other);
+          const xOverlap = Math.min(mBox.maxX, oBox.maxX) - Math.max(mBox.minX, oBox.minX);
+          const oCenterZ = (oBox.minZ + oBox.maxZ) / 2;
+          if (xOverlap > 2 && oCenterZ > mCenterZ && oBox.minZ < mBox.maxZ - 0.05) {
+            const shift = mBox.maxZ - oBox.minZ;
+            other.position = [
+              other.position[0] + shift * uZ[0],
+              other.position[1],
+              other.position[2] + shift * uZ[1],
+            ];
+            pushedQueueZ.push(other);
+          }
+        }
+      }
+    }
+
     return nextCabinets;
   }
 
-  const oldWidth = target.width;
-  const newWidth = updates.width;
-  const deltaW = newWidth - oldWidth;
+  const isPeninsulaTarget = Boolean(target.isPeninsulaConnector || updatedTarget.isPeninsulaConnector);
+  let deltaW = 0;
+  let u: [number, number];
 
-  const rot = target.rotation || 0;
-  const cos = Math.cos(rot);
-  const sin = Math.sin(rot);
-  const u: [number, number] = [cos, -sin];
+  if (isPeninsulaTarget) {
+    const oldFrame = getPeninsulaConnectorFrame(target);
+    const newFrame = getPeninsulaConnectorFrame(updatedTarget);
+    const isOldRotated = oldFrame.mode !== 'corner_blind';
+    const isNewRotated = newFrame.mode !== 'corner_blind';
+    const modeOrientationChanged = isOldRotated !== isNewRotated;
+
+    if (updates.width === undefined && !modeOrientationChanged) {
+      return nextCabinets;
+    }
+
+    const oldSpan = isOldRotated ? (target.depth || 60) : target.width;
+    const newSpan = isNewRotated ? (updatedTarget.depth || 60) : updatedTarget.width;
+    const oldDepthFromWall = isOldRotated ? target.width : (target.depth || 60);
+    const newDepthFromWall = isNewRotated ? updatedTarget.width : (updatedTarget.depth || 60);
+    const deltaDepthFromWall = newDepthFromWall - oldDepthFromWall;
+
+    // Mantener la cara trasera del conector rasante al muro si cambia su profundidad efectiva respecto al muro
+    if (
+      deltaDepthFromWall !== 0 &&
+      updates.depth === undefined &&
+      (!updates.position || updates.position[0] === undefined || updates.position[2] === undefined)
+    ) {
+      updatedTarget.position = [
+        updatedTarget.position[0] + (deltaDepthFromWall / 2) * newFrame.uOut[0],
+        updatedTarget.position[1],
+        updatedTarget.position[2] + (deltaDepthFromWall / 2) * newFrame.uOut[1],
+      ];
+    }
+
+    deltaW = newSpan - oldSpan;
+    if (deltaW === 0) {
+      return nextCabinets;
+    }
+    u = newFrame.uRight;
+  } else {
+    // If width is NOT changing, return updated list
+    if (updates.width === undefined || updates.width === target.width) {
+      return nextCabinets;
+    }
+
+    const oldWidth = target.width;
+    const newWidth = updates.width;
+    deltaW = newWidth - oldWidth;
+
+    const rot = target.rotation || 0;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    u = [cos, -sin];
+  }
 
   // Build left chain (all continuous neighbors to the left)
   const leftChain: CabinetType[] = [];
@@ -747,6 +1059,120 @@ const initialRoomConfig: RoomConfig = {
 
 const initialWalls = generateWallsFromRoom(initialRoomConfig);
 
+const SEQUENCED_OPEN_DELAY_MS = 600;
+
+interface PendingOpenEntry {
+  timer: ReturnType<typeof setTimeout>;
+  elementKeys: string[];
+}
+
+const pendingOpenTimers = new Map<string, PendingOpenEntry>();
+const closingElementUntilMs = new Map<string, number>();
+
+function cancelPendingOpen(cabinetId: string) {
+  const existing = pendingOpenTimers.get(cabinetId);
+  if (existing) {
+    clearTimeout(existing.timer);
+    pendingOpenTimers.delete(cabinetId);
+  }
+}
+
+function recordClosingElements(cabinetId: string, elementKeys: string[], now: number) {
+  const until = now + SEQUENCED_OPEN_DELAY_MS;
+  for (const key of elementKeys) {
+    closingElementUntilMs.set(`${cabinetId}::${key}`, until);
+  }
+}
+
+function getRemainingConflictingCloseMs(
+  cabinets: CabinetType[],
+  targetCabinetId: string,
+  targetElementKeys: string[],
+  socleHeight: number,
+  now: number
+): number {
+  let maxRemaining = 0;
+  const activeClosingByCabinet = new Map<string, string[]>();
+
+  for (const [entryKey, until] of closingElementUntilMs.entries()) {
+    if (until <= now) {
+      closingElementUntilMs.delete(entryKey);
+      continue;
+    }
+    const sepIdx = entryKey.indexOf('::');
+    if (sepIdx === -1) continue;
+    const cabId = entryKey.slice(0, sepIdx);
+    const elKey = entryKey.slice(sepIdx + 2);
+    if (cabId === targetCabinetId) continue;
+    const list = activeClosingByCabinet.get(cabId) || [];
+    list.push(elKey);
+    activeClosingByCabinet.set(cabId, list);
+  }
+
+  for (const [otherCabId, otherKeys] of activeClosingByCabinet.entries()) {
+    if (doCabinetElementSetsOverlap(cabinets, targetCabinetId, targetElementKeys, otherCabId, otherKeys, socleHeight)) {
+      for (const elKey of otherKeys) {
+        const until = closingElementUntilMs.get(`${otherCabId}::${elKey}`) || 0;
+        const remaining = until - now;
+        if (remaining > maxRemaining) {
+          maxRemaining = remaining;
+        }
+      }
+    }
+  }
+
+  return maxRemaining;
+}
+
+function cancelConflictingPendingOpens(
+  cabinets: CabinetType[],
+  targetCabinetId: string,
+  targetElementKeys: string[],
+  socleHeight: number
+) {
+  for (const [otherCabId, pending] of Array.from(pendingOpenTimers.entries())) {
+    if (otherCabId === targetCabinetId) continue;
+    if (
+      doCabinetElementSetsOverlap(
+        cabinets,
+        targetCabinetId,
+        targetElementKeys,
+        otherCabId,
+        pending.elementKeys,
+        socleHeight
+      )
+    ) {
+      cancelPendingOpen(otherCabId);
+    }
+  }
+}
+
+function applyCloseElementsToCabinet(cab: CabinetType, keysToClose: string[]): { updated: CabinetType; closedKeys: string[] } {
+  const nextOpenElements: Record<string, boolean> = { ...(cab.openElements || {}) };
+  if (cab.isOpen) {
+    for (const key of getOpenableElementKeys(cab)) {
+      if (nextOpenElements[key] === undefined) {
+        nextOpenElements[key] = true;
+      }
+    }
+  }
+  const closedKeys: string[] = [];
+  for (const key of keysToClose) {
+    for (const expandedKey of expandCoupledCloseKeys(cab, key)) {
+      nextOpenElements[expandedKey] = false;
+      closedKeys.push(expandedKey);
+    }
+  }
+  return {
+    updated: {
+      ...cab,
+      isOpen: false,
+      openElements: nextOpenElements,
+    },
+    closedKeys,
+  };
+}
+
 export const useKitchenStore = create<KitchenState>((set, get) => {
   const saveSnapshot = (state: KitchenState) => {
     const snapshot = {
@@ -791,8 +1217,11 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   draggingArchElementId: null,
   draggingCabinetId: null,
   draggingWallId: null,
+  draggingAuxCountertopId: null,
   countertopConfig: DEFAULT_COUNTERTOP_CONFIG,
   islandBackConfig: DEFAULT_ISLAND_BACK_CONFIG,
+  auxiliaryCountertops: [],
+  activeAuxCountertopId: null,
   qstoneCatalog: DEFAULT_QSTONE_CATALOG,
   handleConfig: DEFAULT_HANDLE_CONFIG,
   activeDecoWallId: null,
@@ -800,6 +1229,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   setActiveDecoWallId: (id) => set({ activeDecoWallId: id }),
   setIsWallDecoTabOpen: (isOpen) => set({ isWallDecoTabOpen: isOpen }),
   golaIncompatibilityAlert: null,
+  auxIslandFlushAlert: null,
   mepPoints: [],
   activeMepId: null,
   showMep: true,
@@ -1015,7 +1445,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         v === 'tall_oven_micro' ||
         v === 'tall_oven_vent' ||
         v === 'tall_microwave_niche';
-      const finalWidth = isSingleDoorVariant(cabinet.variant)
+      const finalWidth = !cabinet.isPeninsulaConnector && isSingleDoorVariant(cabinet.variant)
         ? Math.min(cabinet.width, 60)
         : cabinet.width;
       const constrainedPos = constrainInsideRoomAndWalls(
@@ -1046,7 +1476,12 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       const history = saveSnapshot(state);
       const newId = `cab_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
-      const walls = state.walls || [];
+      const effectiveWalls =
+        state.walls && state.walls.length > 0
+          ? state.walls
+          : state.roomConfig?.vertices && state.roomConfig.vertices.length >= 3
+          ? generateWallsFromRoom(state.roomConfig)
+          : [];
       const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
 
       const posX = Array.isArray(targetCab.position) ? targetCab.position[0] : 0;
@@ -1057,29 +1492,108 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       const rot = targetCab.rotation || 0;
       const cos = Math.cos(rot);
       const sin = Math.sin(rot);
-      const stepDist = widthInCm + 2;
+      // En Three.js (rotation.y = rot): eje local +X (derecha) = [cos, -sin], frente +Z = [sin, cos]
+      const rightX = cos;
+      const rightZ = -sin;
+      const frontX = sin;
+      const frontZ = cos;
 
-      const rawPos: [number, number, number] = [
-        posX + cos * stepDist,
-        posY,
-        posZ + sin * stepDist,
-      ];
+      const tryPlacement = (
+        candidatePos: [number, number, number],
+        candidateRot: number
+      ): { position: [number, number, number]; rotation: number } | null => {
+        const constrained = constrainInsideRoomAndWalls(
+          candidatePos,
+          candidateRot,
+          targetCab.width,
+          targetCab.depth,
+          targetCab.height,
+          effectiveWalls,
+          roomPoly,
+          state.architecturalElements
+        );
+        const valid = isCandidateValid(
+          {
+            position: constrained,
+            width: targetCab.width,
+            depth: targetCab.depth,
+            height: targetCab.height,
+            rotation: candidateRot,
+            type: targetCab.type,
+          },
+          state.cabinets,
+          effectiveWalls,
+          null,
+          roomPoly,
+          state.architecturalElements
+        );
+        return valid ? { position: constrained, rotation: candidateRot } : null;
+      };
 
-      const constrainedPos = constrainInsideRoomAndWalls(
-        rawPos,
-        rot,
-        targetCab.width,
-        targetCab.depth,
-        targetCab.height,
-        walls,
-        roomPoly,
-        state.architecturalElements
-      );
+      let chosen: { position: [number, number, number]; rotation: number } | null = null;
+
+      // 1. Intentar adosar a ras a la derecha, luego a la izquierda, y en huecos libres sobre la misma corrida
+      const lateralSteps = [1, -1, 2, -2, 3, -3, 4, -4];
+      for (const mult of lateralSteps) {
+        const dist = widthInCm * mult;
+        const attempt = tryPlacement(
+          [posX + rightX * dist, posY, posZ + rightZ * dist],
+          rot
+        );
+        if (attempt) {
+          chosen = attempt;
+          break;
+        }
+      }
+
+      // 2. Si no hubo espacio contiguo en la misma línea, buscar cualquier vano libre en la cocina manteniendo la altura Y
+      if (!chosen) {
+        const smart = findSmartWallPlacement(
+          {
+            type: targetCab.type,
+            variant: targetCab.variant || '1_door',
+            name: 'Módulo',
+            width: targetCab.width,
+            height: targetCab.height,
+            depth: targetCab.depth,
+            defaultY: posY,
+          },
+          state.cabinets,
+          effectiveWalls,
+          state.roomConfig?.vertices || [],
+          state.architecturalElements
+        );
+        chosen = tryPlacement(smart.position, smart.rotation);
+      }
+
+      // 3. Fallback extremo si la cocina está 100% saturada: desplazar hacia el frente/interior para no quedar oculto exactamente encima del original
+      if (!chosen) {
+        const forwardShift = Math.min(35, Math.max(20, targetCab.depth * 0.6));
+        const fallbackRaw: [number, number, number] = [
+          posX + frontX * forwardShift + rightX * 15,
+          posY,
+          posZ + frontZ * forwardShift + rightZ * 15,
+        ];
+        chosen = {
+          position: constrainInsideRoomAndWalls(
+            fallbackRaw,
+            rot,
+            targetCab.width,
+            targetCab.depth,
+            targetCab.height,
+            effectiveWalls,
+            roomPoly,
+            state.architecturalElements
+          ),
+          rotation: rot,
+        };
+      }
 
       const duplicatedCab: CabinetType = {
         ...JSON.parse(JSON.stringify(targetCab)),
         id: newId,
-        position: constrainedPos,
+        position: chosen.position,
+        rotation: chosen.rotation,
       };
 
       const newCabList = [...state.cabinets, duplicatedCab];
@@ -1108,11 +1622,12 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
     }),
   setActiveCabinet: (id) =>
     set((state) => {
-      if (state.activeCabinetId === id && (!id || (!state.activeArchElementId && !state.activeWallId))) return state;
+      if (state.activeCabinetId === id && (!id || (!state.activeArchElementId && !state.activeWallId && !state.activeAuxCountertopId))) return state;
       return {
         activeCabinetId: id,
         activeArchElementId: id ? null : state.activeArchElementId,
         activeWallId: id ? null : state.activeWallId,
+        activeAuxCountertopId: id ? null : state.activeAuxCountertopId,
       };
     }),
   addArchitecturalElement: (el) =>
@@ -1131,13 +1646,17 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       const history = saveSnapshot(state);
       const effectiveWalls = state.walls && state.walls.length > 0 ? state.walls : (state.roomConfig?.vertices && state.roomConfig.vertices.length >= 3 ? state.roomConfig.vertices.map((v, i, arr) => {
          const next = arr[(i + 1) % arr.length];
-         return { id: `wall_v_${i}`, start: [v.x, v.y], end: [next.x, next.y], thickness: 20, height: 240 };
+         return { id: `wall_v_${i}`, start: [v.x, v.y] as [number, number], end: [next.x, next.y] as [number, number], thickness: state.roomConfig?.wallThickness || 20, height: state.roomConfig?.wallHeight || 240 };
       }) : []);
 
+      const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
       const architecturalElements = state.architecturalElements.map((el) => {
         if (el.id !== id) return el;
         const merged = { ...el, ...updates };
-        const wall = effectiveWalls.find((w) => w.id === merged.wallId) || effectiveWalls[0];
+        const wall =
+          effectiveWalls.find(
+            (w) => w.id === merged.wallId || `wall_${w.id}` === merged.wallId || w.id === `wall_${merged.wallId}`
+          ) || effectiveWalls[0];
         const wallMaxH = wall?.height || 240;
 
         // Validar y limitar altura y elevación para que nunca sobresalga del muro
@@ -1148,7 +1667,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           merged.elevation = Math.max(0, wallMaxH - merged.height);
         }
 
-        if (updates.offset !== undefined && updates.position === undefined) {
+        if ((updates.offset !== undefined || updates.width !== undefined) && updates.position === undefined) {
           if (wall) {
              const [x1, z1] = wall.start;
              const [x2, z2] = wall.end;
@@ -1156,7 +1675,14 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
              if (wLen >= 10) {
                const uX = (x2 - x1) / wLen;
                const uZ = (z2 - z1) / wLen;
-               const sClamped = Math.max(merged.width / 2 + 2, Math.min(wLen - merged.width / 2 - 2, updates.offset + wLen / 2));
+               const span = getWallInteriorSpan(wall, effectiveWalls, roomPoly);
+               const sMin = span.sInnerStart + merged.width / 2;
+               const sMax = span.sInnerEnd - merged.width / 2;
+               const rawOffset = updates.offset !== undefined ? updates.offset : (merged.offset || 0);
+               const sClamped =
+                 sMin >= sMax
+                   ? (span.sInnerStart + span.sInnerEnd) / 2
+                   : Math.max(sMin, Math.min(sMax, rawOffset + wLen / 2));
                const pX = x1 + sClamped * uX;
                const pZ = z1 + sClamped * uZ;
                merged.offset = sClamped - wLen / 2;
@@ -1186,11 +1712,12 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   })),
   setActiveArchElement: (id) =>
     set((state) => {
-      if (state.activeArchElementId === id && (!id || (!state.activeCabinetId && !state.activeWallId))) return state;
+      if (state.activeArchElementId === id && (!id || (!state.activeCabinetId && !state.activeWallId && !state.activeAuxCountertopId))) return state;
       return {
         activeArchElementId: id,
         activeCabinetId: id ? null : state.activeCabinetId,
         activeWallId: id ? null : state.activeWallId,
+        activeAuxCountertopId: id ? null : state.activeAuxCountertopId,
       };
     }),
   moveArchElementTransient: (id, updates) =>
@@ -1220,6 +1747,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   setSocleFinish: (finish) => set((state) => ({ history: saveSnapshot(state), socleFinish: finish })),
   setSocleHeight: (height) => set((state) => ({ history: saveSnapshot(state), socleHeight: height })),
   setGolaIncompatibilityAlert: (alert) => set({ golaIncompatibilityAlert: alert }),
+  setAuxIslandFlushAlert: (alert) => set({ auxIslandFlushAlert: alert }),
   setGolaSystem: (system) => {
     const state = useKitchenStore.getState();
     if (system !== 'none' && state.countertopConfig.enabled && (state.countertopConfig.regruesoCm || 0) > 0) {
@@ -1267,7 +1795,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         v === 'tall_oven_vent' ||
         v === 'tall_microwave_niche';
 
-      if (targetCab && isSingleDoorVariant(targetCab.variant)) {
+      const nextVariant = updates.variant ?? targetCab?.variant;
+      if (targetCab && !targetCab.isPeninsulaConnector && isSingleDoorVariant(nextVariant)) {
         if (updates.width !== undefined && updates.width > 60) {
           updates.width = 60;
         }
@@ -1352,14 +1881,40 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             : []);
       const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
 
+      const peninsulaWingIds = new Set<string>();
+      for (const w of detectPeninsulaWings(resolved)) {
+        w.wingCabinetIds.forEach((wid) => peninsulaWingIds.add(wid));
+      }
+
       const aligned = resolved.map((c) => {
-        // Enforce flush wall alignment for wall cabinets (muebles aéreos) or when depth was modified on a wall-bound cabinet
-        if (effectiveWalls.length > 0 && (c.type === 'wall' || (c.id === id && updates.depth !== undefined && (c.type === 'base' || c.type === 'tall' || c.variant === 'deco_hood')))) {
+        // Si un mueble base regular se acopla en el ala de una península, promoverlo a comportamiento isla/península
+        if (
+          c.id === id &&
+          c.type === 'base' &&
+          !c.isPeninsulaConnector &&
+          !c.variant?.startsWith('corner_') &&
+          updates.position !== undefined &&
+          peninsulaWingIds.has(c.id)
+        ) {
+          return { ...c, type: 'island' as const };
+        }
+
+        // Enforce flush wall alignment ONLY on the updated cabinet when it is a wall cabinet or when depth was modified on a wall-bound cabinet
+        if (
+          effectiveWalls.length > 0 &&
+          c.id === id &&
+          !peninsulaWingIds.has(c.id) &&
+          !(c.isPeninsulaConnector && c.peninsulaConnectorMode !== 'corner_blind') &&
+          c.variant !== 'corner_l' &&
+          c.variant !== 'base_corner_l' &&
+          (c.type === 'wall' || (updates.depth !== undefined && (c.type === 'base' || c.type === 'tall' || c.variant === 'deco_hood')))
+        ) {
           let bestWall: any = null;
           let bestDist = Infinity;
           let bestS = 0;
           let bestNormal: [number, number] = [0, 1];
           let bestWallLen = 0;
+          let alreadyFlush = false;
 
           const cabSin = Math.sin(c.rotation || 0);
           const cabCos = Math.cos(c.rotation || 0);
@@ -1379,6 +1934,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
             const isInteriorWall = Boolean(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)));
             const candidateDirs = isInteriorWall ? [1, -1] : [1];
+            const wallThick = w.thickness || state.roomConfig?.wallThickness || 20;
+            const expectedFlush = wallThick / 2 + c.depth / 2;
 
             const s = (c.position[0] - x1) * uX + (c.position[2] - z1) * uZ;
             const sClamped = Math.max(c.width / 2 + 0.5, Math.min(wallLen - c.width / 2 - 0.5, s));
@@ -1391,6 +1948,20 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
               const curNZ = nZ * dir;
 
               const dot = curNX * cabSin + curNZ * cabCos;
+              if (updates.depth !== undefined && dot <= 0.7) {
+                continue;
+              }
+              const normDist = (c.position[0] - x1) * curNX + (c.position[2] - z1) * curNZ;
+              if (
+                updates.depth === undefined &&
+                dot > 0.92 &&
+                s >= -1 &&
+                s <= wallLen + 1 &&
+                Math.abs(normDist - expectedFlush) <= 1.0
+              ) {
+                alreadyFlush = true;
+              }
+
               const penalty = dot > 0.4 ? 0 : 50;
 
               if (dist + penalty < bestDist) {
@@ -1403,7 +1974,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             }
           }
 
-          if (bestWall && bestDist < 120) {
+          if (!alreadyFlush && bestWall && bestDist < 120) {
             const wallThickness = bestWall.thickness || state.roomConfig?.wallThickness || 20;
             const flushDist = wallThickness / 2 + c.depth / 2;
             const uX = (bestWall.end[0] - bestWall.start[0]) / bestWallLen;
@@ -1412,11 +1983,27 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             const newZ = bestWall.start[1] + bestS * uZ + flushDist * bestNormal[1];
             const rot = Math.atan2(bestNormal[0], bestNormal[1]);
 
-            return {
-              ...c,
-              position: [newX, c.position[1], newZ] as [number, number, number],
+            // Validar que el re-anclaje al muro NO genere superposición con otro módulo del mismo nivel vertical
+            const candidateBox = getCabinetBox2D({
+              position: [newX, c.position[1], newZ],
+              width: c.width,
+              depth: c.depth,
+              height: c.height,
               rotation: rot,
-            };
+              type: c.type,
+            });
+            const wouldCollide = resolved.some((other) => {
+              if (other.id === c.id) return false;
+              return checkOBBCollision(candidateBox, getCabinetBox2D(other), 0.6).colliding;
+            });
+
+            if (!wouldCollide) {
+              return {
+                ...c,
+                position: [newX, c.position[1], newZ] as [number, number, number],
+                rotation: rot,
+              };
+            }
           }
         }
         return c;
@@ -1437,15 +2024,203 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       }));
       return { history, cabinets: clamped, countertopConfig: nextCountertopConfig };
     }),
-  setOpenElement: (id, elementKey, isOpen) =>
-    set((state) => ({
-      cabinets: state.cabinets.map((cab) => {
-        if (cab.id !== id) return cab;
-        const openElements = { ...(cab.openElements || {}) };
-        openElements[elementKey] = isOpen;
-        return { ...cab, openElements };
-      }),
-    })),
+  setOpenElement: (id, elementKey, isOpen) => {
+    const state = get();
+    const targetCab = state.cabinets.find((c) => c.id === id);
+    if (!targetCab) return;
+    const now = Date.now();
+    const socleH = state.socleHeight || 10;
+
+    if (!isOpen) {
+      cancelPendingOpen(id);
+      const { updated, closedKeys } = applyCloseElementsToCabinet(targetCab, [elementKey]);
+      recordClosingElements(id, closedKeys, now);
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => (cab.id === id ? updated : cab)),
+      }));
+      return;
+    }
+
+    const existingPending = pendingOpenTimers.get(id);
+    const mergedKeys = Array.from(new Set([...(existingPending?.elementKeys || []), elementKey]));
+    cancelConflictingPendingOpens(state.cabinets, id, mergedKeys, socleH);
+
+    const conflicts = findConflictingOpenElements(state.cabinets, id, mergedKeys, socleH);
+    const remainingCloseMs = getRemainingConflictingCloseMs(state.cabinets, id, mergedKeys, socleH, now);
+
+    if (conflicts.length === 0 && remainingCloseMs <= 0) {
+      cancelPendingOpen(id);
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id !== id) return cab;
+          const openElements = { ...(cab.openElements || {}) };
+          for (const key of mergedKeys) {
+            openElements[key] = true;
+          }
+          return { ...cab, openElements };
+        }),
+      }));
+      return;
+    }
+
+    if (conflicts.length > 0) {
+      const conflictMap = new Map(conflicts.map((c) => [c.cabinetId, c.elementKeys]));
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          const keysToClose = conflictMap.get(cab.id);
+          if (!keysToClose) return cab;
+          const { updated, closedKeys } = applyCloseElementsToCabinet(cab, keysToClose);
+          recordClosingElements(cab.id, closedKeys, now);
+          return updated;
+        }),
+      }));
+    }
+
+    const delayMs = conflicts.length > 0 ? SEQUENCED_OPEN_DELAY_MS : remainingCloseMs;
+    cancelPendingOpen(id);
+    const timer = setTimeout(() => {
+      pendingOpenTimers.delete(id);
+      const latest = get();
+      const latestTarget = latest.cabinets.find((c) => c.id === id);
+      if (!latestTarget) return;
+      const latestConflicts = findConflictingOpenElements(
+        latest.cabinets,
+        id,
+        mergedKeys,
+        latest.socleHeight || 10
+      );
+      const latestConflictMap = new Map(latestConflicts.map((c) => [c.cabinetId, c.elementKeys]));
+      const fireNow = Date.now();
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id === id) {
+            const openElements = { ...(cab.openElements || {}) };
+            for (const key of mergedKeys) {
+              openElements[key] = true;
+            }
+            return { ...cab, openElements };
+          }
+          const keysToClose = latestConflictMap.get(cab.id);
+          if (keysToClose) {
+            const { updated, closedKeys } = applyCloseElementsToCabinet(cab, keysToClose);
+            recordClosingElements(cab.id, closedKeys, fireNow);
+            return updated;
+          }
+          return cab;
+        }),
+      }));
+    }, delayMs);
+
+    pendingOpenTimers.set(id, { timer, elementKeys: mergedKeys });
+  },
+  setCabinetOpenElements: (id, openElements, isOpenFlag) => {
+    const state = get();
+    const targetCab = state.cabinets.find((c) => c.id === id);
+    if (!targetCab) return;
+    const now = Date.now();
+    const socleH = state.socleHeight || 10;
+
+    const keysToOpen = Object.entries(openElements)
+      .filter(([, open]) => Boolean(open))
+      .map(([key]) => key);
+    const keysToClose = Object.entries(openElements)
+      .filter(([, open]) => !open)
+      .map(([key]) => key);
+
+    if (keysToOpen.length === 0) {
+      cancelPendingOpen(id);
+      const { updated, closedKeys } = applyCloseElementsToCabinet(
+        targetCab,
+        keysToClose.length > 0 ? keysToClose : getOpenableElementKeys(targetCab)
+      );
+      recordClosingElements(id, closedKeys, now);
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) =>
+          cab.id === id
+            ? { ...updated, isOpen: false, openElements: { ...updated.openElements, ...openElements } }
+            : cab
+        ),
+      }));
+      return;
+    }
+
+    cancelConflictingPendingOpens(state.cabinets, id, keysToOpen, socleH);
+
+    const conflicts = findConflictingOpenElements(state.cabinets, id, keysToOpen, socleH);
+    const remainingCloseMs = getRemainingConflictingCloseMs(state.cabinets, id, keysToOpen, socleH, now);
+
+    if (conflicts.length === 0 && remainingCloseMs <= 0) {
+      cancelPendingOpen(id);
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id !== id) return cab;
+          return {
+            ...cab,
+            isOpen: isOpenFlag ?? true,
+            openElements: { ...(cab.openElements || {}), ...openElements },
+          };
+        }),
+      }));
+      return;
+    }
+
+    if (conflicts.length > 0 || keysToClose.length > 0) {
+      const conflictMap = new Map(conflicts.map((c) => [c.cabinetId, c.elementKeys]));
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id === id && keysToClose.length > 0) {
+            const { updated, closedKeys } = applyCloseElementsToCabinet(cab, keysToClose);
+            recordClosingElements(cab.id, closedKeys, now);
+            return updated;
+          }
+          const otherClose = conflictMap.get(cab.id);
+          if (otherClose) {
+            const { updated, closedKeys } = applyCloseElementsToCabinet(cab, otherClose);
+            recordClosingElements(cab.id, closedKeys, now);
+            return updated;
+          }
+          return cab;
+        }),
+      }));
+    }
+
+    const delayMs = conflicts.length > 0 ? SEQUENCED_OPEN_DELAY_MS : remainingCloseMs;
+    cancelPendingOpen(id);
+    const timer = setTimeout(() => {
+      pendingOpenTimers.delete(id);
+      const latest = get();
+      const latestTarget = latest.cabinets.find((c) => c.id === id);
+      if (!latestTarget) return;
+      const latestConflicts = findConflictingOpenElements(
+        latest.cabinets,
+        id,
+        keysToOpen,
+        latest.socleHeight || 10
+      );
+      const latestConflictMap = new Map(latestConflicts.map((c) => [c.cabinetId, c.elementKeys]));
+      const fireNow = Date.now();
+      set((s) => ({
+        cabinets: s.cabinets.map((cab) => {
+          if (cab.id === id) {
+            return {
+              ...cab,
+              isOpen: isOpenFlag ?? true,
+              openElements: { ...(cab.openElements || {}), ...openElements },
+            };
+          }
+          const otherClose = latestConflictMap.get(cab.id);
+          if (otherClose) {
+            const { updated, closedKeys } = applyCloseElementsToCabinet(cab, otherClose);
+            recordClosingElements(cab.id, closedKeys, fireNow);
+            return updated;
+          }
+          return cab;
+        }),
+      }));
+    }, delayMs);
+
+    pendingOpenTimers.set(id, { timer, elementKeys: keysToOpen });
+  },
   setRoomPlannerOpen: (open) => set({ isRoomPlannerOpen: open }),
   setRoomConfig: (config) => {
     const generatedWalls = generateWallsFromRoom(config);
@@ -2125,6 +2900,43 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
     return {};
   }),
 
+  addAuxiliaryCountertop: (shape, targetRunId = null) => {
+    const existing = get().auxiliaryCountertops || [];
+    const created = createDefaultAuxiliaryCountertop(shape, targetRunId, existing.length);
+    set((state) => ({
+      auxiliaryCountertops: [...(state.auxiliaryCountertops || []), created],
+      activeAuxCountertopId: created.id,
+      activeCabinetId: null,
+      activeArchElementId: null,
+      activeWallId: null,
+      toolMode: 'select',
+    }));
+    return created.id;
+  },
+  updateAuxiliaryCountertop: (id, updates) =>
+    set((state) => ({
+      auxiliaryCountertops: (state.auxiliaryCountertops || []).map((item) =>
+        item.id === id ? { ...item, ...updates } : item
+      ),
+    })),
+  removeAuxiliaryCountertop: (id) =>
+    set((state) => ({
+      auxiliaryCountertops: (state.auxiliaryCountertops || []).filter((item) => item.id !== id),
+      activeAuxCountertopId: state.activeAuxCountertopId === id ? null : state.activeAuxCountertopId,
+    })),
+  setActiveAuxCountertopId: (id) =>
+    set((state) => ({
+      activeAuxCountertopId: id,
+      activeCabinetId: id ? null : state.activeCabinetId,
+      activeArchElementId: id ? null : state.activeArchElementId,
+      activeWallId: id ? null : state.activeWallId,
+    })),
+  setDraggingAuxCountertopId: (id) =>
+    set((state) => ({
+      history: id && !state.draggingAuxCountertopId ? saveSnapshot(state) : state.history,
+      draggingAuxCountertopId: id,
+    })),
+
   resetKitchen: () => {
     const defaultRoom: RoomConfig = {
       type: 'rectangular',
@@ -2140,23 +2952,42 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       architecturalElements: [],
       activeArchElementId: null,
       draggingArchElementId: null,
+      draggingCabinetId: null,
+      draggingWallId: null,
+      draggingAuxCountertopId: null,
       walls: defaultWalls,
       roomConfig: defaultRoom,
       wallColor: '#E2E8F0',
       floorType: 'ceramic_white_60x60',
+      spaceDecoration: {
+        floorZones: [
+          { id: 'floor_zone_1', name: 'Zona Principal / Completa', areaPercentage: 100 }
+        ],
+        wallDecorations: {},
+      },
+      activeDecoWallId: null,
+      isWallDecoTabOpen: false,
       toolMode: 'select',
       viewMode: '3d',
       showSocle: false,
+      socleFinish: 'aluminum',
+      socleHeight: 10,
       golaSystem: 'none',
+      golaIncompatibilityAlert: null,
+      auxIslandFlushAlert: null,
       drawingStart: null,
       countertopConfig: DEFAULT_COUNTERTOP_CONFIG,
       islandBackConfig: DEFAULT_ISLAND_BACK_CONFIG,
+      auxiliaryCountertops: [],
+      activeAuxCountertopId: null,
       handleConfig: DEFAULT_HANDLE_CONFIG,
       mepPoints: [],
       activeMepId: null,
       showMep: true,
       showMepClashes: true,
       showMepDimensions: true,
+      history: [],
+      future: [],
     });
   },
 };

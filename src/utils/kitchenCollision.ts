@@ -1,5 +1,183 @@
 import { CabinetType, ArchitecturalElement } from '../store/kitchenStore';
 
+export function isCornerBlindVariant(variant?: string): boolean {
+  if (!variant) return false;
+  return (
+    variant === 'corner_blind' ||
+    variant.startsWith('corner_blind_') ||
+    variant === 'wall_corner_blind' ||
+    variant.startsWith('wall_corner_blind_')
+  );
+}
+
+export function getCornerFillerDims(cab?: {
+  cornerFillerFront?: number;
+  cornerFillerReturn?: number;
+}): { frontCm: number; returnCm: number } {
+  const rawFront = cab?.cornerFillerFront;
+  const rawReturn = cab?.cornerFillerReturn;
+  const frontCm =
+    typeof rawFront === 'number' && Number.isFinite(rawFront) && rawFront >= 2
+      ? Math.min(20, Math.round(rawFront * 10) / 10)
+      : 5.0;
+  const returnCm =
+    typeof rawReturn === 'number' && Number.isFinite(rawReturn) && rawReturn >= 2
+      ? Math.min(20, Math.round(rawReturn * 10) / 10)
+      : 5.0;
+  return { frontCm, returnCm };
+}
+
+export function normalizeAngleRad(rad: number): number {
+  const twoPi = Math.PI * 2;
+  return ((rad % twoPi) + twoPi) % twoPi;
+}
+
+export function getPeninsulaConnectorFrame(conn: CabinetType): {
+  mode: 'exterior_door' | 'exterior_open' | 'corner_blind';
+  backSide: 'left' | 'right';
+  wallRot: number;
+  uOut: [number, number];
+  uRight: [number, number];
+  islandRot: number;
+  computeIslandDockPos: (cabWidth: number, cabDepth: number, defaultY: number) => [number, number, number];
+} {
+  const mode: 'exterior_door' | 'exterior_open' | 'corner_blind' =
+    conn.peninsulaConnectorMode || (isCornerBlindVariant(conn.variant) ? 'corner_blind' : 'exterior_door');
+  const backSide: 'left' | 'right' =
+    conn.peninsulaBackSide || (conn.variant === 'corner_blind_left' ? 'left' : 'right');
+  const rawRot = conn.rotation || 0;
+  const wallRot =
+    mode === 'corner_blind'
+      ? normalizeAngleRad(rawRot)
+      : normalizeAngleRad(rawRot - (backSide === 'left' ? -Math.PI / 2 : Math.PI / 2));
+
+  const uOut: [number, number] = [Math.sin(wallRot), Math.cos(wallRot)];
+  const uRight: [number, number] = [Math.cos(wallRot), -Math.sin(wallRot)];
+  // Trasera de la península (-Z del módulo isla) mirando hacia backSide (+uRight si right, -uRight si left)
+  const islandRot =
+    backSide === 'right'
+      ? normalizeAngleRad(wallRot - Math.PI / 2)
+      : normalizeAngleRad(wallRot + Math.PI / 2);
+
+  const computeIslandDockPos = (
+    cabWidth: number,
+    cabDepth: number,
+    defaultY: number
+  ): [number, number, number] => {
+    if (mode === 'corner_blind') {
+      const { returnCm } = getCornerFillerDims(conn);
+      const isRight = backSide === 'right';
+      const localBlindOffsetX = isRight
+        ? conn.width / 2 - cabDepth / 2
+        : -conn.width / 2 + cabDepth / 2;
+      const dockLocalZ = conn.depth / 2 + returnCm + cabWidth / 2;
+      return [
+        conn.position[0] + localBlindOffsetX * uRight[0] + dockLocalZ * uOut[0],
+        defaultY,
+        conn.position[2] + localBlindOffsetX * uRight[1] + dockLocalZ * uOut[1],
+      ];
+    }
+    const dockOutDist = (conn.width + cabWidth) / 2;
+    const backDirSign = backSide === 'right' ? 1 : -1;
+    const backAlignShift = ((conn.depth - cabDepth) / 2) * backDirSign;
+    return [
+      conn.position[0] + dockOutDist * uOut[0] + backAlignShift * uRight[0],
+      defaultY,
+      conn.position[2] + dockOutDist * uOut[1] + backAlignShift * uRight[1],
+    ];
+  };
+
+  return { mode, backSide, wallRot, uOut, uRight, islandRot, computeIslandDockPos };
+}
+
+export interface PeninsulaConnectorWingMatch {
+  connector: CabinetType;
+  frame: ReturnType<typeof getPeninsulaConnectorFrame>;
+  wingCabinetIds: Set<string>;
+}
+
+/**
+ * Identifica las alas de península conectadas ortogonalmente a un módulo Conexión Base Península.
+ * Reconoce tanto módulos `island` como módulos `base` que continúen el ala de la península.
+ */
+export function detectPeninsulaWings(cabinets: CabinetType[]): PeninsulaConnectorWingMatch[] {
+  const connectors = cabinets.filter((c) => c.isPeninsulaConnector);
+  if (connectors.length === 0) return [];
+
+  const candidates = cabinets.filter(
+    (c) =>
+      (c.type === 'island' || c.type === 'base') &&
+      !c.isPeninsulaConnector &&
+      !c.variant?.startsWith('deco_')
+  );
+
+  const matches: PeninsulaConnectorWingMatch[] = [];
+
+  for (const conn of connectors) {
+    const frame = getPeninsulaConnectorFrame(conn);
+    const wingIds = new Set<string>();
+    const penCos = Math.cos(frame.islandRot);
+    const penSin = Math.sin(frame.islandRot);
+
+    const aligned = candidates.filter((c) => {
+      const diffRot = Math.abs((c.rotation || 0) - frame.islandRot);
+      return Math.cos(diffRot) > 0.92;
+    });
+
+    const queue: CabinetType[] = [];
+    for (const c of aligned) {
+      const expectedDock = frame.computeIslandDockPos(c.width, c.depth || 60, c.position[1]);
+      const dx = c.position[0] - expectedDock[0];
+      const dz = c.position[2] - expectedDock[2];
+      const alongOut = dx * frame.uOut[0] + dz * frame.uOut[1];
+      const alongRight = dx * frame.uRight[0] + dz * frame.uRight[1];
+      const maxPerpTol = Math.max(25, Math.abs((conn.depth || 60) - (c.depth || 60)) + 15);
+      if (Math.abs(alongOut) <= 12 && Math.abs(alongRight) <= maxPerpTol) {
+        wingIds.add(c.id);
+        queue.push(c);
+      }
+    }
+
+    const getFlanks = (cab: CabinetType) => {
+      const halfW = cab.width / 2;
+      const halfD = (cab.depth || 60) / 2;
+      const left: [number, number] = [cab.position[0] - halfW * penCos, cab.position[2] + halfW * penSin];
+      const right: [number, number] = [cab.position[0] + halfW * penCos, cab.position[2] - halfW * penSin];
+      const frontLeft: [number, number] = [left[0] + halfD * penSin, left[1] + halfD * penCos];
+      const frontRight: [number, number] = [right[0] + halfD * penSin, right[1] + halfD * penCos];
+      const backLeft: [number, number] = [left[0] - halfD * penSin, left[1] - halfD * penCos];
+      const backRight: [number, number] = [right[0] - halfD * penSin, right[1] - halfD * penCos];
+      return { left, right, frontLeft, frontRight, backLeft, backRight };
+    };
+
+    const ptDist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      const fA = getFlanks(curr);
+      for (const other of aligned) {
+        if (wingIds.has(other.id)) continue;
+        const fB = getFlanks(other);
+        const adjacent =
+          ptDist(fA.right, fB.left) < 6 ||
+          ptDist(fA.left, fB.right) < 6 ||
+          ptDist(fA.frontRight, fB.frontLeft) < 6 ||
+          ptDist(fA.frontLeft, fB.frontRight) < 6 ||
+          ptDist(fA.backRight, fB.backLeft) < 6 ||
+          ptDist(fA.backLeft, fB.backRight) < 6;
+        if (adjacent) {
+          wingIds.add(other.id);
+          queue.push(other);
+        }
+      }
+    }
+
+    matches.push({ connector: conn, frame, wingCabinetIds: wingIds });
+  }
+
+  return matches;
+}
+
 export interface Box2D {
   corners: [number, number][]; // 4 corners in XZ
   center: [number, number];
@@ -42,12 +220,12 @@ export function getCabinetBox2D(
 
   const corners: [number, number][] = localCorners.map(([lx, lz]) => [
     cx + lx * cos + lz * sin,
-    cz + lx * sin - lz * cos,
+    cz - lx * sin + lz * cos,
   ]);
 
   const axes: [number, number][] = [
-    [cos, sin],
-    [-sin, cos],
+    [cos, -sin],
+    [sin, cos],
   ];
 
   const cy = Number(cab.position?.[1]) || (height / 2);
@@ -98,12 +276,12 @@ export function getWallBox2D(wall: {
 
   const corners: [number, number][] = localCorners.map(([lx, lz]) => [
     cx + lx * cos + lz * sin,
-    cz + lx * sin - lz * cos,
+    cz - lx * sin + lz * cos,
   ]);
 
   const axes: [number, number][] = [
-    [cos, sin],
-    [-sin, cos],
+    [cos, -sin],
+    [sin, cos],
   ];
 
   return {
@@ -170,6 +348,124 @@ export function getWallInwardNormal(
   return [nX, nZ];
 }
 
+export interface WallInteriorSpan {
+  sInnerStart: number;
+  sInnerEnd: number;
+  innerLength: number;
+  wLen: number;
+  isStartOnLeft: boolean;
+}
+
+/**
+ * Calcula el tramo útil interior [sInnerStart, sInnerEnd] de un muro
+ * medido entre las caras interiores de los muros contiguos en sus extremos,
+ * e indica si `start` corresponde al extremo izquierdo visto desde el interior.
+ */
+export function getWallInteriorSpan(
+  wall: { id?: string; start: [number, number]; end: [number, number]; thickness?: number; isInterior?: boolean },
+  allWalls: Array<{ id?: string; start: [number, number]; end: [number, number]; thickness?: number; isInterior?: boolean }> = [],
+  roomPoly: [number, number][] = []
+): WallInteriorSpan {
+  const [x1, z1] = wall.start;
+  const [x2, z2] = wall.end;
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const wLen = Math.hypot(dx, dz);
+  if (wLen < 1) {
+    return { sInnerStart: 0, sInnerEnd: wLen, innerLength: wLen, wLen, isStartOnLeft: true };
+  }
+
+  const uX = dx / wLen;
+  const uZ = dz / wLen;
+  const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+  const tSelf = wall.thickness || 20;
+
+  // Visto desde el interior hacia la cara interior del muro (-n), la derecha del observador es (nZ, -nX).
+  // Si coincide con +u (start -> end), entonces start está a la izquierda y end a la derecha.
+  const isStartOnLeft = nZ * uX - nX * uZ >= 0;
+
+  const computeEndpointInset = (pt: [number, number], uDirX: number, uDirZ: number): number => {
+    let bestInset = 0;
+
+    for (const other of allWalls) {
+      if (wall.id && other.id && other.id === wall.id) continue;
+      const [ox1, oz1] = other.start;
+      const [ox2, oz2] = other.end;
+      const oLen = Math.hypot(ox2 - ox1, oz2 - oz1);
+      if (oLen < 1) continue;
+
+      const sameSeg =
+        (Math.hypot(ox1 - x1, oz1 - z1) < 0.5 && Math.hypot(ox2 - x2, oz2 - z2) < 0.5) ||
+        (Math.hypot(ox1 - x2, oz1 - z2) < 0.5 && Math.hypot(ox2 - x1, oz2 - z1) < 0.5);
+      if (sameSeg) continue;
+
+      const tOther = other.thickness || 20;
+      const distStart = Math.hypot(ox1 - pt[0], oz1 - pt[1]);
+      const distEnd = Math.hypot(ox2 - pt[0], oz2 - pt[1]);
+
+      if (distStart < 1.0 || distEnd < 1.0) {
+        // Dirección del muro vecino saliendo desde el vértice compartido
+        const vX = distStart < 1.0 ? (ox2 - ox1) / oLen : (ox1 - ox2) / oLen;
+        const vZ = distStart < 1.0 ? (oz2 - oz1) / oLen : (oz1 - oz2) / oLen;
+
+        // Solo si el muro vecino entra hacia el lado interior de este muro (esquina interior)
+        const dotInward = vX * nX + vZ * nZ;
+        if (dotInward > 0.05) {
+          const [onX, onZ] = getWallInwardNormal(ox1, oz1, ox2, oz2, roomPoly);
+          // Asegurar que la normal del vecino apunta hacia el interior de este muro (+uDir)
+          const otherNormalSign = onX * uDirX + onZ * uDirZ >= 0 ? 1 : -1;
+          const effOnX = onX * otherNormalSign;
+          const effOnZ = onZ * otherNormalSign;
+
+          // Intersección de ambas caras interiores:
+          // pt + (tSelf/2)*n + t*uDir = pt + (tOther/2)*effOn + k*v
+          const denom = uDirX * vZ - uDirZ * vX;
+          if (Math.abs(denom) > 1e-4) {
+            const dX = (tOther / 2) * effOnX - (tSelf / 2) * nX;
+            const dZ = (tOther / 2) * effOnZ - (tSelf / 2) * nZ;
+            const tIntersect = (dX * vZ - dZ * vX) / denom;
+            if (tIntersect > bestInset && tIntersect < wLen / 3) {
+              bestInset = tIntersect;
+            }
+          }
+        }
+      } else {
+        // Caso tabique interior cuyo extremo topa en el tramo intermedio de otro muro
+        const ouX = (ox2 - ox1) / oLen;
+        const ouZ = (oz2 - oz1) / oLen;
+        const sOther = (pt[0] - ox1) * ouX + (pt[1] - oz1) * ouZ;
+        if (sOther >= -1 && sOther <= oLen + 1) {
+          const projX = ox1 + sOther * ouX;
+          const projZ = oz1 + sOther * ouZ;
+          const distToLine = Math.hypot(pt[0] - projX, pt[1] - projZ);
+          if (distToLine < 1.0 && Math.abs(uDirX * ouX + uDirZ * ouZ) < 0.3) {
+            const inset = tOther / 2;
+            if (inset > bestInset && inset < wLen / 3) {
+              bestInset = inset;
+            }
+          }
+        }
+      }
+    }
+
+    return Math.round(bestInset * 100) / 100;
+  };
+
+  const startInset = computeEndpointInset([x1, z1], uX, uZ);
+  const endInset = computeEndpointInset([x2, z2], -uX, -uZ);
+
+  const sInnerStart = startInset;
+  const sInnerEnd = Math.max(sInnerStart + 10, wLen - endInset);
+
+  return {
+    sInnerStart,
+    sInnerEnd,
+    innerLength: Math.max(0, sInnerEnd - sInnerStart),
+    wLen,
+    isStartOnLeft,
+  };
+}
+
 export function getPillarBox2D(
   el: ArchitecturalElement,
   walls: any[] = [],
@@ -189,7 +485,9 @@ export function getPillarBox2D(
   let nX = 0;
   let nZ = 1;
 
-  const wall = el.wallId ? walls.find((w) => w.id === el.wallId) : null;
+  const wall = el.wallId
+    ? walls.find((w) => w.id === el.wallId || `wall_${w.id}` === el.wallId || w.id === `wall_${el.wallId}`)
+    : null;
   if (wall) {
     const [x1, z1] = wall.start;
     const [x2, z2] = wall.end;
@@ -211,7 +509,8 @@ export function getPillarBox2D(
       const pWallZ = wMidZ + offset * uZ;
 
       const wallThick = wall.thickness || 20;
-      const shiftNormal = Math.max(0, (depth - wallThick) / 2);
+      // Anclado a la cara interior del muro: su cara trasera queda a ras de wallThick/2
+      const shiftNormal = wallThick / 2 + depth / 2;
 
       cx = pWallX + nX * shiftNormal;
       cz = pWallZ + nZ * shiftNormal;
@@ -452,19 +751,19 @@ export function constrainInsideRoomAndWalls(
           // Only apply if the point is within this finite wall segment span
           if (s >= -2 && s <= wallLen + 2) {
             const distFromWallLine = (px - x1) * nX + (pz - z1) * nZ;
-            const requiredDist = thickness / 2 + 0.1;
+            const requiredDist = thickness / 2;
 
             if (isInteriorWall) {
               // Muro interior: sólo empujar si el vértice penetra físicamente dentro del espesor del tabique
-              if (Math.abs(distFromWallLine) < requiredDist) {
+              if (Math.abs(distFromWallLine) < requiredDist - 0.02) {
                 const pushDir = distFromWallLine >= 0 ? 1 : -1;
                 const push = requiredDist - Math.abs(distFromWallLine);
                 cx += push * pushDir * nX;
                 cz += push * pushDir * nZ;
               }
             } else {
-              // Muro perimetral exterior: empuje hacia el interior de la habitación
-              if (distFromWallLine < requiredDist) {
+              // Muro perimetral exterior: empuje hacia el interior de la habitación sin despegar si ya está a ras
+              if (distFromWallLine < requiredDist - 0.02) {
                 const push = requiredDist - distFromWallLine;
                 cx += push * nX;
                 cz += push * nZ;
@@ -513,8 +812,8 @@ export function constrainInsideRoomAndWalls(
           );
 
           // Push the point directly back across the edge into the room interior
-          const pushX = (closestPt[0] - cpx) + edgeNormalX * 0.5;
-          const pushZ = (closestPt[1] - cpz) + edgeNormalZ * 0.5;
+          const pushX = (closestPt[0] - cpx) + edgeNormalX * 0.05;
+          const pushZ = (closestPt[1] - cpz) + edgeNormalZ * 0.05;
           cx += pushX;
           cz += pushZ;
           break;
@@ -598,12 +897,17 @@ export function repositionCabinetsOnRoomChange(
         const isInteriorWall = Boolean(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)));
         const candidateDirs = isInteriorWall ? [1, -1] : [1];
 
+        const isRotatedPeninsula = Boolean(
+          cab.isPeninsulaConnector && cab.peninsulaConnectorMode !== 'corner_blind'
+        );
+        const spanAlongWall = isRotatedPeninsula ? cab.depth : cab.width;
+        const depthFromWall = isRotatedPeninsula ? cab.width : cab.depth;
         const s = (cab.position[0] - x1) * uX + (cab.position[2] - z1) * uZ;
-        const sClamped = Math.max(cab.width / 2 + 0.5, Math.min(wallLen - cab.width / 2 - 0.5, s));
+        const sClamped = Math.max(spanAlongWall / 2 + 0.5, Math.min(wallLen - spanAlongWall / 2 - 0.5, s));
         const projX = x1 + sClamped * uX;
         const projZ = z1 + sClamped * uZ;
         const wallThickness = w.thickness || roomConfig?.wallThickness || 20;
-        const flushDist = wallThickness / 2 + cab.depth / 2;
+        const flushDist = wallThickness / 2 + depthFromWall / 2;
 
         for (const dir of candidateDirs) {
           const curNX = nX * dir;
@@ -623,9 +927,15 @@ export function repositionCabinetsOnRoomChange(
       }
 
       if (bestWall) {
+        const isRotatedPeninsula = Boolean(
+          cab.isPeninsulaConnector && cab.peninsulaConnectorMode !== 'corner_blind'
+        );
         const wallThickness = bestWall.thickness || roomConfig?.wallThickness || 20;
-        const flushDist = wallThickness / 2 + cab.depth / 2;
-        const rot = Math.atan2(bestNormal[0], bestNormal[1]);
+        const flushDist = wallThickness / 2 + (isRotatedPeninsula ? cab.width : cab.depth) / 2;
+        const baseWallRot = Math.atan2(bestNormal[0], bestNormal[1]);
+        const rot = isRotatedPeninsula
+          ? normalizeAngleRad(baseWallRot + (cab.peninsulaBackSide === 'left' ? -Math.PI / 2 : Math.PI / 2))
+          : baseWallRot;
         const uX = (bestWall.end[0] - bestWall.start[0]) / bestWallLen;
         const uZ = (bestWall.end[1] - bestWall.start[1]) / bestWallLen;
         const newX = bestWall.start[0] + bestS * uX + flushDist * bestNormal[0];
@@ -640,7 +950,8 @@ export function repositionCabinetsOnRoomChange(
           cab.variant === 'deco_stove' ||
           cab.variant === 'deco_fridge' ||
           cab.variant === 'deco_dishwasher' ||
-          cab.variant === 'deco_plant'
+          cab.variant === 'deco_plant' ||
+          cab.variant === 'deco_barstool'
         ) {
           newY = cab.height / 2;
         } else if (cab.type === 'wall') {
@@ -742,6 +1053,44 @@ export function isCandidateValid(
   }
 
   return true;
+}
+
+/**
+ * Detecta todos los muebles que presentan superposición volumétrica real (3D OBB + altura Y)
+ * entre sí. Retorna un mapa id -> lista de IDs con los que colisiona.
+ */
+export function getOverlappingCabinetIds(
+  cabinets: CabinetType[],
+  margin = 1.5
+): Map<string, string[]> {
+  const overlaps = new Map<string, string[]>();
+  if (!cabinets || cabinets.length < 2) return overlaps;
+
+  const boxes = cabinets.map((c) => getCabinetBox2D(c));
+
+  for (let i = 0; i < cabinets.length; i++) {
+    const cabA = cabinets[i];
+    const boxA = boxes[i];
+    for (let j = i + 1; j < cabinets.length; j++) {
+      const cabB = cabinets[j];
+      const boxB = boxes[j];
+      const isContactWithPantry =
+        (cabA.variant === 'tall_terminal_shelves' && (cabB.type === 'tall' || cabB.type === 'base')) ||
+        (cabB.variant === 'tall_terminal_shelves' && (cabA.type === 'tall' || cabA.type === 'base'));
+      const effectiveMargin = isContactWithPantry ? 2.5 : margin;
+      if (checkOBBCollision(boxA, boxB, effectiveMargin).colliding) {
+        const listA = overlaps.get(cabA.id);
+        if (listA) listA.push(cabB.id);
+        else overlaps.set(cabA.id, [cabB.id]);
+
+        const listB = overlaps.get(cabB.id);
+        if (listB) listB.push(cabA.id);
+        else overlaps.set(cabB.id, [cabA.id]);
+      }
+    }
+  }
+
+  return overlaps;
 }
 
 export function resolveCabinetsAgainstPillars(
@@ -901,6 +1250,10 @@ export function resolvePlacement({
       : cabHeight / 2;
 
   const otherCabinets = cabinets.filter((c) => !ignoreId || c.id !== ignoreId);
+  const movingCab = ignoreId ? cabinets.find((c) => c.id === ignoreId) : undefined;
+  const isMovingRotatedPeninsula = Boolean(
+    movingCab?.isPeninsulaConnector && movingCab.peninsulaConnectorMode !== 'corner_blind'
+  );
 
   // Polígono de la estancia (XZ)
   let roomPoly: [number, number][] = [];
@@ -943,15 +1296,33 @@ export function resolvePlacement({
   }
 
   const pillarBoxes = getPillarsBox2D(architecturalElements, effectiveWalls, roomPoly);
+  const isFreeFloorBarStool = variant === 'deco_barstool';
 
   // 1. Detección y atracción magnética a otros muebles adyacentes y pilares (Snapping Flanco a Flanco suave)
-  const snapThreshold = cabType === 'island' ? 42 : 30;
+  const snapThreshold = cabType === 'island' ? 26 : 16;
   let bestSnap: { pos: [number, number, number]; rot: number; dist: number } | null = null;
+  const candYMinStep1 = defaultY - cabHeight / 2;
+  const candYMaxStep1 = defaultY + cabHeight / 2;
+  const isCornerMoving =
+    isCornerBlindVariant(variant) || variant === 'corner_l' || variant === 'base_corner_l';
 
-  for (const cab of otherCabinets) {
+  // Si estamos arrastrando un esquinero cerca de un vértice de esquina real, ceder prioridad al imán de esquina (Paso 2)
+  let isCornerNearWallVertex = false;
+  if (isCornerMoving && effectiveWalls.length >= 2) {
+    for (const w of effectiveWalls) {
+      const dStart = Math.hypot(mouseX - w.start[0], mouseZ - w.start[1]);
+      const dEnd = Math.hypot(mouseX - w.end[0], mouseZ - w.end[1]);
+      if (Math.min(dStart, dEnd) < Math.max(cabWidth, 85)) {
+        isCornerNearWallVertex = true;
+        break;
+      }
+    }
+  }
+
+  for (const cab of isFreeFloorBarStool ? [] : otherCabinets) {
     const rot = cab.rotation || 0;
-    const isCornerBlind = cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind';
-    const isRightBlind = cab.variant !== 'corner_blind_left';
+    const isCornerBlind = isCornerBlindVariant(cab.variant);
+    const isRightBlind = cab.variant !== 'corner_blind_left' && cab.variant !== 'wall_corner_blind_left';
 
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
@@ -959,59 +1330,152 @@ export function resolvePlacement({
     const nFront: [number, number] = [sin, cos];
 
     // 1.1 Snapping paralelo clásico flanco a flanco (excepto para Torre Terminal Repisas, que es estrictamente perpendicular)
-    if (variant !== 'tall_terminal_shelves') {
-      const rightDist = (cab.width + cabWidth) / 2;
-      const leftDist = -(cab.width + cabWidth) / 2;
-      // En muebles isla, enrasar la línea frontal (puertas/cajones) cuando las profundidades difieren
-      const frontAlignOffset =
-        cabType === 'island' && cab.type === 'island'
-          ? ((Number(cab.depth) || 60) - (Number(cabDepth) || 60)) / 2
-          : 0;
+    if (variant !== 'tall_terminal_shelves' && !isCornerNearWallVertex) {
+      // Filtrar por nivel vertical (Y) para que aéreos NO hagan snap contra muebles base ni bases contra aéreos
+      const otherYMin = cab.position[1] - cab.height / 2;
+      const otherYMax = cab.position[1] + cab.height / 2;
+      const vOverlap = Math.min(otherYMax, candYMaxStep1) - Math.max(otherYMin, candYMinStep1);
+      const isVerticalCompatible =
+        vOverlap > 5 &&
+        !(cabType === 'wall' && cab.type === 'island') &&
+        !(cabType === 'island' && cab.type !== 'island') &&
+        !(isMovingRotatedPeninsula && cab.type !== 'base') &&
+        !(cab.isPeninsulaConnector && cab.peninsulaConnectorMode !== 'corner_blind');
 
-      const candidateRight: [number, number, number] = [
-        cab.position[0] + rightDist * uX[0] + frontAlignOffset * nFront[0],
-        defaultY,
-        cab.position[2] + rightDist * uX[1] + frontAlignOffset * nFront[1],
-      ];
+      if (isVerticalCompatible) {
+        if (isMovingRotatedPeninsula && cab.type === 'base') {
+          const sideDist = (cab.width + cabDepth) / 2;
+          const depthAlign = (cabWidth - (Number(cab.depth) || 60)) / 2;
+          const penRot = normalizeAngleRad(
+            rot + (movingCab?.peninsulaBackSide === 'left' ? -Math.PI / 2 : Math.PI / 2)
+          );
+          const candRightPen: [number, number, number] = [
+            cab.position[0] + sideDist * uX[0] + depthAlign * nFront[0],
+            defaultY,
+            cab.position[2] + sideDist * uX[1] + depthAlign * nFront[1],
+          ];
+          const candLeftPen: [number, number, number] = [
+            cab.position[0] - sideDist * uX[0] + depthAlign * nFront[0],
+            defaultY,
+            cab.position[2] - sideDist * uX[1] + depthAlign * nFront[1],
+          ];
+          for (const cand of [candRightPen, candLeftPen]) {
+            const distCand = Math.hypot(mouseX - cand[0], mouseZ - cand[2]);
+            if (distCand < snapThreshold * 1.4) {
+              const constrained = constrainInsideRoomAndWalls(cand, penRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+              const isCandValid = isCandidateValid({
+                position: constrained,
+                width: cabWidth,
+                depth: cabDepth,
+                height: cabHeight,
+                rotation: penRot,
+                type: cabType,
+              }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
+              if (isCandValid && (!bestSnap || distCand < bestSnap.dist)) {
+                bestSnap = { pos: constrained, rot: penRot, dist: distCand };
+              }
+            }
+          }
+        } else {
+        const rightDist = (cab.width + cabWidth) / 2;
+        const leftDist = -(cab.width + cabWidth) / 2;
+        // En islas, enrasar la línea frontal; en muebles de muro (ej. aéreo junto a torre), enrasar siempre la trasera contra el muro
+        const depthAlignOffset =
+          cabType === 'island' && cab.type === 'island'
+            ? ((Number(cab.depth) || 60) - (Number(cabDepth) || 60)) / 2
+            : cabType !== 'island' && cab.type !== 'island'
+            ? ((Number(cabDepth) || 60) - (Number(cab.depth) || 60)) / 2
+            : 0;
 
-      const candidateLeft: [number, number, number] = [
-        cab.position[0] + leftDist * uX[0] + frontAlignOffset * nFront[0],
-        defaultY,
-        cab.position[2] + leftDist * uX[1] + frontAlignOffset * nFront[1],
-      ];
+        const candidateRight: [number, number, number] = [
+          cab.position[0] + rightDist * uX[0] + depthAlignOffset * nFront[0],
+          defaultY,
+          cab.position[2] + rightDist * uX[1] + depthAlignOffset * nFront[1],
+        ];
 
-      const distR = Math.hypot(mouseX - candidateRight[0], mouseZ - candidateRight[2]);
-      if (distR < snapThreshold) {
-        // Validate that candidate does not breach walls or pillars
-        const constrained = constrainInsideRoomAndWalls(candidateRight, rot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
-        const isCandValid = isCandidateValid({
-          position: constrained,
-          width: cabWidth,
-          depth: cabDepth,
-          height: cabHeight,
-          rotation: rot,
-          type: cabType,
-        }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+        const candidateLeft: [number, number, number] = [
+          cab.position[0] + leftDist * uX[0] + depthAlignOffset * nFront[0],
+          defaultY,
+          cab.position[2] + leftDist * uX[1] + depthAlignOffset * nFront[1],
+        ];
 
-        if (isCandValid && (!bestSnap || distR < bestSnap.dist)) {
-          bestSnap = { pos: constrained, rot, dist: distR };
+        const distR = Math.hypot(mouseX - candidateRight[0], mouseZ - candidateRight[2]);
+        if (distR < snapThreshold) {
+          // Validate that candidate does not breach walls or pillars
+          const constrained = constrainInsideRoomAndWalls(candidateRight, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+          const isCandValid = isCandidateValid({
+            position: constrained,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cabHeight,
+            rotation: rot,
+            type: cabType,
+          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
+
+          if (isCandValid && (!bestSnap || distR < bestSnap.dist)) {
+            bestSnap = { pos: constrained, rot, dist: distR };
+          }
+        }
+
+        const distL = Math.hypot(mouseX - candidateLeft[0], mouseZ - candidateLeft[2]);
+        if (distL < snapThreshold) {
+          const constrained = constrainInsideRoomAndWalls(candidateLeft, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+          const isCandValid = isCandidateValid({
+            position: constrained,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cabHeight,
+            rotation: rot,
+            type: cabType,
+          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
+
+          if (isCandValid && (!bestSnap || distL < bestSnap.dist)) {
+            bestSnap = { pos: constrained, rot, dist: distL };
+          }
+        }
         }
       }
+    }
 
-      const distL = Math.hypot(mouseX - candidateLeft[0], mouseZ - candidateLeft[2]);
-      if (distL < snapThreshold) {
-        const constrained = constrainInsideRoomAndWalls(candidateLeft, rot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
-        const isCandValid = isCandidateValid({
-          position: constrained,
-          width: cabWidth,
-          depth: cabDepth,
-          height: cabHeight,
-          rotation: rot,
-          type: cabType,
-        }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
-
-        if (isCandValid && (!bestSnap || distL < bestSnap.dist)) {
-          bestSnap = { pos: constrained, rot, dist: distL };
+    // Acople ortogonal de península (90°) para muebles Isla o Base regulares sobre Conexión Base Península
+    const isRegularBaseForPeninsula =
+      cabType === 'base' &&
+      !movingCab?.isPeninsulaConnector &&
+      !isCornerBlindVariant(variant) &&
+      variant !== 'corner_l' &&
+      variant !== 'base_corner_l';
+    if ((cabType === 'island' || isRegularBaseForPeninsula) && cab.isPeninsulaConnector) {
+      const frame = getPeninsulaConnectorFrame(cab);
+      const dockPos = frame.computeIslandDockPos(cabWidth, cabDepth, defaultY);
+      const distDock = Math.hypot(mouseX - dockPos[0], mouseZ - dockPos[2]);
+      if (distDock < snapThreshold * 2.2) {
+        const constrained = constrainInsideRoomAndWalls(
+          dockPos,
+          frame.islandRot,
+          cabWidth,
+          cabDepth,
+          cabHeight,
+          effectiveWalls,
+          roomPoly,
+          architecturalElements
+        );
+        const isCandValid = isCandidateValid(
+          {
+            position: constrained,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cabHeight,
+            rotation: frame.islandRot,
+            type: cabType,
+          },
+          otherCabinets,
+          effectiveWalls,
+          ignoreId,
+          roomPoly,
+          architecturalElements
+        );
+        if (isCandValid && (!bestSnap || distDock < bestSnap.dist)) {
+          bestSnap = { pos: constrained, rot: frame.islandRot, dist: distDock };
         }
       }
     }
@@ -1056,28 +1520,50 @@ export function resolvePlacement({
       }
     }
 
-    // Acople ortogonal en esquineros ciegos
+    // Acople ortogonal en esquineros ciegos (base y aéreo) respetando el retorno de la escuadra en L
     if (isCornerBlind) {
-      const blindW = cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (cab.width >= 100 ? 65 : Math.max(35, cab.width / 2));
-      const localBlindOffsetX = isRightBlind ? cab.width / 2 - blindW / 2 : -cab.width / 2 + blindW / 2;
-      const orthoRot = isRightBlind ? rot + Math.PI / 2 : rot - Math.PI / 2;
-      const dockLocalZ = cab.depth / 2 + cabWidth / 2;
+      const sameTierForCorner =
+        (cab.type === 'wall' && cabType === 'wall') ||
+        ((cab.type === 'base' || cab.type === 'island') && (cabType === 'base' || cabType === 'island'));
 
-      const dockWorldX = cab.position[0] + (localBlindOffsetX * cos + dockLocalZ * sin);
-      const dockWorldZ = cab.position[2] + (localBlindOffsetX * sin - dockLocalZ * cos);
-      const distDock = Math.hypot(mouseX - dockWorldX, mouseZ - dockWorldZ);
+      if (sameTierForCorner) {
+        const { returnCm } = getCornerFillerDims(cab);
+        // Trasera del mueble entrante a plomo contra el muro del lado ciego (±cab.width/2)
+        const localBlindOffsetX = isRightBlind
+          ? cab.width / 2 - cabDepth / 2
+          : -cab.width / 2 + cabDepth / 2;
+        // Orientación mirando hacia el centro de la cocina (Three.js: nFront = [sin, cos])
+        // Si ciego derecho (+uX): mirar hacia -uX => rot - PI/2; si ciego izquierdo (-uX): mirar hacia +uX => rot + PI/2
+        const orthoRot = isRightBlind ? rot - Math.PI / 2 : rot + Math.PI / 2;
+        // Separación real del ala retorno de la escuadra en L desde la cara frontal del esquinero
+        const dockLocalZ = cab.depth / 2 + returnCm + cabWidth / 2;
 
-      if (distDock < snapThreshold * 1.2) {
-        const dockPos: [number, number, number] = [dockWorldX, defaultY, dockWorldZ];
-        const constrained = constrainInsideRoomAndWalls(dockPos, orthoRot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
-        if (!bestSnap || distDock < bestSnap.dist) {
-          bestSnap = { pos: constrained, rot: orthoRot, dist: distDock };
+        // Transformación local -> mundo consistente con Three.js: P_w = P_c + lx * uX + lz * nFront
+        const dockWorldX = cab.position[0] + localBlindOffsetX * uX[0] + dockLocalZ * nFront[0];
+        const dockWorldZ = cab.position[2] + localBlindOffsetX * uX[1] + dockLocalZ * nFront[1];
+        const distDock = Math.hypot(mouseX - dockWorldX, mouseZ - dockWorldZ);
+
+        if (distDock < snapThreshold * 1.6) {
+          const dockPos: [number, number, number] = [dockWorldX, defaultY, dockWorldZ];
+          const constrained = constrainInsideRoomAndWalls(dockPos, orthoRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+          const isCandValid = isCandidateValid({
+            position: constrained,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cabHeight,
+            rotation: orthoRot,
+            type: cabType,
+          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
+
+          if (isCandValid && (!bestSnap || distDock < bestSnap.dist)) {
+            bestSnap = { pos: constrained, rot: orthoRot, dist: distDock };
+          }
         }
       }
     }
 
     // Detección de contacto magnético posterior (espalda con espalda) para islas
-    if (cabType === 'island' && (cab.type === 'island' || cab.type === 'base')) {
+    if (cabType === 'island' && cab.type === 'island') {
       const backDist = (cab.depth + cabDepth) / 2;
       const backDockX = cab.position[0] - backDist * sin;
       const backDockZ = cab.position[2] + backDist * cos;
@@ -1092,7 +1578,7 @@ export function resolvePlacement({
       const distBackOpp = Math.hypot(mouseX - candBackOpposite[0], mouseZ - candBackOpposite[2]);
 
       if (distBackOpp < snapThreshold * 1.2) {
-        const constrained = constrainInsideRoomAndWalls(candBackOpposite, rotOpposite, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
+        const constrained = constrainInsideRoomAndWalls(candBackOpposite, rotOpposite, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
         const isCandValid = isCandidateValid({
           position: constrained,
           width: cabWidth,
@@ -1100,7 +1586,7 @@ export function resolvePlacement({
           height: cabHeight,
           rotation: rotOpposite,
           type: cabType,
-        }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+        }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
 
         if (isCandValid && (!bestSnap || distBackOpp < bestSnap.dist)) {
           bestSnap = { pos: constrained, rot: rotOpposite, dist: distBackOpp };
@@ -1115,7 +1601,7 @@ export function resolvePlacement({
       ];
       const distBackSame = Math.hypot(mouseX - candBackSame[0], mouseZ - candBackSame[2]);
       if (distBackSame < snapThreshold * 1.2) {
-        const constrained = constrainInsideRoomAndWalls(candBackSame, rot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
+        const constrained = constrainInsideRoomAndWalls(candBackSame, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
         const isCandValid = isCandidateValid({
           position: constrained,
           width: cabWidth,
@@ -1123,7 +1609,7 @@ export function resolvePlacement({
           height: cabHeight,
           rotation: rot,
           type: cabType,
-        }, otherCabinets, walls, ignoreId, roomPoly, architecturalElements);
+        }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
 
         if (isCandValid && (!bestSnap || distBackSame < bestSnap.dist)) {
           bestSnap = { pos: constrained, rot, dist: distBackSame };
@@ -1133,7 +1619,7 @@ export function resolvePlacement({
   }
 
   // Snapping magnético lateral contra pilares arquitectónicos
-  if (pillarBoxes.length > 0 && effectiveWalls.length > 0) {
+  if (!isFreeFloorBarStool && cabType !== 'island' && pillarBoxes.length > 0 && effectiveWalls.length > 0) {
     for (const pBox of pillarBoxes) {
       for (const w of effectiveWalls) {
         const x1 = w.start[0];
@@ -1219,22 +1705,77 @@ export function resolvePlacement({
     };
   }
 
+  // 1.5 Imán de esquina interior dedicado para Esquinero en L (alinea respaldos -Z y -X a ambos muros rotando 90° automáticamente)
+  if ((variant === 'corner_l' || variant === 'base_corner_l') && effectiveWalls.length >= 2) {
+    const cornerCandidates = computeCornerLInteriorCornerCandidates(
+      cabWidth,
+      cabDepth,
+      defaultY,
+      effectiveWalls,
+      roomPoly
+    );
+    let bestCornerSnap: { pos: [number, number, number]; rot: number; dist: number } | null = null;
+    const cornerPullRadius = Math.max(65, Math.max(cabWidth, cabDepth) * 0.72);
+
+    for (const cand of cornerCandidates) {
+      const distToVertex = Math.hypot(mouseX - cand.vertex[0], mouseZ - cand.vertex[1]);
+      const distToCenter = Math.hypot(mouseX - cand.position[0], mouseZ - cand.position[2]);
+      const dist = Math.min(distToVertex, distToCenter);
+      if (dist > cornerPullRadius) continue;
+
+      const valid = isCandidateValid(
+        {
+          position: cand.position,
+          width: cabWidth,
+          depth: cabDepth,
+          height: cabHeight,
+          rotation: cand.rotation,
+          type: cabType,
+        },
+        otherCabinets,
+        effectiveWalls,
+        ignoreId,
+        roomPoly,
+        architecturalElements
+      );
+      if (valid && (!bestCornerSnap || dist < bestCornerSnap.dist)) {
+        bestCornerSnap = { pos: cand.position, rot: cand.rotation, dist };
+      }
+    }
+
+    if (bestCornerSnap) {
+      return {
+        position: bestCornerSnap.pos,
+        rotation: bestCornerSnap.rot,
+        isSnapped: true,
+        isColliding: false,
+      };
+    }
+  }
+
   // 2. Detección y atracción magnética directa al muro para muebles
   // Los muebles base, despensa (tall), murales (wall) y electrodomésticos se anclan SIEMPRE a muro por su cara posterior
   const isWallBound =
-    cabType === 'base' ||
-    cabType === 'tall' ||
-    cabType === 'wall' ||
-    cabType === 'closet' ||
-    cabType === 'decoration' ||
-    variant === 'deco_hood' ||
-    variant === 'deco_stove' ||
-    variant === 'deco_fridge' ||
-    variant === 'deco_dishwasher';
-  const wallSnapThreshold = isWallBound ? Infinity : (cabType === 'island' ? 0 : 50);
-  let bestWallSnap: { pos: [number, number, number]; rot: number; dist: number; isColliding: boolean } | null = null;
+    !isFreeFloorBarStool &&
+    (cabType === 'base' ||
+      cabType === 'tall' ||
+      cabType === 'wall' ||
+      cabType === 'closet' ||
+      cabType === 'decoration' ||
+      variant === 'deco_hood' ||
+      variant === 'deco_stove' ||
+      variant === 'deco_fridge' ||
+      variant === 'deco_dishwasher');
+  const wallSnapThreshold = isWallBound ? Infinity : (cabType === 'island' || isFreeFloorBarStool ? 0 : 50);
+  let bestWallSnap: {
+    pos: [number, number, number];
+    rot: number;
+    score: number;
+    cursorWallDist: number;
+    isColliding: boolean;
+  } | null = null;
 
-  if (effectiveWalls.length > 0) {
+  if (!isFreeFloorBarStool && effectiveWalls.length > 0) {
     for (const w of effectiveWalls) {
       const x1 = w.start[0];
       const z1 = w.start[1];
@@ -1255,57 +1796,105 @@ export function resolvePlacement({
         const curNormX = nX * dir;
         const curNormZ = nZ * dir;
 
-        // Proyectar ratón sobre el muro
-        const s = (mouseX - x1) * uX + (mouseZ - z1) * uZ;
-        let sClamped = Math.max(cabWidth / 2 + 0.5, Math.min(wallLen - cabWidth / 2 - 0.5, s));
+        // Calcular márgenes reales en extremos según espesor de muros perpendiculares que convergen hacia esta cara
+        let startMargin = 0.5;
+        let endMargin = 0.5;
+        let hasPerpStart = false;
+        let hasPerpEnd = false;
 
-        // Imantación magnética de esquina para muebles esquineros (tope exacto contra muro perpendicular)
-        const isCornerVariant = variant?.startsWith('corner_blind') || variant === 'corner_blind' || variant?.startsWith('wall_corner_blind') || variant === 'corner_l';
-        if (isCornerVariant) {
-          const isRightSide = !variant?.endsWith('_left');
-          // Imantación al extremo derecho (+uX hacia x2, z2)
-          if (isRightSide && s > wallLen - cabWidth / 2 - 45) {
-            for (const otherW of effectiveWalls) {
-              if (otherW.id === w.id) continue;
-              const d1 = Math.hypot(otherW.start[0] - x2, otherW.start[1] - z2);
-              const d2 = Math.hypot(otherW.end[0] - x2, otherW.end[1] - z2);
-              if (Math.min(d1, d2) < 30) {
-                const perpThick = otherW.thickness || 20;
-                sClamped = wallLen - perpThick / 2 - cabWidth / 2;
-                break;
-              }
+        for (const otherW of effectiveWalls) {
+          if (otherW.id === w.id) continue;
+          const [ox1, oz1] = otherW.start;
+          const [ox2, oz2] = otherW.end;
+          const oLen = Math.hypot(ox2 - ox1, oz2 - oz1);
+          if (oLen < 10) continue;
+          const [onX, onZ] = getWallInwardNormal(ox1, oz1, ox2, oz2, roomPoly);
+          if (Math.abs(curNormX * onX + curNormZ * onZ) >= 0.5) continue;
+
+          const perpThick = otherW.thickness || 20;
+          const oMidX = (ox1 + ox2) / 2;
+          const oMidZ = (oz1 + oz2) / 2;
+
+          const dStart = Math.min(Math.hypot(ox1 - x1, oz1 - z1), Math.hypot(ox2 - x1, oz2 - z1));
+          if (dStart < 30) {
+            const sideProj = (oMidX - x1) * curNormX + (oMidZ - z1) * curNormZ;
+            if (sideProj > -5) {
+              startMargin = Math.max(startMargin, perpThick / 2);
+              hasPerpStart = true;
             }
-          } else if (!isRightSide && s < cabWidth / 2 + 45) {
-            // Imantación al extremo izquierdo (-uX hacia x1, z1)
-            for (const otherW of effectiveWalls) {
-              if (otherW.id === w.id) continue;
-              const d1 = Math.hypot(otherW.start[0] - x1, otherW.start[1] - z1);
-              const d2 = Math.hypot(otherW.end[0] - x1, otherW.end[1] - z1);
-              if (Math.min(d1, d2) < 30) {
-                const perpThick = otherW.thickness || 20;
-                sClamped = perpThick / 2 + cabWidth / 2;
-                break;
-              }
+          }
+
+          const dEnd = Math.min(Math.hypot(ox1 - x2, oz1 - z2), Math.hypot(ox2 - x2, oz2 - z2));
+          if (dEnd < 30) {
+            const sideProj = (oMidX - x2) * curNormX + (oMidZ - z2) * curNormZ;
+            if (sideProj > -5) {
+              endMargin = Math.max(endMargin, perpThick / 2);
+              hasPerpEnd = true;
             }
           }
         }
 
         const wallThickness = w.thickness || 20;
+        const wallSpanW = isMovingRotatedPeninsula ? cabDepth : cabWidth;
+        const wallDepthD = isMovingRotatedPeninsula ? cabWidth : cabDepth;
         const isWallMountedDeco = variant === 'deco_hood' || variant === 'deco_stove' || variant === 'deco_fridge' || variant === 'deco_dishwasher';
-        const flushDist = (cabType === 'decoration' && !isWallMountedDeco && variant !== 'deco_plant') ? 0 : (variant === 'deco_plant' ? 0 : wallThickness / 2 + cabDepth / 2);
+        const isFreeFloorDeco = variant === 'deco_plant' || variant === 'deco_barstool';
+        const flushDist = (cabType === 'decoration' && !isWallMountedDeco && !isFreeFloorDeco) ? 0 : (isFreeFloorDeco ? 0 : wallThickness / 2 + wallDepthD / 2);
+
+        // La rotación asegura que la trasera (-Z) esté contra la pared y el frente (+Z) hacia la habitación
+        const baseWallRot = Math.atan2(curNormX, curNormZ);
+        const wallRot = isMovingRotatedPeninsula
+          ? normalizeAngleRad(baseWallRot + (movingCab?.peninsulaBackSide === 'left' ? -Math.PI / 2 : Math.PI / 2))
+          : baseWallRot;
+
+        // Proyectar ratón sobre el muro
+        const s = (mouseX - x1) * uX + (mouseZ - z1) * uZ;
+        const minCenterWall = startMargin + wallSpanW / 2;
+        const maxCenterWall = wallLen - endMargin - wallSpanW / 2;
+        let sClamped = maxCenterWall >= minCenterWall
+          ? Math.max(minCenterWall, Math.min(maxCenterWall, s))
+          : wallLen / 2;
+        let targetS = s;
+
+        // Imantación magnética de esquina para muebles esquineros (tope exacto a 0mm contra muro perpendicular)
+        const isCornerBlindVar = isCornerBlindVariant(variant);
+        const isCornerLVar = variant === 'corner_l' || variant === 'base_corner_l';
+        if (isCornerBlindVar || isCornerLVar) {
+          const cabRightX = Math.cos(wallRot);
+          const cabRightZ = -Math.sin(wallRot);
+          const rightMatchesEnd = cabRightX * uX + cabRightZ * uZ >= 0;
+          const isBlindRight = !variant?.endsWith('_left');
+          const snapEndAllowed = isCornerLVar || (isBlindRight ? rightMatchesEnd : !rightMatchesEnd);
+          const snapStartAllowed = isCornerLVar || (isBlindRight ? !rightMatchesEnd : rightMatchesEnd);
+
+          const cornerPullRadius = 48;
+          if (snapEndAllowed && hasPerpEnd && s > maxCenterWall - cornerPullRadius) {
+            sClamped = maxCenterWall;
+            targetS = maxCenterWall;
+          } else if (snapStartAllowed && hasPerpStart && s < minCenterWall + cornerPullRadius) {
+            sClamped = minCenterWall;
+            targetS = minCenterWall;
+          }
+        } else {
+          // Suave imantación de borde a esquina para módulos regulares (8cm)
+          if (hasPerpEnd && Math.abs(s - maxCenterWall) < 8) {
+            targetS = maxCenterWall;
+          } else if (hasPerpStart && Math.abs(s - minCenterWall) < 8) {
+            targetS = minCenterWall;
+          }
+        }
 
         // La posición de enganche siempre queda exactamente en la cara correspondiente del tabique
         let snapPosX = x1 + sClamped * uX + flushDist * curNormX;
         let snapPosZ = z1 + sClamped * uZ + flushDist * curNormZ;
-        
-        // La rotación asegura que la trasera (-Z) esté contra la pared y el frente (+Z) hacia la habitación
-        const wallRot = Math.atan2(curNormX, curNormZ);
 
         // --- COMPROBACIÓN Y RESOLUCIÓN DE COLISIÓN RIGUROSA A LO LARGO DEL MURO (1D INTERVAL FREE GAP) ---
         // 1. Recolectar todos los muebles y pilares que comparten este tramo de muro y solapan verticalmente en altura
         const rawIntervals: [number, number][] = [];
         const candYMin = defaultY - cabHeight / 2;
         const candYMax = defaultY + cabHeight / 2;
+        const stripBackLimit = wallThickness / 2 + 0.5;
+        const stripFrontLimit = flushDist + wallDepthD / 2 - 0.5;
 
         for (const otherCab of otherCabinets) {
           // Verificar si se solapan verticalmente (Y)
@@ -1315,7 +1904,7 @@ export function resolvePlacement({
             continue; // No chocan en altura (ej. aéreo sobre mueble base)
           }
 
-          // Comprobar si el otro mueble está cerca de la línea del muro proyectando sus esquinas
+          // Comprobar si el otro mueble está realmente dentro de la profundidad ocupada por el módulo en este muro
           const otherBox = getCabinetBox2D(otherCab);
           let pMin = Infinity;
           let pMax = -Infinity;
@@ -1331,8 +1920,9 @@ export function resolvePlacement({
             if (normProj > nMax) nMax = normProj;
           }
 
-          // Si el mueble intersecta la franja frontal de esta cara del muro
-          if (nMax > 0.5 && nMin < flushDist + cabDepth / 2 + 10) {
+          // Solo contar como obstáculo si intersecta la franja real de profundidad [wallThickness/2, flushDist + cabDepth/2]
+          // (evita que muebles perpendiculares separados por la escuadra de retorno bloqueen la esquina)
+          if (nMax > stripBackLimit && nMin < stripFrontLimit) {
             rawIntervals.push([Math.max(0, pMin), Math.min(wallLen, pMax)]);
           }
         }
@@ -1353,7 +1943,7 @@ export function resolvePlacement({
             if (normProj > nMax) nMax = normProj;
           }
 
-          if (nMax > 0.5 && nMin < flushDist + cabDepth / 2 + 10) {
+          if (nMax > stripBackLimit && nMin < stripFrontLimit + 2) {
             rawIntervals.push([Math.max(0, pMin), Math.min(wallLen, pMax)]);
           }
         }
@@ -1374,21 +1964,22 @@ export function resolvePlacement({
           }
         }
 
-        // 3. Extraer vanos libres continuos (Free Gaps) en el muro
+        // 3. Extraer vanos libres continuos (Free Gaps) respetando caras interiores de muros perpendiculares
         const freeGaps: [number, number][] = [];
-        let currentEdge = 0.5;
+        let currentEdge = startMargin;
+        const wallEndLimit = wallLen - endMargin;
         for (const [oStart, oEnd] of mergedIntervals) {
           if (oStart > currentEdge + 0.1) {
-            freeGaps.push([currentEdge, Math.min(wallLen - 0.5, oStart)]);
+            freeGaps.push([currentEdge, Math.min(wallEndLimit, oStart)]);
           }
           currentEdge = Math.max(currentEdge, oEnd);
         }
-        if (currentEdge < wallLen - 0.5 - 0.1) {
-          freeGaps.push([currentEdge, wallLen - 0.5]);
+        if (currentEdge < wallEndLimit - 0.1) {
+          freeGaps.push([currentEdge, wallEndLimit]);
         }
 
-        // 4. Filtrar vanos donde quepa físicamente el ancho del módulo (capacidad >= cabWidth)
-        const validGaps = freeGaps.filter(([gStart, gEnd]) => (gEnd - gStart) >= cabWidth - 0.05);
+        // 4. Filtrar vanos donde quepa físicamente el ancho del módulo (capacidad >= wallSpanW)
+        const validGaps = freeGaps.filter(([gStart, gEnd]) => (gEnd - gStart) >= wallSpanW - 0.05);
 
         let resolvedS = sClamped;
         let hasValidWallSlot = false;
@@ -1399,10 +1990,10 @@ export function resolvePlacement({
           let bestGapS = sClamped;
 
           for (const [gStart, gEnd] of validGaps) {
-            const minCenter = gStart + cabWidth / 2;
-            const maxCenter = gEnd - cabWidth / 2;
-            const clampedInGap = Math.max(minCenter, Math.min(maxCenter, s));
-            const dist = Math.abs(s - clampedInGap);
+            const minCenter = gStart + wallSpanW / 2;
+            const maxCenter = gEnd - wallSpanW / 2;
+            const clampedInGap = Math.max(minCenter, Math.min(maxCenter, targetS));
+            const dist = Math.abs(targetS - clampedInGap);
             if (dist < bestGapDist) {
               bestGapDist = dist;
               bestGapS = clampedInGap;
@@ -1458,14 +2049,30 @@ export function resolvePlacement({
           }
         }
 
+        // Priorizar el muro bajo el cursor (evitando saltos bruscos a otros muros cuando el muro actual tiene varios muebles)
+        const sCursorOnWall = Math.max(0, Math.min(wallLen, s));
+        const wallCursorRefX = x1 + sCursorOnWall * uX + flushDist * curNormX;
+        const wallCursorRefZ = z1 + sCursorOnWall * uZ + flushDist * curNormZ;
+        const cursorWallDist = Math.hypot(mouseX - wallCursorRefX, mouseZ - wallCursorRefZ);
+        const slideDist = Math.abs(resolvedS - targetS);
+        const sameRotBonus = Math.cos(wallRot - preferredRot) > 0.92 ? -12 : 0;
+        const score = cursorWallDist * 1.8 + slideDist * 0.45 + sameRotBonus;
+
         const distToSnap = Math.hypot(mouseX - snapCandidatePos[0], mouseZ - snapCandidatePos[2]);
 
         if (distToSnap < wallSnapThreshold) {
-          if (!bestWallSnap || (!isStillColliding && bestWallSnap.isColliding) || (distToSnap < bestWallSnap.dist && isStillColliding === bestWallSnap.isColliding)) {
+          const shouldReplace =
+            !bestWallSnap ||
+            (!isStillColliding && bestWallSnap.isColliding && cursorWallDist < bestWallSnap.cursorWallDist + 70) ||
+            (isStillColliding === bestWallSnap.isColliding && score < bestWallSnap.score) ||
+            (isStillColliding && !bestWallSnap.isColliding && cursorWallDist + 70 < bestWallSnap.cursorWallDist);
+
+          if (shouldReplace) {
             bestWallSnap = {
               pos: snapCandidatePos,
               rot: wallRot,
-              dist: distToSnap,
+              score,
+              cursorWallDist,
               isColliding: isStillColliding,
             };
           }
@@ -1530,7 +2137,7 @@ export function resolvePlacement({
     if (!hadCollision) break;
   }
 
-  candidatePos = constrainInsideRoomAndWalls(candidatePos, curRot, cabWidth, cabDepth, cabHeight, walls, roomPoly, architecturalElements);
+  candidatePos = constrainInsideRoomAndWalls(candidatePos, curRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
 
   // Verificación final de colisión
   const finalCandBox = getCabinetBox2D({
@@ -1576,7 +2183,14 @@ export interface CabinetToolSpecs {
   hasDoors?: boolean;
   innerDrawers?: boolean;
   blindWidth?: number;
+  cornerFillerFront?: number;
+  cornerFillerReturn?: number;
+  isPeninsulaConnector?: boolean;
+  peninsulaConnectorMode?: 'exterior_door' | 'exterior_open' | 'corner_blind';
+  peninsulaBackSide?: 'left' | 'right';
 }
+
+export const DEFAULT_BASE_ISLAND_HEIGHT_CM = 88.2; // 90 cm finales con cubierta de cuarzo estándar 18 mm (1.8 cm)
 
 export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[] = []): CabinetToolSpecs {
   // Clósets & Roperos
@@ -1627,14 +2241,33 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
     else if (v === 'wine_rack') { w = 20; name = 'Botellero Base'; }
     else if (v === 'corner_blind') { w = 110; name = 'Esquinero Ciego'; variant = 'corner_blind_right'; }
     else if (v === 'corner_l') { w = 90; d = 90; name = 'Esquinero en L'; }
+    else if (v === 'peninsula_connector') {
+      const refBase = existingCabinets.find((c: any) => c.type === 'base' && !c.isPeninsulaConnector);
+      const refDepth = refBase?.depth || 60;
+      const refHeight = refBase?.height || DEFAULT_BASE_ISLAND_HEIGHT_CM;
+      return {
+        type: 'base',
+        variant: '1_door',
+        name: 'Conexión Base Península',
+        width: refDepth,
+        height: refHeight,
+        depth: 60,
+        shelvesCount: 1,
+        isPeninsulaConnector: true,
+        peninsulaConnectorMode: 'exterior_door',
+        peninsulaBackSide: 'right',
+      };
+    }
     return { 
       type: 'base', 
       variant, 
       name, 
       width: w, 
-      height: 80, 
+      height: DEFAULT_BASE_ISLAND_HEIGHT_CM, 
       depth: d, 
       blindWidth: v === 'corner_blind' ? 60 : undefined,
+      cornerFillerFront: v === 'corner_blind' ? 5 : undefined,
+      cornerFillerReturn: v === 'corner_blind' ? 5 : undefined,
       shelvesCount: (v === 'sink_2_doors' || v === 'base_sink_2_doors') ? 0 : undefined,
       drawersCount: (v === '3_drawers_veggie' || v === 'base_3_drawers_veggie' || v === 'cooktop_3_drawers' || v === 'base_cooktop_3_drawers' || v === '2_drawers_1_pot') ? 3 : (v === '4_drawers' ? 4 : (v === '2_pot_drawers' ? 2 : undefined))
     };
@@ -1676,14 +2309,24 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
     else if (v === 'wine_rack') { variant = 'wall_wine_rack'; w = 20; h = 70; name = 'Aéreo Botellero'; }
     else if (v === 'hood_new_flow' || v === 'hood_neu_flow') { variant = 'wall_hood_new_flow'; w = 60; h = 70; d = 35; name = 'New Flow 60'; }
     else if (v === 'door_shelf' || v === 'wall_door_shelf') { variant = 'wall_door_shelf'; w = 60; h = 80; d = 35; name = 'Aéreo Puerta + Repisa Inferior'; }
-    return { type: 'wall', variant, name, width: w, height: h, depth: d };
+    return {
+      type: 'wall',
+      variant,
+      name,
+      width: w,
+      height: h,
+      depth: d,
+      blindWidth: v === 'corner_blind' ? d : undefined,
+      cornerFillerFront: v === 'corner_blind' ? 5 : undefined,
+      cornerFillerReturn: v === 'corner_blind' ? 5 : undefined,
+    };
   }
 
   // Islas
   if (toolMode.startsWith('place_island')) {
     const existingIsland = existingCabinets.find((c: any) => c.type === 'island');
     const defaultIslandDepth = existingIsland?.depth || 80;
-    const defaultIslandHeight = existingIsland?.height || 80;
+    const defaultIslandHeight = existingIsland?.height || DEFAULT_BASE_ISLAND_HEIGHT_CM;
     let v = '2_pot_drawers';
     let w = 90;
     let name = 'Isla 2 Olleros';
@@ -1705,8 +2348,9 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
   if (toolMode === 'place_deco_hood') return { type: 'decoration', variant: 'deco_hood', name: 'Campana FDV Conic 90', width: 89.8, height: 70, depth: 50 };
   if (toolMode === 'place_deco_plant') return { type: 'decoration', variant: 'deco_plant', name: 'Planta Interior', width: 40, height: 95, depth: 40 };
   if (toolMode === 'place_deco_dishwasher') return { type: 'decoration', variant: 'deco_dishwasher', name: 'Lavavajillas FDV 12C', width: 59.8, height: 84.5, depth: 60 };
+  if (toolMode === 'place_deco_barstool') return { type: 'decoration', variant: 'deco_barstool', name: 'Piso Barra', width: 48, height: 89, depth: 46.5 };
 
-  return { type: 'base', variant: '1_door', name: 'Módulo Base', width: 60, height: 80, depth: 60 };
+  return { type: 'base', variant: '1_door', name: 'Módulo Base', width: 60, height: DEFAULT_BASE_ISLAND_HEIGHT_CM, depth: 60 };
 }
 
 /**
@@ -1720,7 +2364,7 @@ export function findSmartWallPlacement(
   walls: any[] = [],
   roomVertices: { x: number; y: number }[] = [],
   architecturalElements: ArchitecturalElement[] = []
-): { position: [number, number, number]; rotation: number } {
+): { position: [number, number, number]; rotation: number; peninsulaBackSide?: 'left' | 'right'; dockedAsPeninsula?: boolean } {
   let roomPoly: [number, number][] = [];
   if (roomVertices && roomVertices.length >= 3) {
     roomPoly = roomVertices.map((v) => [v.x, v.y]);
@@ -1756,14 +2400,14 @@ export function findSmartWallPlacement(
       const rightDist = (lastIsland.width + specs.width) / 2;
       const cos = Math.cos(rot);
       const sin = Math.sin(rot);
-      const targetPos: [number, number, number] = [
+      const targetPosRight: [number, number, number] = [
         lastIsland.position[0] + rightDist * cos,
         defaultY,
-        lastIsland.position[2] + rightDist * sin,
+        lastIsland.position[2] - rightDist * sin,
       ];
       if (
         isCandidateValid(
-          { position: targetPos, width: specs.width, depth: specs.depth, height: specs.height, rotation: rot, type: specs.type },
+          { position: targetPosRight, width: specs.width, depth: specs.depth, height: specs.height, rotation: rot, type: specs.type },
           currentCabinets,
           effectiveWalls,
           null,
@@ -1771,7 +2415,53 @@ export function findSmartWallPlacement(
           architecturalElements
         )
       ) {
-        return { position: targetPos, rotation: rot };
+        return { position: targetPosRight, rotation: rot };
+      }
+      const targetPosLeft: [number, number, number] = [
+        lastIsland.position[0] - rightDist * cos,
+        defaultY,
+        lastIsland.position[2] + rightDist * sin,
+      ];
+      if (
+        isCandidateValid(
+          { position: targetPosLeft, width: specs.width, depth: specs.depth, height: specs.height, rotation: rot, type: specs.type },
+          currentCabinets,
+          effectiveWalls,
+          null,
+          roomPoly,
+          architecturalElements
+        )
+      ) {
+        return { position: targetPosLeft, rotation: rot };
+      }
+    }
+
+    // Si existe un módulo Conexión Base Península, acoplar automáticamente la primera Isla a 90° respetando su trasera
+    const peninsulaConnector = currentCabinets.find((c) => c.isPeninsulaConnector);
+    if (peninsulaConnector) {
+      const frame = getPeninsulaConnectorFrame(peninsulaConnector);
+      const rawDockPos = frame.computeIslandDockPos(specs.width, specs.depth, defaultY);
+      const dockPos = constrainInsideRoomAndWalls(
+        rawDockPos,
+        frame.islandRot,
+        specs.width,
+        specs.depth,
+        specs.height,
+        effectiveWalls,
+        roomPoly,
+        architecturalElements
+      );
+      if (
+        isCandidateValid(
+          { position: dockPos, width: specs.width, depth: specs.depth, height: specs.height, rotation: frame.islandRot, type: specs.type },
+          currentCabinets,
+          effectiveWalls,
+          null,
+          roomPoly,
+          architecturalElements
+        )
+      ) {
+        return { position: dockPos, rotation: frame.islandRot };
       }
     }
 
@@ -1819,6 +2509,88 @@ export function findSmartWallPlacement(
       architecturalElements,
     });
     return { position: result.position, rotation: result.rotation };
+  }
+
+  // Posicionamiento inteligente automático para Conexión Base Península
+  if (specs.isPeninsulaConnector) {
+    const regularBases = currentCabinets.filter((c) => c.type === 'base' && !c.isPeninsulaConnector);
+    if (regularBases.length > 0) {
+      const lastCab = regularBases[regularBases.length - 1];
+      const wRot = lastCab.rotation || 0;
+      const cos = Math.cos(wRot);
+      const sin = Math.sin(wRot);
+      const sideDist = (lastCab.width + specs.depth) / 2;
+      const depthAlign = (specs.width - (Number(lastCab.depth) || 60)) / 2;
+
+      const rotRight = normalizeAngleRad(wRot + Math.PI / 2);
+      const candRight: [number, number, number] = [
+        lastCab.position[0] + sideDist * cos + depthAlign * sin,
+        defaultY,
+        lastCab.position[2] - sideDist * sin + depthAlign * cos,
+      ];
+      if (
+        isCandidateValid(
+          { position: candRight, width: specs.width, depth: specs.depth, height: specs.height, rotation: rotRight, type: specs.type },
+          currentCabinets,
+          effectiveWalls,
+          null,
+          roomPoly,
+          architecturalElements
+        )
+      ) {
+        return { position: candRight, rotation: rotRight, peninsulaBackSide: 'right' };
+      }
+
+      const rotLeft = normalizeAngleRad(wRot - Math.PI / 2);
+      const candLeft: [number, number, number] = [
+        lastCab.position[0] - sideDist * cos + depthAlign * sin,
+        defaultY,
+        lastCab.position[2] + sideDist * sin + depthAlign * cos,
+      ];
+      if (
+        isCandidateValid(
+          { position: candLeft, width: specs.width, depth: specs.depth, height: specs.height, rotation: rotLeft, type: specs.type },
+          currentCabinets,
+          effectiveWalls,
+          null,
+          roomPoly,
+          architecturalElements
+        )
+      ) {
+        return { position: candLeft, rotation: rotLeft, peninsulaBackSide: 'left' };
+      }
+    }
+
+    for (const w of effectiveWalls) {
+      const [x1, z1] = w.start;
+      const [x2, z2] = w.end;
+      const wallLen = Math.hypot(x2 - x1, z2 - z1);
+      if (wallLen < specs.depth + 20) continue;
+      const uX = (x2 - x1) / wallLen;
+      const uZ = (z2 - z1) / wallLen;
+      const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+      const wallThick = w.thickness || 20;
+      const flushDist = wallThick / 2 + specs.width / 2;
+      const wRot = Math.atan2(nX, nZ);
+      const penRot = normalizeAngleRad(wRot + Math.PI / 2);
+      const candPos: [number, number, number] = [
+        x1 + (wallLen / 2) * uX + flushDist * nX,
+        defaultY,
+        z1 + (wallLen / 2) * uZ + flushDist * nZ,
+      ];
+      if (
+        isCandidateValid(
+          { position: candPos, width: specs.width, depth: specs.depth, height: specs.height, rotation: penRot, type: specs.type },
+          currentCabinets,
+          effectiveWalls,
+          null,
+          roomPoly,
+          architecturalElements
+        )
+      ) {
+        return { position: candPos, rotation: penRot, peninsulaBackSide: 'right' };
+      }
+    }
   }
 
   // Posicionamiento inteligente automático para Torre Terminal Repisas Abiertas
@@ -1904,6 +2676,94 @@ export function findSmartWallPlacement(
     }
   }
 
+  // Continuación automática de península al insertar Muebles Base regulares después de Conexión Base Península
+  if (
+    specs.type === 'base' &&
+    !specs.isPeninsulaConnector &&
+    !isCornerBlindVariant(specs.variant) &&
+    specs.variant !== 'corner_l' &&
+    specs.variant !== 'base_corner_l'
+  ) {
+    const peninsulaWings = detectPeninsulaWings(currentCabinets);
+    if (peninsulaWings.length > 0) {
+      const baseOrIslandCabs = currentCabinets.filter(
+        (c) => (c.type === 'base' || c.type === 'island') && !c.variant?.startsWith('deco_')
+      );
+      const lastRelevant = baseOrIslandCabs[baseOrIslandCabs.length - 1];
+      const activeWing =
+        peninsulaWings.find(
+          (w) =>
+            lastRelevant &&
+            (w.connector.id === lastRelevant.id || w.wingCabinetIds.has(lastRelevant.id))
+        ) || null;
+
+      if (activeWing) {
+        const { frame, wingCabinetIds } = activeWing;
+        const wingCabs = currentCabinets.filter((c) => wingCabinetIds.has(c.id));
+
+        if (wingCabs.length > 0) {
+          const lastWing = wingCabs[wingCabs.length - 1];
+          const penRot = frame.islandRot;
+          const penSin = Math.sin(penRot);
+          const penCos = Math.cos(penRot);
+          const stepOutDist = (lastWing.width + specs.width) / 2;
+          const frontAlignOffset = ((Number(lastWing.depth) || 60) - specs.depth) / 2;
+          const candOut: [number, number, number] = [
+            lastWing.position[0] + stepOutDist * frame.uOut[0] + frontAlignOffset * penSin,
+            defaultY,
+            lastWing.position[2] + stepOutDist * frame.uOut[1] + frontAlignOffset * penCos,
+          ];
+          const constrainedOut = constrainInsideRoomAndWalls(
+            candOut,
+            penRot,
+            specs.width,
+            specs.depth,
+            specs.height,
+            effectiveWalls,
+            roomPoly,
+            architecturalElements
+          );
+          if (
+            isCandidateValid(
+              { position: constrainedOut, width: specs.width, depth: specs.depth, height: specs.height, rotation: penRot, type: 'island' },
+              currentCabinets,
+              effectiveWalls,
+              null,
+              roomPoly,
+              architecturalElements
+            )
+          ) {
+            return { position: constrainedOut, rotation: penRot, dockedAsPeninsula: true };
+          }
+        } else {
+          const rawDockPos = frame.computeIslandDockPos(specs.width, specs.depth, defaultY);
+          const dockPos = constrainInsideRoomAndWalls(
+            rawDockPos,
+            frame.islandRot,
+            specs.width,
+            specs.depth,
+            specs.height,
+            effectiveWalls,
+            roomPoly,
+            architecturalElements
+          );
+          if (
+            isCandidateValid(
+              { position: dockPos, width: specs.width, depth: specs.depth, height: specs.height, rotation: frame.islandRot, type: 'island' },
+              currentCabinets,
+              effectiveWalls,
+              null,
+              roomPoly,
+              architecturalElements
+            )
+          ) {
+            return { position: dockPos, rotation: frame.islandRot, dockedAsPeninsula: true };
+          }
+        }
+      }
+    }
+  }
+
   // Si ya existen muebles del mismo tipo o familia (closet, wall, tall, base), intentar acoplar lateralmente al último mueble adosado
   const wallBoundMatches = currentCabinets.filter((c) => {
     if (specs.type === 'closet') return c.type === 'closet';
@@ -1924,7 +2784,7 @@ export function findSmartWallPlacement(
     const candRight: [number, number, number] = [
       lastCab.position[0] + rightDist * cos,
       defaultY,
-      lastCab.position[2] + rightDist * sin,
+      lastCab.position[2] - rightDist * sin,
     ];
     if (
       isCandidateValid(
@@ -1943,7 +2803,7 @@ export function findSmartWallPlacement(
     const candLeft: [number, number, number] = [
       lastCab.position[0] - rightDist * cos,
       defaultY,
-      lastCab.position[2] - rightDist * sin,
+      lastCab.position[2] + rightDist * sin,
     ];
     if (
       isCandidateValid(
@@ -2001,7 +2861,7 @@ export function findSmartWallPlacement(
         if (normProj > nMax) nMax = normProj;
       }
 
-      if (nMax > 0.5 && nMin < flushDist + specs.depth / 2 + 10) {
+      if (nMax > wallThickness / 2 + 0.5 && nMin < flushDist + specs.depth / 2 - 0.5) {
         rawIntervals.push([Math.max(0, pMin), Math.min(wallLen, pMax)]);
       }
     }
@@ -2023,7 +2883,7 @@ export function findSmartWallPlacement(
         if (normProj > nMax) nMax = normProj;
       }
 
-      if (nMax > 0.5 && nMin < flushDist + specs.depth / 2 + 10) {
+      if (nMax > wallThickness / 2 + 0.5 && nMin < flushDist + specs.depth / 2 + 2) {
         rawIntervals.push([Math.max(0, pMin), Math.min(wallLen, pMax)]);
       }
     }
@@ -2159,6 +3019,122 @@ export function findSmartWallPlacement(
  * Si hay un mueble perpendicular adosado a su frente ciego (como una cajonera), también
  * calcula la posición de dicho mueble para que su trasera quede a plomo contra el muro perpendicular.
  */
+/**
+ * Calcula todos los encajes exactos en esquinas interiores (cóncavas) para el Esquinero en L (corner_l),
+ * garantizando que sus dos respaldos (-Z y -X) queden a 0mm contra los dos muros que forman el rincón
+ * y que la abertura bi-fold (+X, +Z) apunte siempre hacia el interior de la cocina.
+ */
+function computeCornerLInteriorCornerCandidates(
+  cabWidth: number,
+  cabDepth: number,
+  defaultY: number,
+  walls: any[],
+  roomPoly: [number, number][] = []
+): Array<{
+  vertex: [number, number];
+  position: [number, number, number];
+  rotation: number;
+}> {
+  const results: Array<{
+    vertex: [number, number];
+    position: [number, number, number];
+    rotation: number;
+  }> = [];
+
+  for (let i = 0; i < walls.length; i++) {
+    const w1 = walls[i];
+    const [x1a, z1a] = w1.start;
+    const [x1b, z1b] = w1.end;
+    const len1 = Math.hypot(x1b - x1a, z1b - z1a);
+    if (len1 < 15) continue;
+    const mid1: [number, number] = [(x1a + x1b) / 2, (z1a + z1b) / 2];
+    const [n1xBase, n1zBase] = getWallInwardNormal(x1a, z1a, x1b, z1b, roomPoly);
+    const isInt1 = Boolean(w1.isInterior || (w1.id && !w1.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w1.id)));
+    const dirs1 = isInt1 ? [1, -1] : [1];
+    const t1 = w1.thickness || 20;
+
+    for (let j = i + 1; j < walls.length; j++) {
+      const w2 = walls[j];
+      const [x2a, z2a] = w2.start;
+      const [x2b, z2b] = w2.end;
+      const len2 = Math.hypot(x2b - x2a, z2b - z2a);
+      if (len2 < 15) continue;
+      const mid2: [number, number] = [(x2a + x2b) / 2, (z2a + z2b) / 2];
+      const [n2xBase, n2zBase] = getWallInwardNormal(x2a, z2a, x2b, z2b, roomPoly);
+      const isInt2 = Boolean(w2.isInterior || (w2.id && !w2.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w2.id)));
+      const dirs2 = isInt2 ? [1, -1] : [1];
+      const t2 = w2.thickness || 20;
+
+      // Buscar vértice compartido entre w1 y w2
+      const pairs: Array<[[number, number], [number, number]]> = [
+        [w1.start, w2.start],
+        [w1.start, w2.end],
+        [w1.end, w2.start],
+        [w1.end, w2.end],
+      ];
+      let sharedVertex: [number, number] | null = null;
+      let minVDist = 45;
+      for (const [p1, p2] of pairs) {
+        const d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+        if (d < minVDist) {
+          minVDist = d;
+          sharedVertex = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+        }
+      }
+      if (!sharedVertex) continue;
+
+      for (const d1 of dirs1) {
+        const n1x = n1xBase * d1;
+        const n1z = n1zBase * d1;
+        for (const d2 of dirs2) {
+          const n2x = n2xBase * d2;
+          const n2z = n2zBase * d2;
+
+          // Deben ser aproximadamente perpendiculares
+          if (Math.abs(n1x * n2x + n1z * n2z) >= 0.45) continue;
+
+          // Validar que sea una esquina interior (cóncava): cada muro debe extenderse hacia la normal interior del otro
+          const proj2On1 = (mid2[0] - sharedVertex[0]) * n1x + (mid2[1] - sharedVertex[1]) * n1z;
+          const proj1On2 = (mid1[0] - sharedVertex[0]) * n2x + (mid1[1] - sharedVertex[1]) * n2z;
+          if (proj2On1 <= 5 || proj1On2 <= 5) continue;
+
+          // En corner_l: +Z (nBack) y +X (nLeft) cumplen nLeft = (nBack_z, -nBack_x)
+          // Seleccionamos cuál muro recibe el respaldo -Z (depth) y cuál el respaldo -X (width)
+          const handedness = n1z * n2x - n1x * n2z;
+          let nBackX: number;
+          let nBackZ: number;
+          let tBack: number;
+          let nLeftX: number;
+          let nLeftZ: number;
+          let tLeft: number;
+
+          if (handedness > 0.5) {
+            nBackX = n1x; nBackZ = n1z; tBack = t1;
+            nLeftX = n2x; nLeftZ = n2z; tLeft = t2;
+          } else if (handedness < -0.5) {
+            nBackX = n2x; nBackZ = n2z; tBack = t2;
+            nLeftX = n1x; nLeftZ = n1z; tLeft = t1;
+          } else {
+            continue;
+          }
+
+          const rot = Math.atan2(nBackX, nBackZ);
+          const cx = sharedVertex[0] + (tBack / 2 + cabDepth / 2) * nBackX + (tLeft / 2 + cabWidth / 2) * nLeftX;
+          const cz = sharedVertex[1] + (tBack / 2 + cabDepth / 2) * nBackZ + (tLeft / 2 + cabWidth / 2) * nLeftZ;
+
+          results.push({
+            vertex: sharedVertex,
+            position: [Math.round(cx * 10) / 10, defaultY, Math.round(cz * 10) / 10],
+            rotation: rot,
+          });
+        }
+      }
+    }
+  }
+
+  return results;
+}
+
 export function findCornerSnapForCabinet(
   cab: {
     id?: string;
@@ -2169,6 +3145,8 @@ export function findCornerSnapForCabinet(
     position: [number, number, number];
     rotation?: number;
     type?: string;
+    cornerFillerFront?: number;
+    cornerFillerReturn?: number;
   },
   allCabinets: any[],
   walls: any[],
@@ -2185,6 +3163,47 @@ export function findCornerSnapForCabinet(
   const cabWidth = cab.width;
   const cabDepth = cab.depth;
   const defaultY = cab.position[1];
+
+  // Encaje geométrico exacto para Esquinero en L (respaldos -Z y -X apoyados contra los dos muros de la esquina)
+  if (cab.variant === 'corner_l' || cab.variant === 'base_corner_l') {
+    const candidates = computeCornerLInteriorCornerCandidates(
+      cabWidth,
+      cabDepth,
+      defaultY,
+      walls,
+      roomPoly
+    );
+    if (candidates.length === 0) return null;
+
+    const otherCabs = allCabinets.filter((c) => !cab.id || c.id !== cab.id);
+    const sorted = candidates
+      .map((cand) => ({
+        cand,
+        dist: Math.hypot(cab.position[0] - cand.position[0], cab.position[2] - cand.position[2]),
+        valid: isCandidateValid(
+          {
+            position: cand.position,
+            width: cabWidth,
+            depth: cabDepth,
+            height: cab.height,
+            rotation: cand.rotation,
+            type: cab.type || 'base',
+          },
+          otherCabs,
+          walls,
+          cab.id,
+          roomPoly
+        ),
+      }))
+      .sort((a, b) => a.dist - b.dist);
+
+    const best = sorted.find((s) => s.valid) || sorted[0];
+    return {
+      position: best.cand.position,
+      rotation: best.cand.rotation,
+    };
+  }
+
   const isRightBlind = preferredCorner === 'right' ? true : (preferredCorner === 'left' ? false : !cab.variant?.endsWith('_left'));
 
   // 1. Identificar el muro anfitrión actual (el más cercano al respaldo o al que esté alineado)
@@ -2347,18 +3366,20 @@ export function findCornerSnapForCabinet(
       })
       .sort((a, b) => (a.sCurr - b.sCurr) * awayDir);
 
-    // Elegir únicamente el primer módulo perpendicular adosado al encuentro de esquina
+    const { returnCm } = getCornerFillerDims(cab);
+
+    // Elegir únicamente el primer módulo perpendicular adosado al encuentro de esquina (respetando escuadra en L)
     const firstMatch = perpWallSameTier.find(
       (item) =>
-        Math.abs(item.gapToFront) <= 35 &&
+        Math.abs(item.gapToFront - returnCm) <= 35 &&
         Math.hypot(item.other.position[0] - cab.position[0], item.other.position[2] - cab.position[2]) <
-          (cabWidth + item.other.width + item.other.depth) / 2 + 30
+          (cabWidth + item.other.width + item.other.depth) / 2 + returnCm + 30
     );
 
     if (firstMatch) {
       syncedBlindWidth = firstMatch.other.depth;
 
-      const targetFirstCenterS = sPerpCornerFront + awayDir * (firstMatch.other.width / 2);
+      const targetFirstCenterS = sPerpCornerFront + awayDir * (returnCm + firstMatch.other.width / 2);
       const rawDeltaS = targetFirstCenterS - firstMatch.sCurr;
 
       if (Math.abs(rawDeltaS) > 0.2) {
@@ -2429,6 +3450,8 @@ export function findPerpendicularCabinetForCorner(
     height: number;
     position: [number, number, number];
     rotation?: number;
+    cornerFillerFront?: number;
+    cornerFillerReturn?: number;
   },
   allCabinets: any[]
 ): any | null {
@@ -2474,12 +3497,13 @@ export function findPerpendicularCabinetForCorner(
     // Debe extenderse hacia el frente del mueble esquinero (zLocal > -10)
     if (zLocal < -10) continue;
 
-    // Distancia al vértice de encuentro de la esquina ciega
+    // Distancia al vértice de encuentro de la esquina ciega (considerando ala retorno de escuadra en L)
+    const { returnCm } = getCornerFillerDims(cornerCab as any);
     const blindCornerX = isRight ? cornerCab.width / 2 : -cornerCab.width / 2;
-    const blindCornerZ = cornerCab.depth / 2;
+    const blindCornerZ = cornerCab.depth / 2 + returnCm;
     const distToBlindMeeting = Math.hypot(xLocal - blindCornerX, zLocal - blindCornerZ);
 
-    const maxReach = (cornerCab.depth + other.width + other.depth) / 2 + 35;
+    const maxReach = (cornerCab.depth + other.width + other.depth) / 2 + returnCm + 35;
     if (distToBlindMeeting < maxReach && distToBlindMeeting < minDistance) {
       minDistance = distToBlindMeeting;
       bestCandidate = other;
@@ -2502,6 +3526,8 @@ export function findCornerCabinetForPerpendicular(
     height: number;
     position: [number, number, number];
     rotation?: number;
+    cornerFillerFront?: number;
+    cornerFillerReturn?: number;
   },
   allCabinets: any[]
 ): any | null {

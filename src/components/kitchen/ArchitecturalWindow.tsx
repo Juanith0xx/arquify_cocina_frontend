@@ -58,7 +58,7 @@ export function ArchitecturalWindow({
 
       {/* Paño Izquierdo Fijo */}
       <group position={[-width / 4 + 1, 0, 0]}>
-        <mesh castShadow receiveShadow>
+        <mesh castShadow receiveShadow userData={{ isWindowGlass: true }}>
           <boxGeometry args={[glassW, glassH, 1.0]} />
           <meshStandardMaterial color={glassColor} transparent={true} opacity={0.28} roughness={0.02} metalness={0.95} side={THREE.DoubleSide} />
         </mesh>
@@ -66,7 +66,7 @@ export function ArchitecturalWindow({
 
       {/* Paño Derecho Fijo */}
       <group position={[width / 4 - 1, 0, 0]}>
-        <mesh castShadow receiveShadow>
+        <mesh castShadow receiveShadow userData={{ isWindowGlass: true }}>
           <boxGeometry args={[glassW, glassH, 1.0]} />
           <meshStandardMaterial color={glassColor} transparent={true} opacity={0.28} roughness={0.02} metalness={0.95} side={THREE.DoubleSide} />
         </mesh>

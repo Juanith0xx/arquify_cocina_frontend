@@ -26,18 +26,24 @@ import { RoomPlannerModal } from '../components/kitchen/RoomPlannerModal';
 import { ResetConfirmModal } from '../components/kitchen/ResetConfirmModal';
 import { RoomFinishesSection } from '../components/kitchen/RoomFinishesSection';
 import { IslandBackPanelConfigSection } from '../components/kitchen/IslandBackPanelConfigSection';
+import { AuxiliaryCountertopPanel } from '../components/kitchen/AuxiliaryCountertopPanel';
+import {
+  getAvailableRunsForAuxCountertop,
+  inspectIslandFlushRequirementForAuxL,
+} from '../utils/auxiliaryCountertopGeometry';
 import { KitchenModuleContextMenu } from '../components/kitchen/KitchenModuleContextMenu';
 import { SaveProjectModal } from '../components/common/SaveProjectModal';
 import { CountertopConfigModal } from '../components/kitchen/CountertopConfigModal';
 import { GolaRegruesoIncompatibilityModal } from '../components/kitchen/GolaRegruesoIncompatibilityModal';
+import { AuxCountertopIslandFlushModal } from '../components/kitchen/AuxCountertopIslandFlushModal';
 import { KitchenB2BQuoteModal } from '../components/kitchen/KitchenB2BQuoteModal';
 import { ExportBimModal } from '../components/kitchen/ExportBimModal';
 import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
 import { calculatePolygonArea } from '../utils/roomGeometry';
 import { KitchenMepPanel } from '../components/kitchen/KitchenMepPanel';
 import { detectMepClashes } from '../utils/mepClashDetection';
-import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement } from '../utils/kitchenCollision';
-import { ArrowLeft, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock } from 'lucide-react';
+import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan } from '../utils/kitchenCollision';
+import { ArrowLeft, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Armchair, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock } from 'lucide-react';
 import { HandlesSection } from '../components/kitchen/HandlesSection';
 import { useAdminStore } from '../store/adminStore';
 import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
@@ -126,7 +132,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
   const isLight = theme === 'light';
 
-  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, mepPoints, handleConfig, undo, redo, canUndo, canRedo } = useKitchenStore();
+  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, auxiliaryCountertops, activeAuxCountertopId, addAuxiliaryCountertop, removeAuxiliaryCountertop, setActiveAuxCountertopId, mepPoints, handleConfig, undo, redo, canUndo, canRedo } = useKitchenStore();
 
   const [isBackofficeOpen, setIsBackofficeOpen] = useState(false);
   const [backofficeInitialTab, setBackofficeInitialTab] = useState<AiBackofficeTab | undefined>(undefined);
@@ -172,6 +178,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     differentiateMargins,
     cabinets,
     countertopConfig,
+    auxiliaryCountertops,
     roomConfig,
     walls,
   ]);
@@ -232,10 +239,12 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       state.architecturalElements
     );
 
+    const effectiveType = placement.dockedAsPeninsula ? 'island' : specs.type;
+
     state.addCabinet({
       id: newId,
       name: specs.name,
-      type: specs.type,
+      type: effectiveType,
       variant: specs.variant,
       width: specs.width,
       height: specs.height,
@@ -248,6 +257,14 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       hasHanger: specs.hasHanger,
       hasDoors: specs.hasDoors,
       innerDrawers: specs.innerDrawers,
+      ...(specs.blindWidth !== undefined ? { blindWidth: specs.blindWidth } : {}),
+      ...(specs.cornerFillerFront !== undefined ? { cornerFillerFront: specs.cornerFillerFront } : {}),
+      ...(specs.cornerFillerReturn !== undefined ? { cornerFillerReturn: specs.cornerFillerReturn } : {}),
+      ...(specs.isPeninsulaConnector ? {
+        isPeninsulaConnector: true,
+        peninsulaConnectorMode: specs.peninsulaConnectorMode || 'exterior_door',
+        peninsulaBackSide: placement.peninsulaBackSide ?? specs.peninsulaBackSide ?? 'right',
+      } : {}),
       openAction: false,
     });
 
@@ -263,11 +280,47 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     state.setToolMode('select');
   };
 
+  const handleInsertAuxiliaryCountertop = (shape: 'straight' | 'l_shape') => {
+    setViewMode('3d');
+    const state = useKitchenStore.getState();
+    const runs = getAvailableRunsForAuxCountertop(
+      state.cabinets,
+      state.countertopConfig,
+      state.walls,
+      state.architecturalElements,
+      state.roomConfig,
+      state.islandBackConfig
+    );
+    if (runs.length === 0) {
+      alert('Primero agrega al menos un Mueble Base o una Isla en la escena para adherir una Cubierta Auxiliar.');
+      return;
+    }
+    if (shape === 'l_shape') {
+      const flushCheck = inspectIslandFlushRequirementForAuxL(
+        runs[0],
+        state.countertopConfig,
+        state.islandBackConfig
+      );
+      if (flushCheck?.needsFlushAdjustment) {
+        state.setAuxIslandFlushAlert({
+          isOpen: true,
+          action: 'insert',
+          ...flushCheck,
+        });
+        return;
+      }
+    }
+    addAuxiliaryCountertop(shape, runs[0].id);
+    setIsRightSidebarCollapsed(false);
+    setRightTab('module');
+  };
+
   const [moduleAccordions, setModuleAccordions] = useState<Record<string, boolean>>({
     bases: false,
     torres: false,
     murales: false,
     isla: false,
+    cubierta_auxiliar: false,
     closets: false,
     arch: false,
     deco: false,
@@ -281,6 +334,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         torres: false,
         murales: false,
         isla: false,
+        cubierta_auxiliar: false,
         closets: false,
         arch: false,
         deco: false,
@@ -519,6 +573,57 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           useStore.getState().setIsPrinting(false);
           setViewMode(action.mode === '2d' ? '2d' : '3d');
           applied.push(`Vista cambiada a modo ${action.mode === '2d' ? '2D' : '3D'}`);
+          break;
+        }
+
+        case 'control_camera': {
+          useStore.getState().setIsPrinting(false);
+          if (useKitchenStore.getState().viewMode !== '3d') {
+            setViewMode('3d');
+          }
+          window.dispatchEvent(
+            new CustomEvent('arquify:kitchen-camera-command', { detail: action })
+          );
+          const presetLabels: Record<string, string> = {
+            isometric_aerial: 'Vista isométrica aérea',
+            aerial_top: 'Vista aérea cenital 3D',
+            front: 'Vista frontal',
+            back: 'Vista trasera',
+            left: 'Vista lateral izquierda',
+            right: 'Vista lateral derecha',
+            eye_level: 'Vista altura peatonal',
+            reset: 'Vista inicial restablecida',
+          };
+          const camParts: string[] = [];
+          if (action.preset && presetLabels[action.preset]) {
+            camParts.push(presetLabels[action.preset]);
+          }
+          if (action.wallLabel) {
+            camParts.push(`Enfoque a Muro ${String(action.wallLabel).toUpperCase()}`);
+          }
+          if (typeof action.deltaAzimuthDeg === 'number' && action.deltaAzimuthDeg !== 0) {
+            camParts.push(
+              `Giro ${Math.abs(Math.round(action.deltaAzimuthDeg))}° a la ${action.deltaAzimuthDeg > 0 ? 'derecha' : 'izquierda'}`
+            );
+          }
+          if (typeof action.deltaElevationDeg === 'number' && action.deltaElevationDeg !== 0) {
+            camParts.push(
+              `${action.deltaElevationDeg > 0 ? 'Elevación +' : 'Descenso '}${Math.round(action.deltaElevationDeg)}°`
+            );
+          }
+          if (typeof action.azimuthDeg === 'number') {
+            camParts.push(`Azimut ${Math.round(action.azimuthDeg)}°`);
+          }
+          if (typeof action.elevationDeg === 'number') {
+            camParts.push(`Elevación ${Math.round(action.elevationDeg)}°`);
+          }
+          if (action.focusTarget === 'island') {
+            camParts.push('Enfoque en isla');
+          }
+          if (typeof action.zoomFactor === 'number' && action.zoomFactor !== 1) {
+            camParts.push(action.zoomFactor < 1 ? 'Acercamiento' : 'Alejamiento');
+          }
+          applied.push(`Cámara 3D: ${camParts.length > 0 ? camParts.join(' · ') : 'Posición actualizada'}`);
           break;
         }
 
@@ -1874,14 +1979,15 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                    {(() => {
                      const searchQ = moduleSearchQuery.trim().toLowerCase();
                      const matchesQ = (label: string) => !searchQ || label.toLowerCase().includes(searchQ);
-                     const basesHasMatch = !searchQ || ['1 puerta', '1 pta + 1 cajón', '2 puertas', 'lavaplatos', 'encimera', '4 cajones', '2 cajones + 1 ollero', '2 caj. + 1 ollero', '2 olleros', 'especiero', 'botellero', 'esquinero ciego', 'esquinero en l', 'bases'].some(s => s.includes(searchQ));
+                     const basesHasMatch = !searchQ || ['1 puerta', '1 pta + 1 cajón', '2 puertas', 'lavaplatos', 'encimera', '4 cajones', '2 cajones + 1 ollero', '2 caj. + 1 ollero', '2 olleros', 'especiero', 'botellero', 'esquinero ciego', 'esquinero en l', 'conexión base península', 'conexion base peninsula', 'península', 'peninsula', 'bases'].some(s => s.includes(searchQ));
                      const torresHasMatch = !searchQ || ['1 pta larga', '2 ptas', 'torre horno', 'torre hornos', 'despensa cajones', 'nicho micro', 'repisas a la vista', 'torre repisas', 'botellero despensa', 'despensa 2 puertas', 'torres'].some(s => s.includes(searchQ));
                      const muralesHasMatch = !searchQ || ['aéreo 1 puerta', 'aéreo 2 puertas', 'pta elevable', 'doble pta', 'nicho micro', 'repisas', 'esquinero', 'botellero', 'new flow 60', 'murales'].some(s => s.includes(searchQ));
                      const islaHasMatch = !searchQ || ['isla 2 olleros', 'isla 4 cajones', 'isla 2 caj', 'isla 1 puerta', 'isla 2 puertas', 'isla lavaplatos', 'lavaplatos', 'isla encimera', 'encimera', 'botellero isla', 'isla'].some(s => s.includes(searchQ));
+                     const cubiertaAuxHasMatch = !searchQ || ['cubierta auxiliar', 'mesa comedor', 'madera', 'lenga', 'ignis terra', 'mesa recta', 'mesa en l', 'barra'].some(s => s.includes(searchQ));
                      const closetsHasMatch = !searchQ || ['barra + maletero', 'mixto', 'lencero', 'cajonera', 'clóset 2 puertas', 'walk-in', 'cajones ocultos', 'closet', 'ropéro'].some(s => s.includes(searchQ));
                      const archHasMatch = !searchQ || ['puerta', 'ventana', 'pilar', 'muro corto', 'arquitectónicos'].some(s => s.includes(searchQ));
-                     const decoHasMatch = !searchQ || ['cocina fdv 90', 'refrigerador sbs', 'campana fdv conic 90', 'planta interior', 'lavavajillas', 'decoración'].some(s => s.includes(searchQ));
-                     const hasAnyMatch = basesHasMatch || torresHasMatch || muralesHasMatch || islaHasMatch || closetsHasMatch || archHasMatch || decoHasMatch;
+                     const decoHasMatch = !searchQ || ['cocina fdv 90', 'refrigerador sbs', 'campana fdv conic 90', 'planta interior', 'lavavajillas', 'piso barra', 'taburete', 'decoración'].some(s => s.includes(searchQ));
+                     const hasAnyMatch = basesHasMatch || torresHasMatch || muralesHasMatch || islaHasMatch || cubiertaAuxHasMatch || closetsHasMatch || archHasMatch || decoHasMatch;
 
                      return (
                        <>
@@ -1896,11 +2002,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                            <ModuleCategoryAccordion
                              id="bases"
                              title="1. Bases"
-                             count={13}
+                             count={14}
                              icon={<Box size={14} />}
                              isOpen={Boolean(moduleAccordions.bases || searchQ)}
                              onToggle={() => toggleModuleAccordion('bases')}
-                             hasActiveTool={['place_base_1_door', 'place_base_1_door_1_drawer', 'place_base_2_doors', 'place_base_sink_2_doors', 'place_base_cooktop_3_drawers', 'place_base_4_drawers', 'place_base_3_drawers_veggie', 'place_base_2_pot_drawers', 'place_base_2_drawers_1_pot', 'place_base_spice_rack', 'place_base_wine_rack', 'place_base_corner_blind', 'place_base_corner_l'].includes(toolMode)}
+                             hasActiveTool={['place_base_1_door', 'place_base_1_door_1_drawer', 'place_base_2_doors', 'place_base_sink_2_doors', 'place_base_cooktop_3_drawers', 'place_base_4_drawers', 'place_base_3_drawers_veggie', 'place_base_2_pot_drawers', 'place_base_2_drawers_1_pot', 'place_base_spice_rack', 'place_base_wine_rack', 'place_base_corner_blind', 'place_base_corner_l', 'place_base_peninsula_connector'].includes(toolMode)}
                              isLight={isLight}
                            >
                              {matchesQ('1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_base_1_door'} onClick={() => handleInsertModule('place_base_1_door')} previewToolId="place_base_1_door" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="1 Puerta" />}
@@ -1916,6 +2022,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              {matchesQ('Botellero Base') && <ToolButton isLight={isLight} active={toolMode === 'place_base_wine_rack'} onClick={() => handleInsertModule('place_base_wine_rack')} previewToolId="place_base_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<Wine size={14}/>} label="Botellero Base" />}
                              {matchesQ('Esquinero Ciego') && <ToolButton isLight={isLight} active={toolMode === 'place_base_corner_blind'} onClick={() => handleInsertModule('place_base_corner_blind')} previewToolId="place_base_corner_blind" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Esquinero Ciego" />}
                              {matchesQ('Esquinero en L (90x90)') && <ToolButton isLight={isLight} active={toolMode === 'place_base_corner_l'} onClick={() => handleInsertModule('place_base_corner_l')} previewToolId="place_base_corner_l" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Esquinero en L (90x90)" />}
+                             {(matchesQ('Conexión Base Península') || matchesQ('Conexion Base Peninsula')) && <ToolButton isLight={isLight} active={toolMode === 'place_base_peninsula_connector'} onClick={() => handleInsertModule('place_base_peninsula_connector')} previewToolId="place_base_1_door" onHoverPreview={setHoveredModulePreview} icon={<Layers size={14}/>} label="Conexión Base Península" />}
                            </ModuleCategoryAccordion>
                          )}
 
@@ -2001,6 +2108,46 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                            </ModuleCategoryAccordion>
                          )}
 
+                         {/* Cubierta Auxiliar (Madera Ignis Terra — Mesas Comedor adheridas a Base/Isla) */}
+                         {cubiertaAuxHasMatch && (
+                           <ModuleCategoryAccordion
+                             id="cubierta_auxiliar"
+                             title="Cubierta Auxiliar"
+                             count={2}
+                             icon={<Layers size={14} />}
+                             isOpen={Boolean(moduleAccordions.cubierta_auxiliar || searchQ)}
+                             onToggle={() => toggleModuleAccordion('cubierta_auxiliar')}
+                             hasActiveTool={Boolean(activeAuxCountertopId)}
+                             isLight={isLight}
+                           >
+                             {matchesQ('Mesa Recta (Costado)') && (
+                               <ToolButton
+                                 isLight={isLight}
+                                 active={false}
+                                 onClick={() => handleInsertAuxiliaryCountertop('straight')}
+                                 previewToolId="place_aux_countertop_straight"
+                                 onHoverPreview={setHoveredModulePreview}
+                                 icon={<Maximize2 size={14} />}
+                                 label="Mesa Recta (Costado)"
+                               />
+                             )}
+                             {matchesQ('Mesa en L (2 Caras)') && (
+                               <ToolButton
+                                 isLight={isLight}
+                                 active={false}
+                                 onClick={() => handleInsertAuxiliaryCountertop('l_shape')}
+                                 previewToolId="place_aux_countertop_l_shape"
+                                 onHoverPreview={setHoveredModulePreview}
+                                 icon={<LayoutGrid size={14} />}
+                                 label="Mesa en L (2 Caras)"
+                               />
+                             )}
+                             <div className={`px-2 py-1 text-[10px] leading-tight ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                               Panel Lenga Ignis Terra 32mm (100×240 cm) + ángulos L
+                             </div>
+                           </ModuleCategoryAccordion>
+                         )}
+
                          {/* 5. Clósets & Roperos */}
                          {closetsHasMatch && (
                            <ModuleCategoryAccordion
@@ -2054,11 +2201,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                            <ModuleCategoryAccordion
                              id="deco"
                              title="7. Decoración"
-                             count={5}
+                             count={6}
                              icon={<Sparkles size={14} />}
                              isOpen={Boolean(moduleAccordions.deco || searchQ)}
                              onToggle={() => toggleModuleAccordion('deco')}
-                             hasActiveTool={['place_deco_stove', 'place_deco_fridge', 'place_deco_hood', 'place_deco_plant', 'place_deco_dishwasher'].includes(toolMode)}
+                             hasActiveTool={['place_deco_stove', 'place_deco_fridge', 'place_deco_hood', 'place_deco_plant', 'place_deco_dishwasher', 'place_deco_barstool'].includes(toolMode)}
                              isLight={isLight}
                            >
                              {matchesQ('1. Cocina FDV 90') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_stove'} onClick={() => handleInsertModule('place_deco_stove')} previewToolId="place_deco_stove" onHoverPreview={setHoveredModulePreview} icon={<Flame size={14}/>} label="1. Cocina FDV 90" />}
@@ -2066,6 +2213,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              {matchesQ('3. Campana FDV Conic 90') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_hood'} onClick={() => handleInsertModule('place_deco_hood')} previewToolId="place_deco_hood" onHoverPreview={setHoveredModulePreview} icon={<Sparkles size={14}/>} label="3. Campana FDV Conic 90" />}
                              {matchesQ('4. Planta Interior') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_plant'} onClick={() => handleInsertModule('place_deco_plant')} previewToolId="place_deco_plant" onHoverPreview={setHoveredModulePreview} icon={<Flower2 size={14}/>} label="4. Planta Interior" />}
                              {matchesQ('5. Lavavajillas FDV 12C') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_dishwasher'} onClick={() => handleInsertModule('place_deco_dishwasher')} previewToolId="place_deco_dishwasher" onHoverPreview={setHoveredModulePreview} icon={<Utensils size={14}/>} label="5. Lavavajillas FDV 12C" />}
+                             {matchesQ('6. Piso Barra') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_barstool'} onClick={() => handleInsertModule('place_deco_barstool')} previewToolId="place_deco_barstool" onHoverPreview={setHoveredModulePreview} icon={<Armchair size={14}/>} label="6. Piso Barra" />}
                            </ModuleCategoryAccordion>
                          )}
                        </>
@@ -2177,6 +2325,59 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                }`}>
                                  {cab.type === 'base' ? 'Base' : cab.type === 'tall' ? 'Torre' : cab.type === 'wall' ? 'Aéreo' : cab.type === 'island' ? 'Isla' : 'Equipamiento'}
                                </span>
+                             </div>
+                           </div>
+                         );
+                       })}
+                     </div>
+                   )}
+
+                   {/* Cubiertas Auxiliares en Escena */}
+                   {auxiliaryCountertops && auxiliaryCountertops.length > 0 && (
+                     <div className="flex flex-col gap-2 pt-2 border-t border-white/10">
+                       <div className={`text-[10px] uppercase font-bold tracking-widest ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
+                         Cubiertas Auxiliares ({auxiliaryCountertops.length})
+                       </div>
+                       {auxiliaryCountertops.map((aux) => {
+                         const isSelected = aux.id === activeAuxCountertopId;
+                         return (
+                           <div
+                             key={aux.id}
+                             onClick={() => {
+                               setActiveAuxCountertopId(isSelected ? null : aux.id);
+                               if (!isSelected) {
+                                 setIsRightSidebarCollapsed(false);
+                                 setRightTab('module');
+                               }
+                             }}
+                             className={`p-3 rounded-xl border transition-all cursor-pointer flex flex-col gap-1.5 ${
+                               isSelected
+                                 ? isLight
+                                   ? 'bg-orange-50 border-orange-500 shadow-[0_0_12px_rgba(249,115,22,0.25)]'
+                                   : 'bg-orange-500/15 border-orange-500 shadow-[0_0_12px_rgba(249,115,22,0.25)]'
+                                 : isLight
+                                   ? 'bg-white border-slate-200 hover:border-slate-300'
+                                   : 'bg-[#18181b] border-white/10 hover:border-white/20'
+                             }`}
+                           >
+                             <div className="flex items-center justify-between gap-2">
+                               <span className={`text-xs font-bold truncate ${isLight ? 'text-slate-800' : 'text-zinc-100'}`}>
+                                 {aux.name}
+                               </span>
+                               <button
+                                 onClick={(e) => {
+                                   e.stopPropagation();
+                                   removeAuxiliaryCountertop(aux.id);
+                                 }}
+                                 title="Eliminar cubierta auxiliar"
+                                 className="p-1 rounded text-slate-400 hover:text-rose-500 transition-colors"
+                               >
+                                 <Trash2 size={13} />
+                               </button>
+                             </div>
+                             <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                               <span>{aux.lengthCm} × {aux.widthCm} cm · H:{aux.heightCm}</span>
+                               <span className="uppercase">{aux.shape === 'l_shape' ? 'En L' : 'Recta'}</span>
                              </div>
                            </div>
                          );
@@ -2502,6 +2703,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         )}
         {rightTab === 'module' && (
           <div>
+            {activeAuxCountertopId && (
+              <div className="mb-4">
+                <AuxiliaryCountertopPanel isLight={isLight} />
+              </div>
+            )}
             {activeWallId && activeWall ? (
               <div className="mb-4">
                 <h2 className={isLight ? "text-xs uppercase tracking-wider text-orange-600 font-bold mb-3 mt-4 first:mt-0" : sectionTitle}>Propiedades de Muro</h2>
@@ -2868,8 +3074,25 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   <div className="flex flex-col gap-3 pt-2">
                     {(() => {
                       const currentArchWall = effectiveWalls.find(w => w.id === activeArchElement.wallId || `wall_${w.id}` === activeArchElement.wallId || w.id === `wall_${activeArchElement.wallId}`) || effectiveWalls[0];
-                      const currentArchWallLen = currentArchWall ? Math.hypot(currentArchWall.end[0] - currentArchWall.start[0], currentArchWall.end[1] - currentArchWall.start[1]) : 300;
-                      const maxArchOffset = Math.max(20, Math.floor(currentArchWallLen / 2 - activeArchElement.width / 2 - 2));
+                      const roomPoly = roomConfig?.vertices?.map(v => [v.x, v.y] as [number, number]) || [];
+                      const archSpan = currentArchWall
+                        ? getWallInteriorSpan(currentArchWall, effectiveWalls, roomPoly)
+                        : { sInnerStart: 0, sInnerEnd: 300, innerLength: 300, wLen: 300, isStartOnLeft: true };
+                      const maxDistFromLeft = Math.max(0, Math.round((archSpan.innerLength - activeArchElement.width) * 10) / 10);
+                      const centerS = (activeArchElement.offset || 0) + archSpan.wLen / 2;
+                      const rawDistFromLeft = archSpan.isStartOnLeft
+                        ? centerS - activeArchElement.width / 2 - archSpan.sInnerStart
+                        : archSpan.sInnerEnd - (centerS + activeArchElement.width / 2);
+                      const distFromLeft = Math.max(0, Math.min(maxDistFromLeft, Math.round(rawDistFromLeft * 10) / 10));
+                      const distFromRight = Math.max(0, Math.round((maxDistFromLeft - distFromLeft) * 10) / 10);
+
+                      const distFromLeftToOffset = (leftCm: number) => {
+                        const clampedLeft = Math.max(0, Math.min(maxDistFromLeft, leftCm));
+                        const nextCenterS = archSpan.isStartOnLeft
+                          ? archSpan.sInnerStart + clampedLeft + activeArchElement.width / 2
+                          : archSpan.sInnerEnd - clampedLeft - activeArchElement.width / 2;
+                        return nextCenterS - archSpan.wLen / 2;
+                      };
 
                       return (
                         <>
@@ -2881,7 +3104,8 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                               <div className="grid grid-cols-2 gap-1.5">
                                 {effectiveWalls.map((w, idx) => {
                                   const isThisWall = currentArchWall?.id === w.id;
-                                  const wLength = Math.round(Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]));
+                                  const wSpan = getWallInteriorSpan(w, effectiveWalls, roomPoly);
+                                  const wLength = Math.round(wSpan.innerLength);
                                   return (
                                     <button
                                       key={w.id || idx}
@@ -2892,12 +3116,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                         const len = Math.hypot(x2 - x1, z2 - z1);
                                         const uX = (x2 - x1) / len;
                                         const uZ = (z2 - z1) / len;
-                                        const pX = x1 + (len / 2) * uX;
-                                        const pZ = z1 + (len / 2) * uZ;
+                                        const midInnerS = (wSpan.sInnerStart + wSpan.sInnerEnd) / 2;
+                                        const pX = x1 + midInnerS * uX;
+                                        const pZ = z1 + midInnerS * uZ;
                                         const rot = Math.atan2(x1 - x2, z1 - z2);
                                         updateArchitecturalElement(activeArchElement.id, {
                                           wallId: w.id,
-                                          offset: 0,
+                                          offset: midInnerS - len / 2,
                                           position: [pX, activeArchElement.elevation + activeArchElement.height / 2, pZ],
                                           rotation: rot,
                                         });
@@ -2954,16 +3179,58 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                             );
                           })()}
 
-                          {/* Ajuste milimétrico de posición en el muro */}
-                          <SliderControl
-                            isLight={isLight}
-                            label="Posición en Muro (Desplazamiento cm)"
-                            value={Math.round(activeArchElement.offset || 0)}
-                            min={-maxArchOffset}
-                            max={maxArchOffset}
-                            step={1}
-                            onChange={(val) => updateArchitecturalElement(activeArchElement.id, { offset: val })}
-                          />
+                          {/* Ajuste milimétrico medido desde la cara interior izquierda del muro */}
+                          <div className="flex flex-col gap-1.5">
+                            <SliderControl
+                              isLight={isLight}
+                              label="Desde Cara Interior Izq. (cm)"
+                              value={Math.round(distFromLeft)}
+                              min={0}
+                              max={Math.max(0, Math.round(maxDistFromLeft))}
+                              step={1}
+                              onChange={(val) => updateArchitecturalElement(activeArchElement.id, { offset: distFromLeftToOffset(val) })}
+                            />
+                            <div className={`flex items-center justify-between text-[10px] font-mono px-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                              <span>Izq: {Math.round(distFromLeft)} cm</span>
+                              <span>Der: {Math.round(distFromRight)} cm</span>
+                              <span>Luz int: {Math.round(archSpan.innerLength)} cm</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => updateArchitecturalElement(activeArchElement.id, { offset: distFromLeftToOffset(0) })}
+                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                                    : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/10'
+                                }`}
+                              >
+                                Esq. Izq (0)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateArchitecturalElement(activeArchElement.id, { offset: distFromLeftToOffset(maxDistFromLeft / 2) })}
+                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                                    : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/10'
+                                }`}
+                              >
+                                Centro
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateArchitecturalElement(activeArchElement.id, { offset: distFromLeftToOffset(maxDistFromLeft) })}
+                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                                    : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/10'
+                                }`}
+                              >
+                                Esq. Der (0)
+                              </button>
+                            </div>
+                          </div>
                         </>
                       );
                     })()}
@@ -3867,6 +4134,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
        structureColor: globalState.structureColor,
        doorColor: globalState.doorColor,
        thickness: globalState.thickness,
+       auxiliaryCountertops,
      }}
      onSaved={(id) => {
        console.log('Proyecto de cocina guardado con ID:', id);
@@ -3882,6 +4150,15 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
    {/* Modal Popup Alerta Incompatibilidad Riel Gola vs Regrueso */}
    <GolaRegruesoIncompatibilityModal isLight={isLight} />
+
+   {/* Modal Popup Requisito Placa Trasera de Tope para Cubierta Auxiliar en L en Isla */}
+   <AuxCountertopIslandFlushModal
+     isLight={isLight}
+     onAfterConfirmInsert={() => {
+       setIsRightSidebarCollapsed(false);
+       setRightTab('module');
+     }}
+   />
 
    {/* Modal Cotización Comercial Dual B2B (Fábrica vs Cliente PVP) */}
    <KitchenB2BQuoteModal

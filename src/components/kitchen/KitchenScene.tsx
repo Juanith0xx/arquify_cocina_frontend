@@ -22,9 +22,19 @@ import { RoomFloorAndDimensions } from './RoomFloorAndDimensions';
 import { ArchitecturalElementsRenderer } from './ArchitecturalElementsRenderer';
 import { KitchenCountertop3D } from './KitchenCountertop3D';
 import { KitchenIslandBackPanel } from './KitchenIslandBackPanel';
+import { KitchenAuxiliaryCountertop3D } from './KitchenAuxiliaryCountertop3D';
+import {
+  getAvailableRunsForAuxCountertop,
+  getAuxCountertopMainSlabWorldCenter,
+  inspectIslandFlushRequirementForAuxL,
+  resolveAuxiliaryCountertopGeometry,
+  resolveAuxCountertopDragTarget,
+} from '../../utils/auxiliaryCountertopGeometry';
+import { ContinuousRunInfo } from '../../utils/countertopNesting';
 import { KitchenMepScene } from './KitchenMepScene';
 import { StudioCapturePipeline } from '../common/StudioCapturePipeline';
-import { resolvePlacement, getCabinetSpecsFromTool, getWallInwardNormal } from '../../utils/kitchenCollision';
+import { NanoBananaCaptureBridge } from '../common/NanoBananaCaptureBridge';
+import { resolvePlacement, getCabinetSpecsFromTool, getWallInwardNormal, getWallInteriorSpan, getOverlappingCabinetIds } from '../../utils/kitchenCollision';
 
 function projectPointOntoWall(px: number, pz: number, walls: any[], maxDist: number = 25) {
   let bestProj: [number, number] | null = null;
@@ -55,11 +65,30 @@ function projectPointOntoWall(px: number, pz: number, walls: any[], maxDist: num
 }
 
 function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
-  const { viewMode, toolMode, walls, cabinets, addWall, drawingStart, setDrawingStart, addCabinet, setToolMode, setActiveCabinet, roomConfig, activeCabinetId, addArchitecturalElement, draggingArchElementId, draggingCabinetId, setDraggingCabinetId, updateCabinet, architecturalElements, activeArchElementId, setActiveArchElement, setActiveWall, activeWallId, draggingWallId, setDraggingWallId, updateWall } = useKitchenStore();
+  const { viewMode, toolMode, walls, cabinets, addWall, drawingStart, setDrawingStart, addCabinet, setToolMode, setActiveCabinet, roomConfig, activeCabinetId, addArchitecturalElement, draggingArchElementId, draggingCabinetId, setDraggingCabinetId, updateCabinet, architecturalElements, activeArchElementId, setActiveArchElement, setActiveWall, activeWallId, draggingWallId, setDraggingWallId, updateWall, draggingAuxCountertopId } = useKitchenStore();
   const [currentMousePos, setCurrentMousePos] = useState<[number, number] | null>(null);
   const lastMousePosRef = useRef<[number, number] | null>(null);
   const [isShiftDown, setIsShiftDown] = useState(false);
-  const [ghostCabinet, setGhostCabinet] = useState<{pos: [number,number,number], rot: number, isColliding?: boolean} | null>(null);
+  const [ghostCabinet, setGhostCabinet] = useState<{
+    pos: [number, number, number];
+    rot: number;
+    isColliding?: boolean;
+    wallId?: string;
+    offset?: number;
+    wallThickness?: number;
+    inwardSign?: number;
+  } | null>(null);
+  const [dragBlockedState, setDragBlockedState] = useState<{
+    pos: [number, number, number];
+    rot: number;
+    width: number;
+    height: number;
+    depth: number;
+  } | null>(null);
+  const dragBlockedRef = useRef<boolean>(false);
+  const lastPlacementPointerRef = useRef<{ x: number; y: number } | null>(null);
+
+  const overlapMap = React.useMemo(() => getOverlappingCabinetIds(cabinets), [cabinets]);
 
   useEffect(() => {
     const handleShift = (e: KeyboardEvent) => setIsShiftDown(e.shiftKey);
@@ -137,6 +166,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
   }, [roomBounds.width, roomBounds.height]);
 
   const groundPlaneMath = React.useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), []);
+  const dragPlaneMath = React.useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), []);
   const intersectPoint = React.useMemo(() => new THREE.Vector3(), []);
 
   const effectiveWalls = React.useMemo(() => {
@@ -155,6 +185,278 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     }
     return [];
   }, [walls, roomConfig]);
+
+  // Controlador aislado de cámara 3D para comandos de Ettore (grados, presets y enfoque suave)
+  const cameraAnimRef = useRef<{
+    startTime: number;
+    duration: number;
+    startRadius: number;
+    endRadius: number;
+    startPhi: number;
+    endPhi: number;
+    startTheta: number;
+    endTheta: number;
+    startTarget: THREE.Vector3;
+    endTarget: THREE.Vector3;
+  } | null>(null);
+  const pendingCameraCmdRef = useRef<any>(null);
+  const camTmpTargetRef = useRef(new THREE.Vector3());
+  const camTmpOffsetRef = useRef(new THREE.Vector3());
+
+  const applyAiCameraCommand = React.useCallback((cmd: any) => {
+    if (!cmd || typeof cmd !== 'object') return;
+    const controls = controls3dRef.current;
+    if (is2D || !controls || !camera) {
+      pendingCameraCmdRef.current = cmd;
+      return;
+    }
+
+    const degToRad = (d: number) => (d * Math.PI) / 180;
+    const clampElevationDeg = (d: number) => Math.max(5, Math.min(85, d));
+    const normalizeShortestDelta = (delta: number) => {
+      let d = delta % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    };
+
+    const startTarget = controls.target.clone();
+    const startOffset = camera.position.clone().sub(startTarget);
+    const startSpherical = new THREE.Spherical().setFromVector3(
+      startOffset.lengthSq() > 1 ? startOffset : new THREE.Vector3(460, 360, 560)
+    );
+
+    const roomDiag = Math.hypot(
+      Math.max(roomBounds.width || 500, 260),
+      Math.max(roomBounds.height || 400, 260)
+    );
+    const roomFitRadius = Math.max(580, Math.min(2400, roomDiag * 1.25));
+
+    let endTarget = startTarget.clone();
+    let endRadius = Math.max(120, startSpherical.radius || roomFitRadius);
+    let endPhi = startSpherical.phi;
+    let endTheta = startSpherical.theta;
+    let useShortestTheta = false;
+
+    switch (cmd.preset) {
+      case 'isometric_aerial':
+        endTheta = degToRad(42);
+        endPhi = degToRad(90 - 48);
+        endRadius = roomFitRadius * 1.05;
+        endTarget.set(roomBounds.centerX, 45, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'aerial_top':
+        endTheta = degToRad(0);
+        endPhi = degToRad(90 - 82);
+        endRadius = roomFitRadius * 1.15;
+        endTarget.set(roomBounds.centerX, 20, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'front':
+        endTheta = degToRad(0);
+        endPhi = degToRad(90 - 20);
+        endRadius = roomFitRadius * 0.95;
+        endTarget.set(roomBounds.centerX, 85, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'back':
+        endTheta = degToRad(180);
+        endPhi = degToRad(90 - 20);
+        endRadius = roomFitRadius * 0.95;
+        endTarget.set(roomBounds.centerX, 85, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'right':
+        endTheta = degToRad(90);
+        endPhi = degToRad(90 - 20);
+        endRadius = roomFitRadius * 0.95;
+        endTarget.set(roomBounds.centerX, 85, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'left':
+        endTheta = degToRad(-90);
+        endPhi = degToRad(90 - 20);
+        endRadius = roomFitRadius * 0.95;
+        endTarget.set(roomBounds.centerX, 85, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+      case 'eye_level':
+        endPhi = degToRad(90 - 10);
+        endRadius = Math.max(260, Math.min(roomFitRadius * 0.68, 560));
+        endTarget.set(roomBounds.centerX, 115, roomBounds.centerZ);
+        break;
+      case 'reset':
+        endTheta = degToRad(39.4);
+        endPhi = degToRad(90 - 26.4);
+        endRadius = roomFitRadius;
+        endTarget.set(roomBounds.centerX, 30, roomBounds.centerZ);
+        useShortestTheta = true;
+        break;
+    }
+
+    if (typeof cmd.wallLabel === 'string' && cmd.wallLabel.trim()) {
+      const wanted = cmd.wallLabel.trim().toUpperCase();
+      const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let perimIdx = 0;
+      let intIdx = 0;
+      const poly = roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
+      let matchedWall: any = null;
+      for (const w of effectiveWalls) {
+        const isInterior = Boolean(
+          (w as any).isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id))
+        );
+        let label = '';
+        if (isInterior) {
+          const tMatch = w.id?.match(/wall_interior_(T\d+)/i);
+          label = tMatch?.[1] ? tMatch[1].toUpperCase() : `T${intIdx + 1}`;
+          intIdx++;
+        } else {
+          const vMatch = w.id?.match(/^wall_v_(\d+)$/i);
+          const idx = vMatch ? parseInt(vMatch[1], 10) : perimIdx;
+          label = idx < 26 ? letters[idx] : letters[Math.floor(idx / 26) - 1] + letters[idx % 26];
+          perimIdx++;
+        }
+        if (label === wanted) {
+          matchedWall = w;
+          break;
+        }
+      }
+      if (matchedWall) {
+        const [x1, z1] = matchedWall.start;
+        const [x2, z2] = matchedWall.end;
+        const inward = getWallInwardNormal(x1, z1, x2, z2, poly);
+        endTheta = Math.atan2(inward[0], inward[1]);
+        endPhi = degToRad(90 - 18);
+        endTarget.set((x1 + x2) / 2, 100, (z1 + z2) / 2);
+        endRadius = Math.max(320, Math.min(roomFitRadius, Math.hypot(x2 - x1, z2 - z1) * 1.15));
+        useShortestTheta = true;
+      }
+    }
+
+    if (cmd.focusTarget === 'island') {
+      const islandCabs = cabinets.filter((c) => c.type === 'island');
+      if (islandCabs.length > 0) {
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        let sumX = 0, sumZ = 0;
+        islandCabs.forEach((c) => {
+          const [cx, , cz] = c.position;
+          sumX += cx;
+          sumZ += cz;
+          if (cx < minX) minX = cx;
+          if (cx > maxX) maxX = cx;
+          if (cz < minZ) minZ = cz;
+          if (cz > maxZ) maxZ = cz;
+        });
+        endTarget.set(sumX / islandCabs.length, 65, sumZ / islandCabs.length);
+        if (!cmd.preset) {
+          const span = Math.hypot(maxX - minX + 90, maxZ - minZ + 90);
+          endRadius = Math.min(endRadius, Math.max(300, span * 1.6));
+        }
+      }
+    } else if (cmd.focusTarget === 'room' && !cmd.preset && !cmd.wallLabel) {
+      endTarget.set(roomBounds.centerX, 60, roomBounds.centerZ);
+    }
+
+    if (typeof cmd.azimuthDeg === 'number' && Number.isFinite(cmd.azimuthDeg)) {
+      endTheta = degToRad(cmd.azimuthDeg);
+      useShortestTheta = true;
+    }
+    if (typeof cmd.elevationDeg === 'number' && Number.isFinite(cmd.elevationDeg)) {
+      endPhi = degToRad(90 - clampElevationDeg(cmd.elevationDeg));
+    }
+
+    if (useShortestTheta) {
+      endTheta = startSpherical.theta + normalizeShortestDelta(endTheta - startSpherical.theta);
+    }
+    if (typeof cmd.deltaAzimuthDeg === 'number' && Number.isFinite(cmd.deltaAzimuthDeg)) {
+      endTheta += degToRad(cmd.deltaAzimuthDeg);
+    }
+    if (typeof cmd.deltaElevationDeg === 'number' && Number.isFinite(cmd.deltaElevationDeg)) {
+      const currentElevDeg = 90 - (endPhi * 180) / Math.PI;
+      endPhi = degToRad(90 - clampElevationDeg(currentElevDeg + cmd.deltaElevationDeg));
+    }
+    if (typeof cmd.zoomFactor === 'number' && Number.isFinite(cmd.zoomFactor) && cmd.zoomFactor > 0) {
+      const safeFactor = Math.max(0.25, Math.min(4.0, cmd.zoomFactor));
+      endRadius = Math.max(120, Math.min(8000, endRadius * safeFactor));
+    }
+
+    endPhi = Math.max(degToRad(5), Math.min(Math.PI / 2 - 0.08, endPhi));
+
+    cameraAnimRef.current = {
+      startTime: performance.now(),
+      duration: 620,
+      startRadius: startSpherical.radius || roomFitRadius,
+      endRadius,
+      startPhi: startSpherical.phi,
+      endPhi,
+      startTheta: startSpherical.theta,
+      endTheta,
+      startTarget,
+      endTarget,
+    };
+  }, [is2D, camera, roomBounds, effectiveWalls, roomConfig, cabinets]);
+
+  const applyAiCameraCommandRef = useRef(applyAiCameraCommand);
+  applyAiCameraCommandRef.current = applyAiCameraCommand;
+
+  useEffect(() => {
+    const handleCameraEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail) {
+        applyAiCameraCommandRef.current(detail);
+      }
+    };
+    window.addEventListener('arquify:kitchen-camera-command', handleCameraEvent);
+    return () => {
+      window.removeEventListener('arquify:kitchen-camera-command', handleCameraEvent);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (is2D) {
+      cameraAnimRef.current = null;
+      return;
+    }
+    const controls = controls3dRef.current;
+    if (!controls) return;
+    const cancelAnim = () => {
+      cameraAnimRef.current = null;
+    };
+    controls.addEventListener('start', cancelAnim);
+    return () => {
+      controls.removeEventListener('start', cancelAnim);
+    };
+  }, [is2D]);
+
+  useFrame(() => {
+    if (is2D || !controls3dRef.current) return;
+    if (pendingCameraCmdRef.current) {
+      const pending = pendingCameraCmdRef.current;
+      pendingCameraCmdRef.current = null;
+      applyAiCameraCommandRef.current(pending);
+    }
+    const anim = cameraAnimRef.current;
+    if (!anim) return;
+
+    const rawT = Math.min(1, (performance.now() - anim.startTime) / anim.duration);
+    const t = 1 - Math.pow(1 - rawT, 3);
+
+    const r = anim.startRadius + (anim.endRadius - anim.startRadius) * t;
+    const phi = anim.startPhi + (anim.endPhi - anim.startPhi) * t;
+    const theta = anim.startTheta + (anim.endTheta - anim.startTheta) * t;
+
+    const target = camTmpTargetRef.current.lerpVectors(anim.startTarget, anim.endTarget, t);
+    const offset = camTmpOffsetRef.current.setFromSphericalCoords(r, phi, theta);
+
+    controls3dRef.current.target.copy(target);
+    camera.position.copy(target).add(offset);
+    controls3dRef.current.update();
+
+    if (rawT >= 1) {
+      cameraAnimRef.current = null;
+    }
+  });
 
   // Clamping y alineación no-rebote contra muros perimetrales exteriores con contacto a ras
   const clampWallAgainstPerimeters = React.useCallback((
@@ -236,6 +538,171 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     return { start: clampedStart, end: clampedEnd };
   }, [effectiveWalls, roomConfig]);
 
+  // Proyección precisa sobre la cara interior de los muros visibles para puertas, ventanas y pilares
+  const findArchPlacementOnWalls = React.useCallback((
+    archWidth: number,
+    archHeight: number,
+    archElevation: number,
+    archType: 'door' | 'window' | 'pillar',
+    groundPoint: [number, number] | null
+  ): {
+    pos: [number, number, number];
+    rot: number;
+    wallId: string;
+    offset: number;
+    wallThickness: number;
+    inwardSign: number;
+  } | null => {
+    if (!effectiveWalls || effectiveWalls.length === 0) return null;
+    const poly = roomConfig?.vertices?.map(v => [v.x, v.y] as [number, number]) || [];
+    const defaultY = archElevation + archHeight / 2;
+    const camPos = camera.position;
+    const rayOrigin = raycaster.ray.origin;
+    const rayDir = raycaster.ray.direction;
+
+    const isWallVisibleForRay = (w: any, cx: number, cz: number, inwardNormal: [number, number]) => {
+      if (is2D) return true;
+      const isInteriorWall = Boolean(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)));
+      if (isInteriorWall) return true;
+      const camDot = (camPos.x - cx) * inwardNormal[0] + (camPos.z - cz) * inwardNormal[1];
+      return camDot > -5;
+    };
+
+    let bestWall: any = null;
+    let bestRawS = 0;
+    let bestRayDist = Infinity;
+
+    // 1. Raycast en 3D contra el plano de la cara interior de cada muro visible (elige el impacto más cercano a cámara)
+    if (!is2D) {
+      const planeHit = new THREE.Vector3();
+      for (const w of effectiveWalls) {
+        const [x1, z1] = w.start;
+        const [x2, z2] = w.end;
+        const wLen = Math.hypot(x2 - x1, z2 - z1);
+        if (wLen < 10) continue;
+
+        const inwardNormal = getWallInwardNormal(x1, z1, x2, z2, poly);
+        const cx = (x1 + x2) / 2;
+        const cz = (z1 + z2) / 2;
+        if (!isWallVisibleForRay(w, cx, cz, inwardNormal)) continue;
+
+        const wallThick = w.thickness || 20;
+        const isInteriorWall = Boolean(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)));
+        const camDot = (camPos.x - cx) * inwardNormal[0] + (camPos.z - cz) * inwardNormal[1];
+        const faceSign = isInteriorWall ? (camDot >= 0 ? 1 : -1) : 1;
+
+        const faceX = cx + faceSign * inwardNormal[0] * (wallThick / 2);
+        const faceZ = cz + faceSign * inwardNormal[1] * (wallThick / 2);
+
+        const wallPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+          new THREE.Vector3(inwardNormal[0] * faceSign, 0, inwardNormal[1] * faceSign),
+          new THREE.Vector3(faceX, defaultY, faceZ)
+        );
+
+        if (raycaster.ray.intersectPlane(wallPlane, planeHit)) {
+          const toHitX = planeHit.x - rayOrigin.x;
+          const toHitY = planeHit.y - rayOrigin.y;
+          const toHitZ = planeHit.z - rayOrigin.z;
+          const rayT = toHitX * rayDir.x + toHitY * rayDir.y + toHitZ * rayDir.z;
+          if (rayT <= 0) continue;
+
+          const uX = (x2 - x1) / wLen;
+          const uZ = (z2 - z1) / wLen;
+          const s = (planeHit.x - x1) * uX + (planeHit.z - z1) * uZ;
+          const span = getWallInteriorSpan(w, effectiveWalls, poly);
+          const wHeight = w.height || 250;
+
+          if (s >= span.sInnerStart - 25 && s <= span.sInnerEnd + 25 && planeHit.y >= -20 && planeHit.y <= wHeight + 40) {
+            if (rayT < bestRayDist) {
+              bestRayDist = rayT;
+              bestWall = w;
+              bestRawS = s;
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Fallback por proyección desde el piso (en modo 2D o cuando el puntero apunta al suelo junto a un muro)
+    if (!bestWall && groundPoint) {
+      const [rawX, rawZ] = groundPoint;
+      let minFloorDist = Infinity;
+      for (const w of effectiveWalls) {
+        const [x1, z1] = w.start;
+        const [x2, z2] = w.end;
+        const wLen = Math.hypot(x2 - x1, z2 - z1);
+        if (wLen < 10) continue;
+
+        const inwardNormal = getWallInwardNormal(x1, z1, x2, z2, poly);
+        const cx = (x1 + x2) / 2;
+        const cz = (z1 + z2) / 2;
+        if (!isWallVisibleForRay(w, cx, cz, inwardNormal)) continue;
+
+        const uX = (x2 - x1) / wLen;
+        const uZ = (z2 - z1) / wLen;
+        const span = getWallInteriorSpan(w, effectiveWalls, poly);
+        const s = (rawX - x1) * uX + (rawZ - z1) * uZ;
+        const sProj = Math.max(span.sInnerStart, Math.min(span.sInnerEnd, s));
+        const wallThick = w.thickness || 20;
+        const pX = x1 + sProj * uX + inwardNormal[0] * (wallThick / 2);
+        const pZ = z1 + sProj * uZ + inwardNormal[1] * (wallThick / 2);
+        const dist = Math.hypot(rawX - pX, rawZ - pZ);
+
+        if (dist < minFloorDist) {
+          minFloorDist = dist;
+          bestWall = w;
+          bestRawS = s;
+        }
+      }
+    }
+
+    if (!bestWall) return null;
+
+    const [x1, z1] = bestWall.start;
+    const [x2, z2] = bestWall.end;
+    const wLen = Math.hypot(x2 - x1, z2 - z1);
+    const uX = (x2 - x1) / wLen;
+    const uZ = (z2 - z1) / wLen;
+    const inwardNormal = getWallInwardNormal(x1, z1, x2, z2, poly);
+    const span = getWallInteriorSpan(bestWall, effectiveWalls, poly);
+
+    const sMin = span.sInnerStart + archWidth / 2;
+    const sMax = span.sInnerEnd - archWidth / 2;
+    let sClamped: number;
+    if (sMin >= sMax) {
+      sClamped = (span.sInnerStart + span.sInnerEnd) / 2;
+    } else {
+      sClamped = Math.max(sMin, Math.min(sMax, bestRawS));
+      // Imán de esquina interior para pilares: fija a ras (0 cm) con la cara interior del muro perpendicular
+      if (archType === 'pillar') {
+        if (sClamped - sMin <= 12) {
+          sClamped = sMin;
+        } else if (sMax - sClamped <= 12) {
+          sClamped = sMax;
+        } else {
+          sClamped = Math.round(sClamped * 2) / 2;
+        }
+      } else {
+        sClamped = Math.round(sClamped * 2) / 2;
+        sClamped = Math.max(sMin, Math.min(sMax, sClamped));
+      }
+    }
+
+    const pX = x1 + sClamped * uX;
+    const pZ = z1 + sClamped * uZ;
+    const rot = Math.atan2(x1 - x2, z1 - z2);
+    const inwardSign = (-(z2 - z1) * inwardNormal[0] + (x2 - x1) * inwardNormal[1]) >= 0 ? 1 : -1;
+
+    return {
+      pos: [pX, defaultY, pZ],
+      rot,
+      wallId: bestWall.id,
+      offset: sClamped - wLen / 2,
+      wallThickness: bestWall.thickness || 20,
+      inwardSign,
+    };
+  }, [effectiveWalls, roomConfig, camera, raycaster, is2D]);
+
   // Al activar la herramienta "Mover", situar de inmediato el ghost y la flecha sobre el mueble activo
   useEffect(() => {
     if (toolMode === 'move_active') {
@@ -257,10 +724,24 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
       } else if (activeArchElementId) {
         const activeArch = useKitchenStore.getState().architecturalElements.find(a => a.id === activeArchElementId);
         if (activeArch && Array.isArray(activeArch.position)) {
+          const w = effectiveWalls.find(
+            (wall) => wall.id === activeArch.wallId || `wall_${wall.id}` === activeArch.wallId || wall.id === `wall_${activeArch.wallId}`
+          );
+          const poly = roomConfig?.vertices?.map(v => [v.x, v.y] as [number, number]) || [];
+          const inwardNorm = w ? getWallInwardNormal(w.start[0], w.start[1], w.end[0], w.end[1], poly) : [0, 1];
+          const inwardSign = w
+            ? (-(w.end[1] - w.start[1]) * inwardNorm[0] + (w.end[0] - w.start[0]) * inwardNorm[1]) >= 0
+              ? 1
+              : -1
+            : 1;
           setGhostCabinet({
             pos: [Number(activeArch.position[0]) || 0, Number(activeArch.position[1]) || (activeArch.elevation + activeArch.height / 2), Number(activeArch.position[2]) || 0],
             rot: Number(activeArch.rotation) || 0,
             isColliding: false,
+            wallId: activeArch.wallId,
+            offset: activeArch.offset,
+            wallThickness: w?.thickness || 20,
+            inwardSign,
           });
         } else {
           setGhostCabinet({
@@ -275,14 +756,23 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     } else if (!toolMode.startsWith('place_')) {
       setGhostCabinet(null);
     }
+    lastPlacementPointerRef.current = null;
   }, [toolMode, activeCabinetId, activeArchElementId, activeWallId]);
 
-  const dragInfoRef = useRef<{ id: string; startPointerX: number; startOffset: number } | null>(null);
+  const dragInfoRef = useRef<{
+    id: string;
+    startPointer: { x: number; y: number };
+    startHitS: number;
+    startOffset: number;
+    hasMovedPastThreshold: boolean;
+  } | null>(null);
   const cabinetDragRef = useRef<{
     id: string;
     startPointer: { x: number; y: number };
+    lastPointer: { x: number; y: number } | null;
     startFloorHit: [number, number];
     startCabPos: [number, number, number];
+    dragY: number;
     startRot: number;
     hasMovedPastThreshold: boolean;
   } | null>(null);
@@ -294,10 +784,59 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     startWallEnd: [number, number];
     hasMovedPastThreshold: boolean;
   } | null>(null);
+  const auxDragRef = useRef<{
+    id: string;
+    startPointer: { x: number; y: number };
+    lastPointer: { x: number; y: number } | null;
+    startFloorHit: [number, number];
+    startSlabCenter: [number, number];
+    dragY: number;
+    runs: ContinuousRunInfo[];
+    hasMovedPastThreshold: boolean;
+    startAuxSnapshot: {
+      targetRunId: string | null;
+      attachSide: 'left' | 'right' | 'back';
+      wrapFace: 'back';
+      alignMode: 'center' | 'flush_back' | 'flush_front';
+      offsetAlongFaceCm?: number;
+    };
+  } | null>(null);
 
   useEffect(() => {
     const handleGlobalPointerUp = () => {
       const state = useKitchenStore.getState();
+      const dragData = auxDragRef.current;
+      const draggedId = state.draggingAuxCountertopId || dragData?.id || null;
+      if (state.draggingAuxCountertopId) {
+        state.setDraggingAuxCountertopId(null);
+        if (document.body.style.cursor === 'grabbing') {
+          document.body.style.cursor = 'auto';
+        }
+      }
+      if (draggedId && dragData && dragData.id === draggedId && dragData.hasMovedPastThreshold) {
+        const auxItem = (state.auxiliaryCountertops || []).find((a) => a.id === draggedId);
+        if (auxItem && auxItem.shape === 'l_shape') {
+          const targetRun =
+            (auxItem.targetRunId
+              ? dragData.runs.find((r) => r.id === auxItem.targetRunId)
+              : undefined) || dragData.runs[0];
+          const flushCheck = inspectIslandFlushRequirementForAuxL(
+            targetRun,
+            state.countertopConfig,
+            state.islandBackConfig
+          );
+          if (flushCheck?.needsFlushAdjustment) {
+            state.setAuxIslandFlushAlert({
+              isOpen: true,
+              action: 'drag_to_island',
+              auxId: draggedId,
+              ...flushCheck,
+              previousAuxSnapshot: dragData.startAuxSnapshot,
+            });
+          }
+        }
+      }
+      auxDragRef.current = null;
       if (state.draggingCabinetId) {
         const dragId = state.draggingCabinetId;
         const cab = state.cabinets.find((c) => c.id === dragId);
@@ -310,6 +849,10 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         state.setDraggingCabinetId(null);
       }
       cabinetDragRef.current = null;
+      if (dragBlockedRef.current) {
+        dragBlockedRef.current = false;
+        setDragBlockedState(null);
+      }
       if (state.draggingWallId) {
         state.setDraggingWallId(null);
       }
@@ -317,7 +860,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
       if (state.draggingArchElementId) {
         const dragId = state.draggingArchElementId;
         const el = state.architecturalElements.find((a) => a.id === dragId);
-        if (el) {
+        if (el && dragInfoRef.current?.hasMovedPastThreshold) {
           state.updateArchitecturalElement(dragId, {
             position: el.position,
             rotation: el.rotation,
@@ -326,6 +869,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
           });
         }
         state.setDraggingArchElementId(null);
+        dragInfoRef.current = null;
         setGhostCabinet(null);
       }
     };
@@ -336,20 +880,148 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
   }, []);
 
   useFrame(() => {
+    const draggingAuxId = useKitchenStore.getState().draggingAuxCountertopId;
+    if (draggingAuxId) {
+      const state = useKitchenStore.getState();
+      const auxItem = (state.auxiliaryCountertops || []).find((a) => a.id === draggingAuxId);
+      if (auxItem) {
+        const cachedRuns =
+          auxDragRef.current && auxDragRef.current.id === draggingAuxId
+            ? auxDragRef.current.runs
+            : getAvailableRunsForAuxCountertop(
+                state.cabinets,
+                state.countertopConfig,
+                effectiveWalls,
+                state.architecturalElements,
+                state.roomConfig,
+                state.islandBackConfig
+              );
+
+        const dragY =
+          auxDragRef.current && auxDragRef.current.id === draggingAuxId
+            ? auxDragRef.current.dragY
+            : Math.max(40, auxItem.heightCm || 75);
+
+        raycaster.setFromCamera(pointer, camera);
+        dragPlaneMath.constant = -dragY;
+        const hit =
+          raycaster.ray.intersectPlane(dragPlaneMath, intersectPoint) ||
+          raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
+
+        if (hit && cachedRuns.length > 0) {
+          const activeStoneProd =
+            state.qstoneCatalog.find((p) => p.id === state.countertopConfig.selectedProductId) ||
+            state.qstoneCatalog[0];
+          const stoneThicknessCm = (activeStoneProd?.thicknessMm || 20) / 10;
+
+          if (!auxDragRef.current || auxDragRef.current.id !== draggingAuxId) {
+            const resolved = resolveAuxiliaryCountertopGeometry(
+              auxItem,
+              cachedRuns,
+              state.islandBackConfig,
+              state.countertopConfig,
+              stoneThicknessCm
+            );
+            const startCenter = resolved
+              ? getAuxCountertopMainSlabWorldCenter(resolved)
+              : ([intersectPoint.x, dragY, intersectPoint.z] as [number, number, number]);
+
+            auxDragRef.current = {
+              id: draggingAuxId,
+              startPointer: { x: pointer.x, y: pointer.y },
+              lastPointer: null,
+              startFloorHit: [intersectPoint.x, intersectPoint.z],
+              startSlabCenter: [startCenter[0], startCenter[2]],
+              dragY: startCenter[1],
+              runs: cachedRuns,
+              hasMovedPastThreshold: false,
+              startAuxSnapshot: {
+                targetRunId: auxItem.targetRunId,
+                attachSide: auxItem.attachSide,
+                wrapFace: auxItem.wrapFace,
+                alignMode: auxItem.alignMode,
+                offsetAlongFaceCm: auxItem.offsetAlongFaceCm,
+              },
+            };
+          }
+
+          const drag = auxDragRef.current;
+          const pointerDist = Math.hypot(
+            pointer.x - drag.startPointer.x,
+            pointer.y - drag.startPointer.y
+          );
+
+          if (!drag.hasMovedPastThreshold) {
+            if (pointerDist > 0.012) {
+              drag.hasMovedPastThreshold = true;
+            } else {
+              return;
+            }
+          }
+
+          if (
+            drag.lastPointer &&
+            Math.abs(pointer.x - drag.lastPointer.x) < 0.0004 &&
+            Math.abs(pointer.y - drag.lastPointer.y) < 0.0004
+          ) {
+            return;
+          }
+          drag.lastPointer = { x: pointer.x, y: pointer.y };
+
+          const targetX = drag.startSlabCenter[0] + (intersectPoint.x - drag.startFloorHit[0]);
+          const targetZ = drag.startSlabCenter[1] + (intersectPoint.z - drag.startFloorHit[1]);
+
+          const snap = resolveAuxCountertopDragTarget(
+            [targetX, targetZ],
+            auxItem,
+            drag.runs,
+            state.islandBackConfig,
+            state.countertopConfig,
+            stoneThicknessCm
+          );
+
+          if (
+            snap &&
+            (snap.targetRunId !== auxItem.targetRunId ||
+              snap.attachSide !== auxItem.attachSide ||
+              snap.wrapFace !== auxItem.wrapFace ||
+              snap.alignMode !== auxItem.alignMode ||
+              snap.offsetAlongFaceCm !== auxItem.offsetAlongFaceCm)
+          ) {
+            state.updateAuxiliaryCountertop(draggingAuxId, snap);
+          }
+        }
+      }
+      return;
+    } else if (auxDragRef.current) {
+      auxDragRef.current = null;
+    }
+
     const draggingCabinetId = useKitchenStore.getState().draggingCabinetId;
     if (draggingCabinetId) {
-       raycaster.setFromCamera(pointer, camera);
-       const hit = raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
-       if (hit) {
-          const currentCabinets = useKitchenStore.getState().cabinets;
-          const cab = currentCabinets.find(c => c.id === draggingCabinetId);
-          if (cab) {
+       const currentCabinets = useKitchenStore.getState().cabinets;
+       const cab = currentCabinets.find(c => c.id === draggingCabinetId);
+       if (cab) {
+          const dragY =
+             cabinetDragRef.current && cabinetDragRef.current.id === draggingCabinetId
+                ? cabinetDragRef.current.dragY
+                : (Array.isArray(cab.position) ? Number(cab.position[1]) || cab.height / 2 : cab.height / 2);
+
+          raycaster.setFromCamera(pointer, camera);
+          // Intersectar en el plano horizontal a la altura real del mueble (elimina paralaje al arrastrar muebles aéreos)
+          dragPlaneMath.constant = -dragY;
+          const hit =
+             raycaster.ray.intersectPlane(dragPlaneMath, intersectPoint) ||
+             raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
+          if (hit) {
              if (!cabinetDragRef.current || cabinetDragRef.current.id !== draggingCabinetId) {
                 cabinetDragRef.current = {
                    id: draggingCabinetId,
                    startPointer: { x: pointer.x, y: pointer.y },
+                   lastPointer: null,
                    startFloorHit: [intersectPoint.x, intersectPoint.z],
                    startCabPos: [cab.position[0], cab.position[1], cab.position[2]],
+                   dragY,
                    startRot: cab.rotation || 0,
                    hasMovedPastThreshold: false,
                 };
@@ -367,6 +1039,16 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 }
              }
 
+             // Omitir recálculos redundantes a 60 FPS cuando el puntero no se movió
+             if (
+                drag.lastPointer &&
+                Math.abs(pointer.x - drag.lastPointer.x) < 0.0004 &&
+                Math.abs(pointer.y - drag.lastPointer.y) < 0.0004
+             ) {
+                return;
+             }
+             drag.lastPointer = { x: pointer.x, y: pointer.y };
+
              // Desplazamiento relativo desde el punto de inicio de agarre
              const deltaX = intersectPoint.x - drag.startFloorHit[0];
              const deltaZ = intersectPoint.z - drag.startFloorHit[1];
@@ -382,7 +1064,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 cabType: cab.type,
                 variant: cab.variant,
                 customY: Array.isArray(cab.position) ? cab.position[1] : undefined,
-                preferredRot: drag.startRot,
+                preferredRot: cab.rotation ?? drag.startRot,
                 cabinets: currentCabinets,
                 ignoreId: cab.id,
                 walls: effectiveWalls,
@@ -390,10 +1072,25 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 architecturalElements,
              });
 
-             if (!result.isColliding && (result.position[0] !== cab.position[0] || result.position[2] !== cab.position[2] || result.rotation !== cab.rotation)) {
-                useKitchenStore.getState().moveCabinetTransient(draggingCabinetId, {
-                   position: result.position,
-                   rotation: result.rotation,
+             if (!result.isColliding) {
+                if (dragBlockedRef.current) {
+                   dragBlockedRef.current = false;
+                   setDragBlockedState(null);
+                }
+                if (result.position[0] !== cab.position[0] || result.position[2] !== cab.position[2] || result.rotation !== cab.rotation) {
+                   useKitchenStore.getState().moveCabinetTransient(draggingCabinetId, {
+                      position: result.position,
+                      rotation: result.rotation,
+                   });
+                }
+             } else {
+                dragBlockedRef.current = true;
+                setDragBlockedState({
+                   pos: result.position,
+                   rot: result.rotation,
+                   width: cab.width,
+                   height: cab.height,
+                   depth: cab.depth,
                 });
              }
           }
@@ -403,20 +1100,22 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
        if (cabinetDragRef.current) {
           cabinetDragRef.current = null;
        }
+       if (dragBlockedRef.current) {
+          dragBlockedRef.current = false;
+          setDragBlockedState(null);
+       }
     }
 
     const draggingArchElementId = useKitchenStore.getState().draggingArchElementId;
     if (draggingArchElementId) {
-       const architecturalElements = useKitchenStore.getState().architecturalElements;
-       const updateArchitecturalElement = useKitchenStore.getState().updateArchitecturalElement;
-       const el = architecturalElements.find(e => e.id === draggingArchElementId);
+       const currentElements = useKitchenStore.getState().architecturalElements;
+       const moveArchElementTransient = useKitchenStore.getState().moveArchElementTransient;
+       const el = currentElements.find(e => e.id === draggingArchElementId);
        if (el) {
-          const effectiveWalls = walls && walls.length > 0 ? walls : (roomConfig?.vertices && roomConfig.vertices.length >= 3 ? roomConfig.vertices.map((v, i, arr) => {
-             const next = arr[(i + 1) % arr.length];
-             return { id: `wall_v_${i}`, start: [v.x, v.y], end: [next.x, next.y], thickness: 20, height: 240 };
-          }) : []);
-
-          const wall = effectiveWalls.find(w => w.id === el.wallId) || effectiveWalls[0];
+          const wall =
+            effectiveWalls.find(
+              w => w.id === el.wallId || `wall_${w.id}` === el.wallId || w.id === `wall_${el.wallId}`
+            ) || effectiveWalls[0];
           if (wall) {
              const [x1, z1] = wall.start;
              const [x2, z2] = wall.end;
@@ -424,57 +1123,124 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
              if (wLen >= 10) {
                 const uX = (x2 - x1) / wLen;
                 const uZ = (z2 - z1) / wLen;
+                const poly = roomConfig?.vertices?.map(v => [v.x, v.y] as [number, number]) || [];
+                const inwardNormal = getWallInwardNormal(x1, z1, x2, z2, poly);
+                const wallThick = wall.thickness || 20;
+                const elemY = (el.elevation || 0) + el.height / 2;
 
-                if (!dragInfoRef.current || dragInfoRef.current.id !== draggingArchElementId) {
-                   dragInfoRef.current = {
-                      id: draggingArchElementId,
-                      startPointerX: pointer.x,
-                      startOffset: el.offset || 0,
-                   };
+                // Proyección 1:1 del puntero sobre el plano de la cara interior del muro (o plano horizontal en 2D / ángulo rasante)
+                raycaster.setFromCamera(pointer, camera);
+                const wallPlaneNormal = new THREE.Vector3(inwardNormal[0], 0, inwardNormal[1]);
+                const wallFacePoint = new THREE.Vector3(
+                   (x1 + x2) / 2 + inwardNormal[0] * (wallThick / 2),
+                   elemY,
+                   (z1 + z2) / 2 + inwardNormal[1] * (wallThick / 2)
+                );
+                const wallPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(wallPlaneNormal, wallFacePoint);
+                const hitPt = new THREE.Vector3();
+                const isGrazingOr2D = is2D || Math.abs(raycaster.ray.direction.dot(wallPlaneNormal)) < 0.08;
+                let hasHit = false;
+
+                if (!isGrazingOr2D && raycaster.ray.intersectPlane(wallPlane, hitPt)) {
+                   const rayT = hitPt.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
+                   if (rayT > 0) hasHit = true;
+                }
+                if (!hasHit) {
+                   dragPlaneMath.constant = -elemY;
+                   hasHit = Boolean(
+                      raycaster.ray.intersectPlane(dragPlaneMath, hitPt) ||
+                      raycaster.ray.intersectPlane(groundPlaneMath, hitPt)
+                   );
                 }
 
-                const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-                const dot = uX * camRight.x + uZ * camRight.z;
-                const sign = dot >= 0 ? 1 : -1;
+                if (hasHit) {
+                   const hitS = (hitPt.x - x1) * uX + (hitPt.z - z1) * uZ;
 
-                const deltaX = -(pointer.x - dragInfoRef.current.startPointerX);
-                const sensitivity = wLen * 1.2;
-                const rawNewOffset = dragInfoRef.current.startOffset + deltaX * sensitivity * sign;
+                   if (!dragInfoRef.current || dragInfoRef.current.id !== draggingArchElementId) {
+                      dragInfoRef.current = {
+                         id: draggingArchElementId,
+                         startPointer: { x: pointer.x, y: pointer.y },
+                         startHitS: hitS,
+                         startOffset: el.offset || 0,
+                         hasMovedPastThreshold: false,
+                      };
+                   }
 
-                const minS = -wLen / 2 + el.width / 2 + 2;
-                const maxS = wLen / 2 - el.width / 2 - 2;
-                let clampedOffset = Math.max(minS, Math.min(maxS, rawNewOffset));
+                   const drag = dragInfoRef.current;
+                   const pointerDist = Math.hypot(pointer.x - drag.startPointer.x, pointer.y - drag.startPointer.y);
+                   if (!drag.hasMovedPastThreshold) {
+                      if (pointerDist > 0.012) {
+                         drag.hasMovedPastThreshold = true;
+                      } else {
+                         return;
+                      }
+                   }
 
-                // Overlap prevention with other elements on the same wall
-                const otherElements = architecturalElements.filter(other => other.id !== el.id && (other.wallId === wall.id || (!other.wallId && Math.abs(other.position[0] - (x1+x2)/2) < wLen)));
-                for (const other of otherElements) {
-                   const otherOffset = other.offset || 0;
-                   const otherHalf = other.width / 2 + 2;
-                   const myHalf = el.width / 2;
+                   const deltaS = hitS - drag.startHitS;
+                   const rawNewOffset = drag.startOffset + deltaS;
 
-                   if (clampedOffset > otherOffset && dragInfoRef.current.startOffset <= otherOffset) {
-                      const limit = otherOffset - otherHalf - myHalf;
-                      if (clampedOffset > limit) clampedOffset = limit;
-                   } else if (clampedOffset < otherOffset && dragInfoRef.current.startOffset >= otherOffset) {
-                      const limit = otherOffset + otherHalf + myHalf;
-                      if (clampedOffset < limit) clampedOffset = limit;
+                   // Límites estrictos entre las caras interiores de los muros contiguos
+                   const span = getWallInteriorSpan(wall, effectiveWalls, poly);
+                   const sMin = span.sInnerStart + el.width / 2;
+                   const sMax = span.sInnerEnd - el.width / 2;
+                   const minOffset = sMin >= sMax ? (span.sInnerStart + span.sInnerEnd) / 2 - wLen / 2 : sMin - wLen / 2;
+                   const maxOffset = sMin >= sMax ? minOffset : sMax - wLen / 2;
+
+                   let clampedOffset = Math.max(minOffset, Math.min(maxOffset, rawNewOffset));
+
+                   // Imán en esquinas interiores para pilares
+                   if (el.type === 'pillar' && maxOffset > minOffset) {
+                      if (clampedOffset - minOffset <= 10) {
+                         clampedOffset = minOffset;
+                      } else if (maxOffset - clampedOffset <= 10) {
+                         clampedOffset = maxOffset;
+                      } else {
+                         clampedOffset = Math.round(clampedOffset * 2) / 2;
+                      }
+                   } else {
+                      clampedOffset = Math.round(clampedOffset * 2) / 2;
+                      clampedOffset = Math.max(minOffset, Math.min(maxOffset, clampedOffset));
+                   }
+
+                   // Overlap prevention with other elements on the same wall
+                   const otherElements = currentElements.filter(
+                      other =>
+                         other.id !== el.id &&
+                         (other.wallId === wall.id ||
+                            `wall_${wall.id}` === other.wallId ||
+                            wall.id === `wall_${other.wallId}`)
+                   );
+                   for (const other of otherElements) {
+                      const otherOffset = other.offset || 0;
+                      const otherHalf = other.width / 2 + 2;
+                      const myHalf = el.width / 2;
+
+                      if (clampedOffset > otherOffset && drag.startOffset <= otherOffset) {
+                         const limit = otherOffset - otherHalf - myHalf;
+                         if (clampedOffset > limit) clampedOffset = limit;
+                      } else if (clampedOffset < otherOffset && drag.startOffset >= otherOffset) {
+                         const limit = otherOffset + otherHalf + myHalf;
+                         if (clampedOffset < limit) clampedOffset = limit;
+                      }
+                   }
+
+                   clampedOffset = Math.max(minOffset, Math.min(maxOffset, clampedOffset));
+
+                   const sClamped = clampedOffset + wLen / 2;
+                   const pX = x1 + sClamped * uX;
+                   const pZ = z1 + sClamped * uZ;
+                   const bestPos: [number, number, number] = [pX, elemY, pZ];
+                   const bestRot = Math.atan2(x1 - x2, z1 - z2);
+
+                   if (Math.abs(clampedOffset - (el.offset || 0)) > 0.01) {
+                      moveArchElementTransient(draggingArchElementId, {
+                         wallId: wall.id || el.wallId,
+                         offset: clampedOffset,
+                         position: bestPos,
+                         rotation: bestRot,
+                      });
                    }
                 }
-
-                clampedOffset = Math.max(minS, Math.min(maxS, clampedOffset));
-
-                const sClamped = clampedOffset + wLen / 2;
-                const pX = x1 + sClamped * uX;
-                const pZ = z1 + sClamped * uZ;
-                const bestPos: [number, number, number] = [pX, el.elevation + el.height / 2, pZ];
-                const bestRot = Math.atan2(x1 - x2, z1 - z2);
-
-                updateArchitecturalElement(draggingArchElementId, {
-                  wallId: wall.id || el.wallId,
-                  offset: clampedOffset,
-                  position: bestPos,
-                  rotation: bestRot,
-                });
              }
           }
        }
@@ -576,7 +1342,13 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
 
     raycaster.setFromCamera(pointer, camera);
     const hit = raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
-    if (!hit) return;
+    const isArchPlacementOrMove =
+      toolMode.startsWith('place_arch_') ||
+      (toolMode === 'move_active' && Boolean(useKitchenStore.getState().activeArchElementId));
+    if (!hit && !isArchPlacementOrMove) return;
+    const groundPoint: [number, number] | null = hit
+      ? [Math.round(intersectPoint.x * 2) / 2, Math.round(intersectPoint.z * 2) / 2]
+      : null;
 
     if (toolMode === 'draw_wall') {
       const rx = intersectPoint.x;
@@ -686,104 +1458,33 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
             const archWidth = activeArch.width;
             const archHeight = activeArch.height;
             const archElevation = activeArch.elevation || 0;
-            const defaultY = archElevation + archHeight / 2;
+            const placed = findArchPlacementOnWalls(
+               archWidth,
+               archHeight,
+               archElevation,
+               activeArch.type,
+               groundPoint
+            );
 
-            let bestPos: [number, number, number] = [rawX, defaultY, rawZ];
-            let bestRot = activeArch.rotation || 0;
-            let bestWallId = activeArch.wallId || '';
-            let bestOffset = activeArch.offset || 0;
-            let bestWallThick = 20;
+            if (placed) {
+               // Actualización instantánea en el store: el muro recalcula wallOpenings y abre el vano en vivo
+               useKitchenStore.getState().moveArchElementTransient(targetArchId, {
+                  position: placed.pos,
+                  rotation: placed.rot,
+                  wallId: placed.wallId,
+                  offset: placed.offset,
+               });
 
-            const effectiveWalls = walls && walls.length > 0 ? walls : (roomConfig?.vertices && roomConfig.vertices.length >= 3 ? roomConfig.vertices.map((v, i, arr) => {
-               const next = arr[(i + 1) % arr.length];
-               return { id: `wall_v_${i}`, start: [v.x, v.y], end: [next.x, next.y], thickness: 20, height: 240 };
-            }) : []);
-
-            let minDist = Infinity;
-            if (effectiveWalls.length > 0) {
-               const poly = roomConfig?.vertices?.map(v => [v.x, v.y] as [number, number]) || [];
-               const camPos = camera.position;
-
-               // 1. Raycast contra el plano vertical de cada muro
-               for (const w of effectiveWalls) {
-                  const [x1, z1] = w.start;
-                  const [x2, z2] = w.end;
-                  const wLen = Math.hypot(x2 - x1, z2 - z1);
-                  if (wLen < 10) continue;
-
-                  const inwardNormal = getWallInwardNormal(x1, z1, x2, z2, poly);
-                  const cx = (x1 + x2) / 2;
-                  const cz = (z1 + z2) / 2;
-
-                  const wallPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(
-                     new THREE.Vector3(inwardNormal[0], 0, inwardNormal[1]),
-                     new THREE.Vector3(cx, defaultY, cz)
-                  );
-                  const planeHit = new THREE.Vector3();
-                  if (raycaster.ray.intersectPlane(wallPlane, planeHit)) {
-                     const uX = (x2 - x1) / wLen;
-                     const uZ = (z2 - z1) / wLen;
-                     const s = (planeHit.x - x1) * uX + (planeHit.z - z1) * uZ;
-                     if (s >= -20 && s <= wLen + 20 && planeHit.y >= -10 && planeHit.y <= 300) {
-                        const sClamped = Math.max(archWidth / 2 + 2, Math.min(wLen - archWidth / 2 - 2, s));
-                        const pX = x1 + sClamped * uX;
-                        const pZ = z1 + sClamped * uZ;
-                        const dist = Math.hypot(planeHit.x - pX, planeHit.z - pZ);
-                        if (dist < minDist) {
-                           minDist = dist;
-                           bestRot = Math.atan2(x1 - x2, z1 - z2);
-                           bestPos = [pX, defaultY, pZ];
-                           bestWallId = w.id || `wall_${Math.random()}`;
-                           bestOffset = sClamped - wLen / 2;
-                           bestWallThick = w.thickness || 20;
-                        }
-                     }
-                  }
-               }
-
-               // 2. Si no intersectó planos verticales directos, proyectar desde el suelo
-               if (minDist === Infinity) {
-                  for (const w of effectiveWalls) {
-                     const [x1, z1] = w.start;
-                     const [x2, z2] = w.end;
-                     const wLen = Math.hypot(x2 - x1, z2 - z1);
-                     if (wLen < 10) continue;
-                     const uX = (x2 - x1) / wLen;
-                     const uZ = (z2 - z1) / wLen;
-
-                     const s = (rawX - x1) * uX + (rawZ - z1) * uZ;
-                     const sClamped = Math.max(archWidth / 2 + 2, Math.min(wLen - archWidth / 2 - 2, s));
-
-                     const pX = x1 + sClamped * uX;
-                     const pZ = z1 + sClamped * uZ;
-                     const dist = Math.hypot(rawX - pX, rawZ - pZ);
-
-                     if (dist < minDist) {
-                        minDist = dist;
-                        bestRot = Math.atan2(x1 - x2, z1 - z2);
-                        bestPos = [pX, defaultY, pZ];
-                        bestWallId = w.id || `wall_${Math.random()}`;
-                        bestOffset = sClamped - wLen / 2;
-                        bestWallThick = w.thickness || 20;
-                     }
-                  }
-               }
+               setGhostCabinet({
+                  pos: placed.pos,
+                  rot: placed.rot,
+                  isColliding: false,
+                  wallId: placed.wallId,
+                  offset: placed.offset,
+                  wallThickness: placed.wallThickness,
+                  inwardSign: placed.inwardSign,
+               });
             }
-
-            // Actualización instantánea en el store: el muro recalcula wallOpenings y abre el vano en vivo
-            useKitchenStore.getState().moveArchElementTransient(targetArchId, {
-               position: bestPos,
-               rotation: bestRot,
-               wallId: bestWallId,
-               offset: bestOffset,
-            });
-
-            setGhostCabinet({
-               pos: bestPos,
-               rot: bestRot,
-               isColliding: false,
-               wallThickness: bestWallThick,
-            } as any);
             return;
          }
       }
@@ -857,9 +1558,29 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
             customY = Array.isArray(activeCab.position) ? Number(activeCab.position[1]) || 40 : undefined;
          }
 
+         if (
+            lastPlacementPointerRef.current &&
+            Math.abs(pointer.x - lastPlacementPointerRef.current.x) < 0.0004 &&
+            Math.abs(pointer.y - lastPlacementPointerRef.current.y) < 0.0004
+         ) {
+            return;
+         }
+         lastPlacementPointerRef.current = { x: pointer.x, y: pointer.y };
+
+         let moveX = rawX;
+         let moveZ = rawZ;
+         if (customY !== undefined && customY > 90) {
+            dragPlaneMath.constant = -customY;
+            const elevHit = new THREE.Vector3();
+            if (raycaster.ray.intersectPlane(dragPlaneMath, elevHit)) {
+               moveX = Math.round(elevHit.x * 2) / 2;
+               moveZ = Math.round(elevHit.z * 2) / 2;
+            }
+         }
+
          const result = resolvePlacement({
-           mouseX: rawX,
-           mouseZ: rawZ,
+           mouseX: moveX,
+           mouseZ: moveZ,
            cabWidth,
            cabHeight,
            cabDepth,
@@ -869,7 +1590,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
            preferredRot: cabRot,
            cabinets,
            ignoreId: activeCabId,
-           walls,
+           walls: effectiveWalls,
            roomVertices: roomConfig?.vertices,
            architecturalElements,
          });
@@ -881,89 +1602,26 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
          const archWidth = archType === 'door' ? 90 : archType === 'window' ? 120 : 40;
          const archHeight = archType === 'door' ? 205 : archType === 'window' ? 100 : 240;
          const archElevation = archType === 'window' ? 90 : 0;
-         const defaultY = archElevation + archHeight / 2;
 
-         let bestPos: [number, number, number] = [rawX, defaultY, rawZ];
-         let bestRot = 0;
+         const placed = findArchPlacementOnWalls(
+            archWidth,
+            archHeight,
+            archElevation,
+            archType,
+            groundPoint
+         );
 
-         const effectiveWalls = walls && walls.length > 0 ? walls : (roomConfig?.vertices && roomConfig.vertices.length >= 3 ? roomConfig.vertices.map((v, i, arr) => {
-            const next = arr[(i + 1) % arr.length];
-            return { id: `wall_v_${i}`, start: [v.x, v.y], end: [next.x, next.y], thickness: 20, height: 240 };
-         }) : []);
-
-         let minDist = Infinity;
-         if (effectiveWalls.length > 0) {
-            const poly = roomConfig?.vertices?.map(v => [v.x, v.y] as [number, number]) || [];
-            const camPos = camera.position;
-
-            let bestWallThick = 20;
-
-            // 1. Raycast contra el plano vertical de cada muro
-            for (const w of effectiveWalls) {
-               const [x1, z1] = w.start;
-               const [x2, z2] = w.end;
-               const wLen = Math.hypot(x2 - x1, z2 - z1);
-               if (wLen < 10) continue;
-
-               const inwardNormal = getWallInwardNormal(x1, z1, x2, z2, poly);
-               const cx = (x1 + x2) / 2;
-               const cz = (z1 + z2) / 2;
-
-               const wallPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(
-                  new THREE.Vector3(inwardNormal[0], 0, inwardNormal[1]),
-                  new THREE.Vector3(cx, defaultY, cz)
-               );
-               const planeHit = new THREE.Vector3();
-               if (raycaster.ray.intersectPlane(wallPlane, planeHit)) {
-                  const uX = (x2 - x1) / wLen;
-                  const uZ = (z2 - z1) / wLen;
-                  const s = (planeHit.x - x1) * uX + (planeHit.z - z1) * uZ;
-                  if (s >= -20 && s <= wLen + 20 && planeHit.y >= -10 && planeHit.y <= 300) {
-                     const sClamped = Math.max(archWidth / 2 + 2, Math.min(wLen - archWidth / 2 - 2, s));
-                     const pX = x1 + sClamped * uX;
-                     const pZ = z1 + sClamped * uZ;
-                     const dist = Math.hypot(planeHit.x - pX, planeHit.z - pZ);
-                     if (dist < minDist) {
-                        minDist = dist;
-                        bestRot = Math.atan2(x1 - x2, z1 - z2);
-                        bestPos = [pX, defaultY, pZ];
-                        bestWallThick = w.thickness || 20;
-                     }
-                  }
-               }
-            }
-
-            // 2. Si no intersectó planos verticales directos, proyectar desde el suelo
-            if (minDist === Infinity) {
-               for (const w of effectiveWalls) {
-                  const [x1, z1] = w.start;
-                  const [x2, z2] = w.end;
-                  const wLen = Math.hypot(x2 - x1, z2 - z1);
-                  if (wLen < 10) continue;
-                  const uX = (x2 - x1) / wLen;
-                  const uZ = (z2 - z1) / wLen;
-
-                  const s = (rawX - x1) * uX + (rawZ - z1) * uZ;
-                  const sClamped = Math.max(archWidth / 2 + 2, Math.min(wLen - archWidth / 2 - 2, s));
-
-                  const pX = x1 + sClamped * uX;
-                  const pZ = z1 + sClamped * uZ;
-                  const dist = Math.hypot(rawX - pX, rawZ - pZ);
-
-                  if (dist < minDist) {
-                     minDist = dist;
-                     bestRot = Math.atan2(x1 - x2, z1 - z2);
-                     bestPos = [pX, defaultY, pZ];
-                     bestWallThick = w.thickness || 20;
-                  }
-               }
-            }
-
-            setGhostCabinet({ pos: bestPos, rot: bestRot, isColliding: false, wallThickness: bestWallThick } as any);
-            return;
+         if (placed) {
+            setGhostCabinet({
+               pos: placed.pos,
+               rot: placed.rot,
+               isColliding: false,
+               wallId: placed.wallId,
+               offset: placed.offset,
+               wallThickness: placed.wallThickness,
+               inwardSign: placed.inwardSign,
+            });
          }
-
-         setGhostCabinet({ pos: bestPos, rot: bestRot, isColliding: false });
          return;
       } else {
         const specs = getCabinetSpecsFromTool(toolMode, cabinets);
@@ -981,9 +1639,37 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         }
       }
 
+      if (
+        lastPlacementPointerRef.current &&
+        Math.abs(pointer.x - lastPlacementPointerRef.current.x) < 0.0004 &&
+        Math.abs(pointer.y - lastPlacementPointerRef.current.y) < 0.0004
+      ) {
+        return;
+      }
+      lastPlacementPointerRef.current = { x: pointer.x, y: pointer.y };
+
+      let placeX = rawX;
+      let placeZ = rawZ;
+      const targetPlaneY =
+        customY !== undefined
+          ? customY
+          : cabType === 'wall'
+          ? 140 + cabHeight / 2
+          : cabVariant === 'deco_hood'
+          ? 145 + cabHeight / 2
+          : 0;
+      if (targetPlaneY > 90) {
+        dragPlaneMath.constant = -targetPlaneY;
+        const elevHit = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(dragPlaneMath, elevHit)) {
+          placeX = Math.round(elevHit.x * 2) / 2;
+          placeZ = Math.round(elevHit.z * 2) / 2;
+        }
+      }
+
       const result = resolvePlacement({
-        mouseX: rawX,
-        mouseZ: rawZ,
+        mouseX: placeX,
+        mouseZ: placeZ,
         cabWidth,
         cabHeight,
         cabDepth,
@@ -993,7 +1679,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         preferredRot: cabRot,
         cabinets,
         ignoreId: null,
-        walls,
+        walls: effectiveWalls,
         roomVertices: roomConfig?.vertices,
         architecturalElements,
       });
@@ -1040,52 +1726,36 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
       const elevation = type === 'window' ? 90 : 0;
       const depth = 20;
 
-      const targetPos = ghostCabinet ? ghostCabinet.pos : [e.point.x, elevation + height / 2, e.point.z];
-      const effectiveWalls = walls && walls.length > 0 ? walls : (roomConfig?.vertices && roomConfig.vertices.length >= 3 ? roomConfig.vertices.map((v, i, arr) => {
-         const next = arr[(i + 1) % arr.length];
-         return { id: `wall_v_${i}`, start: [v.x, v.y], end: [next.x, next.y], thickness: 20, height: 240 };
-      }) : []);
+      const resolved =
+        ghostCabinet && ghostCabinet.wallId && ghostCabinet.offset !== undefined
+          ? {
+              wallId: ghostCabinet.wallId,
+              offset: ghostCabinet.offset,
+              pos: ghostCabinet.pos,
+              rot: ghostCabinet.rot,
+            }
+          : findArchPlacementOnWalls(
+              width,
+              height,
+              elevation,
+              type,
+              e.point ? [e.point.x, e.point.z] : null
+            );
 
-      let bestWallId = effectiveWalls[0]?.id || 'wall_0';
-      let bestOffset = 0;
-      let bestPos: [number, number, number] = targetPos as [number, number, number];
-      let bestRot = ghostCabinet ? ghostCabinet.rot : 0;
-      let minDist = Infinity;
-
-      for (const w of effectiveWalls) {
-         const [x1, z1] = w.start;
-         const [x2, z2] = w.end;
-         const wLen = Math.hypot(x2 - x1, z2 - z1);
-         if (wLen < 10) continue;
-         const uX = (x2 - x1) / wLen;
-         const uZ = (z2 - z1) / wLen;
-         const s = (targetPos[0] - x1) * uX + (targetPos[2] - z1) * uZ;
-         const sClamped = Math.max(width / 2 + 2, Math.min(wLen - width / 2 - 2, s));
-         const pX = x1 + sClamped * uX;
-         const pZ = z1 + sClamped * uZ;
-         const dist = Math.hypot(targetPos[0] - pX, targetPos[2] - pZ);
-
-         if (dist < minDist) {
-            minDist = dist;
-            bestWallId = w.id || `wall_${Math.random()}`;
-            bestOffset = sClamped - wLen / 2;
-            bestPos = [pX, elevation + height / 2, pZ];
-            bestRot = Math.atan2(x1 - x2, z1 - z2);
-         }
-      }
+      if (!resolved) return;
 
       addArchitecturalElement({
         id: crypto.randomUUID(),
-        wallId: bestWallId,
-        offset: bestOffset,
+        wallId: resolved.wallId,
+        offset: resolved.offset,
         type,
         name,
         width,
         height,
         elevation,
         depth,
-        position: bestPos,
-        rotation: bestRot,
+        position: resolved.pos,
+        rotation: resolved.rot,
       });
       setToolMode('select');
     } else if (toolMode === 'move_active') {
@@ -1108,41 +1778,30 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         } else if (activeArchId) {
            const activeArch = useKitchenStore.getState().architecturalElements.find(e => e.id === activeArchId);
            if (activeArch) {
-              const effectiveWalls = walls && walls.length > 0 ? walls : (roomConfig?.vertices && roomConfig.vertices.length >= 3 ? roomConfig.vertices.map((v, i, arr) => {
-                 const next = arr[(i + 1) % arr.length];
-                 return { id: `wall_v_${i}`, start: [v.x, v.y], end: [next.x, next.y], thickness: 20, height: 240 };
-              }) : []);
+              const resolved =
+                ghostCabinet.wallId && ghostCabinet.offset !== undefined
+                  ? {
+                      wallId: ghostCabinet.wallId,
+                      offset: ghostCabinet.offset,
+                      pos: ghostCabinet.pos,
+                      rot: ghostCabinet.rot,
+                    }
+                  : findArchPlacementOnWalls(
+                      activeArch.width,
+                      activeArch.height,
+                      activeArch.elevation || 0,
+                      activeArch.type,
+                      [ghostCabinet.pos[0], ghostCabinet.pos[2]]
+                    );
 
-              let bestWallId = effectiveWalls[0]?.id || 'wall_0';
-              let bestOffset = 0;
-              let minDist = Infinity;
-
-              for (const w of effectiveWalls) {
-                 const [x1, z1] = w.start;
-                 const [x2, z2] = w.end;
-                 const wLen = Math.hypot(x2 - x1, z2 - z1);
-                 if (wLen < 10) continue;
-                 const uX = (x2 - x1) / wLen;
-                 const uZ = (z2 - z1) / wLen;
-                 const s = (ghostCabinet.pos[0] - x1) * uX + (ghostCabinet.pos[2] - z1) * uZ;
-                 const sClamped = Math.max(activeArch.width / 2 + 2, Math.min(wLen - activeArch.width / 2 - 2, s));
-                 const pX = x1 + sClamped * uX;
-                 const pZ = z1 + sClamped * uZ;
-                 const dist = Math.hypot(ghostCabinet.pos[0] - pX, ghostCabinet.pos[2] - pZ);
-
-                 if (dist < minDist) {
-                    minDist = dist;
-                    bestWallId = w.id || `wall_${Math.random()}`;
-                    bestOffset = sClamped - wLen / 2;
-                 }
+              if (resolved) {
+                useKitchenStore.getState().updateArchitecturalElement(activeArchId, {
+                  position: resolved.pos,
+                  rotation: resolved.rot,
+                  wallId: resolved.wallId,
+                  offset: resolved.offset,
+                });
               }
-
-              useKitchenStore.getState().updateArchitecturalElement(activeArchId, {
-                position: ghostCabinet.pos as [number, number, number],
-                rotation: ghostCabinet.rot,
-                wallId: bestWallId,
-                offset: bestOffset,
-              });
            }
         }
         setToolMode('select');
@@ -1179,6 +1838,9 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
          drawerInnerMaterial: gState.drawerInnerMaterial,
          shelfMaterial: gState.shelfMaterial,
          socleMaterial: gState.socleMaterial,
+         ...(specs.blindWidth !== undefined ? { blindWidth: specs.blindWidth } : {}),
+         ...(specs.cornerFillerFront !== undefined ? { cornerFillerFront: specs.cornerFillerFront } : {}),
+         ...(specs.cornerFillerReturn !== undefined ? { cornerFillerReturn: specs.cornerFillerReturn } : {}),
       });
       const isDeco = cabType === 'decoration' || cabVariant.startsWith('deco_');
       if (!isDeco) {
@@ -1210,7 +1872,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
       <ambientLight intensity={isLight ? 0.65 : 0.55} />
       <directionalLight
         position={[200, 350, 250]}
-        castShadow
+        castShadow={!is2D}
         intensity={1.1}
         shadow-mapSize={[2048, 2048]}
         shadow-bias={-0.0001}
@@ -1251,6 +1913,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
           draggingArchElementId ||
           draggingCabinetId ||
           draggingWallId ||
+          draggingAuxCountertopId ||
           (activeWallId && toolMode === 'move_active')
         );
         return is2D ? (
@@ -1281,30 +1944,23 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
 
       <group name="kitchenGroup">
         {/* Ground Plane (fondo exterior separado verticalmente para evitar z-fighting, ampliado a 200m x 200m) */}
-        <mesh name="groundPlane" rotation={[-Math.PI/2, 0, 0]} position={[0, -1, 0]} receiveShadow onPointerDown={handlePointerDown}>
+        <mesh name="groundPlane" rotation={[-Math.PI/2, 0, 0]} position={[0, -1, 0]} receiveShadow={!is2D} onPointerDown={handlePointerDown}>
           <planeGeometry args={[20000, 20000]} />
-          <meshStandardMaterial color={isLight ? '#cbd5e1' : '#1e2022'} roughness={0.9} />
+          {is2D ? (
+            <meshBasicMaterial key="ground-2d" color={isLight ? '#e2e8f0' : '#1a1a1a'} toneMapped={false} />
+          ) : (
+            <meshStandardMaterial key="ground-3d" color={isLight ? '#cbd5e1' : '#1e2022'} roughness={0.9} />
+          )}
         </mesh>
-        
-        {is2D && (
-          <Grid 
-            position={[0, 0.1, 0]} 
-            args={[20000, 20000]} 
-            infiniteGrid 
-            fadeDistance={10000} 
-            sectionColor={isLight ? '#94a3b8' : '#666'} 
-            cellColor={isLight ? '#cbd5e1' : '#333'} 
-          />
-        )}
 
         <RoomFloorAndDimensions onPointerDown={handlePointerDown} />
-        {effectiveWalls.map((wall, idx) => <Wall key={wall.id} {...wall} index={idx} />)}
+        {effectiveWalls.map((wall, idx) => <Wall key={wall.id} {...wall} index={idx} onPlacePointerDown={handlePointerDown} />)}
         <React.Suspense fallback={null}>
           {cabinets.map((cab, idx) => {
             if (toolMode === 'move_active' && cab.id === useKitchenStore.getState().activeCabinetId) return null;
             return (
               <CabinetRevealWrapper key={cab.id} cabinet={cab}>
-                <Cabinet {...cab} index={idx} />
+                <Cabinet {...cab} index={idx} overlapCount={overlapMap.get(cab.id)?.length || 0} />
               </CabinetRevealWrapper>
             );
           })}
@@ -1314,6 +1970,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 <KitchenSocle />
                 <KitchenCountertop3D />
                 <KitchenIslandBackPanel />
+                <KitchenAuxiliaryCountertop3D />
               </KitchenFinishingReveal>
               <KitchenRunDimensions />
               <KitchenSpatialDimensions />
@@ -1322,7 +1979,37 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
           )}
           <ArchitecturalElementsRenderer />
           <StudioCapturePipeline />
+          <NanoBananaCaptureBridge />
         </React.Suspense>
+
+        {/* Feedback visual cuando el arrastre directo está bloqueado por colisión */}
+        {draggingCabinetId && dragBlockedState && !is2D && (
+          <group
+            position={dragBlockedState.pos}
+            rotation={[0, dragBlockedState.rot, 0]}
+            renderOrder={1010}
+          >
+            <mesh>
+              <boxGeometry args={[dragBlockedState.width + 0.6, dragBlockedState.height + 0.6, dragBlockedState.depth + 0.6]} />
+              <meshBasicMaterial color="#ef4444" transparent opacity={0.28} depthWrite={false} />
+              <Edges scale={1.0} color="#ef4444" renderOrder={1011} />
+            </mesh>
+            <Text
+              position={[0, dragBlockedState.height / 2 + 12, 0]}
+              fontSize={5.5}
+              color="#ef4444"
+              anchorX="center"
+              anchorY="bottom"
+              outlineWidth={0.45}
+              outlineColor="#000000"
+              material-depthTest={false}
+              material-toneMapped={false}
+              renderOrder={1012}
+            >
+              ⚠️ ESPACIO BLOQUEADO
+            </Text>
+          </group>
+        )}
 
         {/* Drawing Preview */}
         {toolMode === 'draw_wall' && drawingStart && currentMousePos && (
@@ -1363,10 +2050,11 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
               previewD = specs.depth;
            }
 
-           const wallThickness = (ghostCabinet as any).wallThickness || 20;
+           const wallThickness = ghostCabinet.wallThickness || 20;
            const casingDepth = Math.max(previewD, wallThickness + 4);
+           const pillarPreviewZ = (ghostCabinet.inwardSign ?? 1) * (wallThickness / 2 + previewD / 2);
            const posX = ghostCabinet.pos[0];
-           const posY = isArch ? (archType === 'window' ? 90 + previewH / 2 : previewH / 2) : ghostCabinet.pos[1];
+           const posY = ghostCabinet.pos[1];
            const posZ = ghostCabinet.pos[2];
 
            return (
@@ -1428,7 +2116,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                      </group>
                    )}
                    {archType === 'pillar' && (
-                     <mesh position={[0, 0, 0]}>
+                     <mesh position={[0, 0, pillarPreviewZ]}>
                        <boxGeometry args={[previewW, previewH, previewD]} />
                        <meshStandardMaterial color="#38bdf8" transparent opacity={0.6} side={THREE.DoubleSide} />
                        <Edges scale={1.0} color="#0284c7" renderOrder={2000} />
@@ -1468,6 +2156,7 @@ export function KitchenScene({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         if (state.toolMode === 'select') {
           state.setActiveCabinet(null);
           state.setActiveArchElement(null);
+          state.setActiveAuxCountertopId(null);
         }
       }}
     >

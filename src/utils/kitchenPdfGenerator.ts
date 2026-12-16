@@ -1,8 +1,15 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { CabinetType, useKitchenStore } from '../store/kitchenStore';
+import { useAdminStore } from '../store/adminStore';
 import { generateKitchenPartsList, generateKitchenHardwareList, HARDWARE_SPECS, isHplFinish } from './kitchenManufacturing';
 import { generateCountertopPieces } from './countertopNesting';
+import {
+  getAvailableRunsForAuxCountertop,
+  resolveAuxiliaryCountertopGeometry,
+} from './auxiliaryCountertopGeometry';
+import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
+import { optimizeNesting, NestingPart } from './nesting';
 import { renderArquifyPdfLogo } from './pdfLogo';
 import { getFriendlyColorName } from './colorNames';
 
@@ -190,6 +197,100 @@ export function exportKitchenPDF(cabinets: CabinetType[], state: any, filename =
   const hplSheets = Math.ceil((hplDoorM2 * 1.15) / sheetHplM2) || (doorParts.length > 0 ? 1 : 0);
   const mdfSustratoSheets = Math.ceil((doorM2 * 1.18) / sheetDurolacM2) || (doorParts.length > 0 ? 1 : 0);
 
+  const kStore = useKitchenStore.getState();
+  const auxWoodSummaryRows: string[][] = [];
+  const auxCountertops = kStore.auxiliaryCountertops || [];
+  if (auxCountertops.length > 0) {
+    const auxRuns = getAvailableRunsForAuxCountertop(
+      cabinets,
+      kStore.countertopConfig,
+      kStore.walls,
+      kStore.architecturalElements,
+      kStore.roomConfig,
+      kStore.islandBackConfig
+    );
+    const activeStoneProd =
+      kStore.qstoneCatalog?.find((p) => p.id === kStore.countertopConfig?.selectedProductId) ||
+      kStore.qstoneCatalog?.[0];
+    const stoneThickCm = (activeStoneProd?.thicknessMm || 20) / 10;
+    const adminTextures = useAdminStore.getState().textures || [];
+
+    const auxGroups: Record<
+      string,
+      { label: string; thicknessMm: number; panelW: number; panelH: number; areaM2: number; parts: NestingPart[] }
+    > = {};
+
+    auxCountertops.forEach((aux, aIdx) => {
+      const res = resolveAuxiliaryCountertopGeometry(
+        aux,
+        auxRuns,
+        kStore.islandBackConfig,
+        kStore.countertopConfig,
+        stoneThickCm
+      );
+      if (!res || res.woodPiecesMm.length === 0) return;
+
+      const texMatch = adminTextures.find((t) => t.id === aux.materialTextureId);
+      const sheetLenMm = texMatch?.sheetHeightM
+        ? Math.round(texMatch.sheetHeightM * 1000)
+        : IGNIS_TERRA_LENGA_SPECS.panelLengthMm;
+      const sheetWidMm = texMatch?.sheetWidthM
+        ? Math.round(texMatch.sheetWidthM * 1000)
+        : IGNIS_TERRA_LENGA_SPECS.panelWidthMm;
+      const panelW = Math.max(sheetLenMm, sheetWidMm);
+      const panelH = Math.min(sheetLenMm, sheetWidMm);
+      const panelThickMm = aux.thicknessMm || texMatch?.thicknessMm || IGNIS_TERRA_LENGA_SPECS.thicknessMm;
+      const matLabel = texMatch
+        ? `Cubierta Auxiliar ${texMatch.name} (${texMatch.brand || texMatch.providerName || IGNIS_TERRA_LENGA_SPECS.providerName})`
+        : `Cubierta Auxiliar ${IGNIS_TERRA_LENGA_SPECS.name} (${IGNIS_TERRA_LENGA_SPECS.providerName})`;
+      const groupKey = `${aux.materialTextureId || IGNIS_TERRA_LENGA_SPECS.textureId}_${panelThickMm}MM`;
+
+      if (!auxGroups[groupKey]) {
+        auxGroups[groupKey] = {
+          label: matLabel,
+          thicknessMm: panelThickMm,
+          panelW,
+          panelH,
+          areaM2: 0,
+          parts: [],
+        };
+      }
+      auxGroups[groupKey].areaM2 += res.totalWoodAreaM2;
+      res.woodPiecesMm.forEach((wp, wpIdx) => {
+        auxGroups[groupKey].parts.push({
+          id: `pdf-aux-${aIdx}-${wpIdx}-${wp.name}`,
+          name: `${aux.name} - ${wp.name}`,
+          width: Math.round(wp.widthMm),
+          length: Math.round(wp.lengthMm),
+          color: '#C89D6C',
+          qty: 1,
+          edgeL1: false,
+          edgeL2: false,
+          edgeW1: false,
+          edgeW2: false,
+          allowRotation: false,
+        });
+      });
+    });
+
+    Object.values(auxGroups).forEach((grp) => {
+      const nestedBoards = optimizeNesting(grp.parts, grp.panelW, grp.panelH, 3.2, 0);
+      const panelsCount = nestedBoards.length;
+      if (panelsCount <= 0) return;
+      const panelAreaM2 = (grp.panelW * grp.panelH) / 1_000_000;
+      const yieldPct = Math.min(100, Math.round((grp.areaM2 / (panelsCount * panelAreaM2)) * 100));
+      auxWoodSummaryRows.push([
+        grp.label,
+        `${grp.thicknessMm} mm`,
+        `${grp.panelW} x ${grp.panelH} mm`,
+        `${grp.parts.length} unid.`,
+        `${grp.areaM2.toFixed(2)} m²`,
+        `${panelsCount} paneles`,
+        `${yieldPct}%`,
+      ]);
+    });
+  }
+
   const nestingSummary = [
     ['Melamina Estructura y Cajones', `${thicknessMm} mm`, '2500 x 1830 mm', `${structParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${structM2.toFixed(2)} m²`, `${structSheets} planchas`, `${Math.min(92, Math.round((structM2 / (structSheets * sheetMelM2)) * 100))}%`],
     ...(isDoorHPL
@@ -202,6 +303,7 @@ export function exportKitchenPDF(cabinets: CabinetType[], state: any, filename =
         ]
     ),
     ['Durolac / MDF Traseras y Fondos', '3.5 mm', '2440 x 1830 mm', `${backParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${backM2.toFixed(2)} m²`, `${backSheets} planchas`, backSheets > 0 ? `${Math.min(94, Math.round((backM2 / (backSheets * sheetDurolacM2)) * 100))}%` : '-'],
+    ...auxWoodSummaryRows,
   ];
 
   autoTable(doc, {
@@ -257,7 +359,6 @@ export function exportKitchenPDF(cabinets: CabinetType[], state: any, filename =
   // =========================================================================
   // PÁGINA 3: MARMOLERÍA TÉCNICA QSTONE (CUARZO & SINTERIZADO), CORTE & ENCASTRES
   // =========================================================================
-  const kStore = useKitchenStore.getState();
   const ctBOM = generateCountertopPieces(cabinets, kStore.countertopConfig, kStore.qstoneCatalog, kStore.islandBackConfig, kStore.walls, kStore.architecturalElements, kStore.roomConfig);
 
   if (kStore.countertopConfig?.enabled && ctBOM && ctBOM.pieces.length > 0) {

@@ -3,6 +3,13 @@ import { useKitchenStore, CabinetType } from '../store/kitchenStore';
 import { useAdminStore, ManufacturingRateConfig, SupplyItem, getEffectiveSupplyPrice } from '../store/adminStore';
 import { generateKitchenPartsList, generateKitchenHardwareList } from './kitchenManufacturing';
 import { generateCountertopPieces } from './countertopNesting';
+import { optimizeNesting, NestingPart } from './nesting';
+import {
+  getAvailableRunsForAuxCountertop,
+  resolveAuxiliaryCountertopGeometry,
+} from './auxiliaryCountertopGeometry';
+import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
+import { CABINET_ACCESSORY_CATALOG } from '../types/accessories';
 
 export interface B2BQuoteItem {
   category: 'tableros' | 'tapacantos' | 'herrajes' | 'manufactura' | 'cubierta' | 'armado' | 'decoracion';
@@ -111,22 +118,156 @@ export function calculateKitchenDualQuote(
     }
   });
 
-  // Redondeo a 2 decimales
-  netPanelsAreaM2 = Math.round(netPanelsAreaM2 * 100) / 100;
+  // Redondeo a 2 decimales (solo tableros de melamina/HPL de gabinetes)
+  const melamineNetPanelsAreaM2 = Math.round(netPanelsAreaM2 * 100) / 100;
 
-  // 3. COSTO DE MANUFACTURA INDUSTRIAL (Área neta * tarifa de backoffice)
+  // 2.5 CUBIERTAS / MESAS AUXILIARES DE MADERA (NESTING REAL EN PANELES 2400 × 1000 × 32 mm)
+  const auxWoodB2BItems: B2BQuoteItem[] = [];
+  let auxWoodTotalCostClp = 0;
+  let auxWoodTotalAreaM2 = 0;
+  let auxWoodPartsCount = 0;
+  const auxWoodSummaryParts: string[] = [];
+
+  const auxCountertops = kState.auxiliaryCountertops || [];
+  if (auxCountertops.length > 0) {
+    try {
+      const auxRuns = getAvailableRunsForAuxCountertop(
+        cabinets,
+        kState.countertopConfig,
+        kState.walls,
+        kState.architecturalElements,
+        kState.roomConfig,
+        kState.islandBackConfig
+      );
+      const activeStoneProd =
+        kState.qstoneCatalog?.find((p) => p.id === kState.countertopConfig?.selectedProductId) ||
+        kState.qstoneCatalog?.[0];
+      const stoneThickCm = (activeStoneProd?.thicknessMm || 20) / 10;
+
+      interface AuxWoodGroup {
+        key: string;
+        materialLabel: string;
+        unitPanelPrice: number;
+        panelW: number;
+        panelH: number;
+        thicknessMm: number;
+        areaM2: number;
+        countertopsCount: number;
+        parts: NestingPart[];
+      }
+
+      const auxGroups: Record<string, AuxWoodGroup> = {};
+
+      auxCountertops.forEach((aux, aIdx) => {
+        const res = resolveAuxiliaryCountertopGeometry(
+          aux,
+          auxRuns,
+          kState.islandBackConfig,
+          kState.countertopConfig,
+          stoneThickCm
+        );
+        if (!res || res.woodPiecesMm.length === 0) return;
+
+        const texMatch = (adminState.textures || []).find((t) => t.id === aux.materialTextureId);
+        const sheetLenMm = texMatch?.sheetHeightM
+          ? Math.round(texMatch.sheetHeightM * 1000)
+          : IGNIS_TERRA_LENGA_SPECS.panelLengthMm;
+        const sheetWidMm = texMatch?.sheetWidthM
+          ? Math.round(texMatch.sheetWidthM * 1000)
+          : IGNIS_TERRA_LENGA_SPECS.panelWidthMm;
+        const panelW = Math.max(sheetLenMm, sheetWidMm);
+        const panelH = Math.min(sheetLenMm, sheetWidMm);
+        const panelThickMm = aux.thicknessMm || texMatch?.thicknessMm || IGNIS_TERRA_LENGA_SPECS.thicknessMm;
+        const materialLabel = texMatch
+          ? `${texMatch.name} (${texMatch.brand || texMatch.providerName || IGNIS_TERRA_LENGA_SPECS.providerName})`
+          : `${IGNIS_TERRA_LENGA_SPECS.name} (${IGNIS_TERRA_LENGA_SPECS.providerName})`;
+        const supMatch = texMatch
+          ? supplies.find((s) => s.id === `sup-${texMatch.id}` || s.code === texMatch.code)
+          : undefined;
+        const unitPanelPrice = supMatch
+          ? getEffectiveSupplyPrice(supMatch)
+          : texMatch?.priceSheetClp || IGNIS_TERRA_LENGA_SPECS.priceSheetClp;
+
+        const groupKey = `${aux.materialTextureId || IGNIS_TERRA_LENGA_SPECS.textureId}_${panelThickMm}MM`;
+        if (!auxGroups[groupKey]) {
+          auxGroups[groupKey] = {
+            key: groupKey,
+            materialLabel,
+            unitPanelPrice,
+            panelW,
+            panelH,
+            thicknessMm: panelThickMm,
+            areaM2: 0,
+            countertopsCount: 0,
+            parts: [],
+          };
+        }
+
+        auxGroups[groupKey].areaM2 += res.totalWoodAreaM2;
+        auxGroups[groupKey].countertopsCount += 1;
+
+        res.woodPiecesMm.forEach((wp, wpIdx) => {
+          auxGroups[groupKey].parts.push({
+            id: `b2b-aux-${aIdx}-${wpIdx}-${wp.name}`,
+            name: `${aux.name} - ${wp.name}`,
+            width: Math.round(wp.widthMm),
+            length: Math.round(wp.lengthMm),
+            color: '#C89D6C',
+            qty: 1,
+            edgeL1: false,
+            edgeL2: false,
+            edgeW1: false,
+            edgeW2: false,
+            allowRotation: false,
+          });
+        });
+      });
+
+      Object.values(auxGroups).forEach((grp) => {
+        const nestedBoards = optimizeNesting(grp.parts, grp.panelW, grp.panelH, 3.2, 0);
+        const panelsCount = nestedBoards.length;
+        if (panelsCount <= 0) return;
+
+        const groupCostClp = panelsCount * grp.unitPanelPrice;
+        auxWoodTotalCostClp += groupCostClp;
+        auxWoodTotalAreaM2 += grp.areaM2;
+        auxWoodPartsCount += grp.parts.length;
+        auxWoodSummaryParts.push(
+          `${grp.countertopsCount} cubierta(s) auxiliar(es) ${grp.materialLabel} (${panelsCount} panel(es) ${grp.thicknessMm}×${grp.panelH}×${grp.panelW} mm)`
+        );
+
+        auxWoodB2BItems.push({
+          category: 'cubierta',
+          name: `Cubierta Auxiliar Madera — ${grp.materialLabel}`,
+          detail: `${grp.countertopsCount} cubierta(s) auxiliar(es) · ${grp.areaM2.toFixed(2)} m² netos (${panelsCount} panel(es) ${grp.thicknessMm}×${grp.panelH}×${grp.panelW} mm · nesting real)`,
+          qty: panelsCount,
+          unit: `Paneles (${(grp.panelH / 1000).toFixed(2)}×${(grp.panelW / 1000).toFixed(2)}m)`,
+          unitCostClp: grp.unitPanelPrice,
+          totalCostClp: groupCostClp,
+        });
+      });
+    } catch (e) {
+      console.warn('Error calculando cubierta auxiliar en cotización B2B:', e);
+    }
+  }
+
+  auxWoodTotalAreaM2 = Math.round(auxWoodTotalAreaM2 * 100) / 100;
+  totalPartsCount += auxWoodPartsCount;
+  netPanelsAreaM2 = Math.round((melamineNetPanelsAreaM2 + auxWoodTotalAreaM2) * 100) / 100;
+
+  // 3. COSTO DE MANUFACTURA INDUSTRIAL (Área neta melamina + cubierta auxiliar madera * tarifa de backoffice)
   const manufacturingRatePerM2 = rates.manufacturingPricePerM2 || 14500;
   const subtotalManufacturingClp = Math.round(netPanelsAreaM2 * manufacturingRatePerM2);
 
   // 4. PRE-ARMADO / ENSAMBLE EN FÁBRICA
-  const cabinetsCount = cabinets.length;
+  const cabinetsCount = cabinets.filter((c) => c.variant !== 'deco_barstool').length;
   const preAssemblyRatePerCabinet = rates.preAssemblyPricePerCabinet || 8500;
   const subtotalPreAssemblyClp = rates.enablePreAssembly ? cabinetsCount * preAssemblyRatePerCabinet : 0;
 
-  // 5. COSTO DE TABLEROS & MELAMINA
+  // 5. COSTO DE TABLEROS & MELAMINA (solo m² de melamina, sin duplicar paneles de madera)
   // En base al área y factor de aprovechamiento estándar de nesting (82%)
   const sheetUsefulM2 = 4.57 * 0.82; // ~3.75 m² útiles por plancha 1.83x2.50
-  const boardCountEstimated = Math.max(1, Math.ceil(netPanelsAreaM2 / sheetUsefulM2));
+  const boardCountEstimated = Math.max(1, Math.ceil(melamineNetPanelsAreaM2 / sheetUsefulM2));
 
   // Buscar precio de melamina en catálogo de insumos respetando el tono activo (ej. Sahara) y ofertas promocionales
   const activeColorStr = (state.doorColor || state.structureColor || '').toLowerCase();
@@ -163,15 +304,35 @@ export function calculateKitchenDualQuote(
     const itemLower = hw.Item.toLowerCase();
     const catLower = hw.Categoria.toLowerCase();
 
-    // Los tableros y planchas se cuantifican y cotizan en la categoría de tableros
-    if (catLower === 'tableros' || itemLower.includes('plancha')) {
+    // Los tableros, planchas y paneles de cubierta auxiliar se cuantifican en sus respectivas categorías
+    if (catLower === 'tableros' || itemLower.includes('plancha') || catLower === 'cubierta auxiliar') {
       return;
     }
 
     let unitPrice = 1800; // precio base por defecto
 
+    // 0. ACCESORIOS INTERIORES DE GABINETES (Catálogo extensible: ej. Basurero DPH DB20AS)
+    if (catLower.includes('accesorios interiores') || itemLower.includes('basurero') || itemLower.includes('db20as')) {
+      const accSpec = CABINET_ACCESSORY_CATALOG.find(
+        (acc) =>
+          itemLower.includes(acc.sku.toLowerCase()) ||
+          itemLower.includes(acc.name.toLowerCase())
+      );
+      const match = accSpec
+        ? supplies.find(
+            (s) =>
+              s.id === accSpec.supplyId ||
+              s.code.toLowerCase() === accSpec.sku.toLowerCase()
+          )
+        : supplies.find(
+            (s) =>
+              s.code.toLowerCase() === 'db20as' ||
+              s.name.toLowerCase().includes('basurero')
+          );
+      unitPrice = match ? getEffectiveSupplyPrice(match) : (accSpec?.priceClp ?? 53900);
+    }
     // 1. TORNILLOS Y FIJACIONES (Deben evaluarse ANTES que bisagra, corredera, pata o tirador)
-    if (itemLower.includes('tornillo') || (itemLower.includes('perno') && !itemLower.includes('minifix'))) {
+    else if (itemLower.includes('tornillo') || (itemLower.includes('perno') && !itemLower.includes('minifix'))) {
       if (itemLower.includes('m4') || itemLower.includes('tirador')) {
         const match = supplies.find((s) => s.id === 'tornillo-m4x22' || s.name.toLowerCase().includes('m4'));
         unitPrice = match ? getEffectiveSupplyPrice(match) : 35;
@@ -422,6 +583,13 @@ export function calculateKitchenDualQuote(
         unitPrice = match ? getEffectiveSupplyPrice(match) : 150000;
       }
     }
+    // 14.5 ÁNGULOS Y SOPORTES DE CUBIERTA AUXILIAR
+    else if (itemLower.includes('ángulo metálico') || itemLower.includes('angulo metalico')) {
+      const match = supplies.find((s) => s.id === 'angulo-fijacion-cubierta-aux');
+      unitPrice = match ? getEffectiveSupplyPrice(match) : 6900;
+    } else if (itemLower.includes('marco metálico apoyo') || itemLower.includes('marco metalico apoyo')) {
+      unitPrice = 65000;
+    }
     // 15. COINCIDENCIA POR DEFECTO EN CATÁLOGO GENERAL
     else {
       const match = supplies.find((s) => s.name.toLowerCase().includes(itemLower) || itemLower.includes(s.name.toLowerCase()));
@@ -443,7 +611,7 @@ export function calculateKitchenDualQuote(
   });
 
   // 8. CUBIERTA QSTONE / GRANITO (Si está habilitada)
-  let subtotalCountertopClp = 0;
+  let subtotalStoneCountertopClp = 0;
   let countertopDetails = 'No incluye cubierta de piedra';
 
   if (kState.countertopConfig?.enabled) {
@@ -458,7 +626,7 @@ export function calculateKitchenDualQuote(
         kState.roomConfig
       );
       if (ctBOM && ctBOM.totalCostClp > 0) {
-        subtotalCountertopClp = ctBOM.totalCostClp;
+        subtotalStoneCountertopClp = ctBOM.totalCostClp;
         countertopDetails = `${ctBOM.pieces.length} tramos cuarzo/sinterizado (${ctBOM.slabsLayout.length} plancha(s))`;
       }
     } catch (e) {
@@ -466,12 +634,14 @@ export function calculateKitchenDualQuote(
     }
   }
 
+  const subtotalCountertopClp = subtotalStoneCountertopClp + auxWoodTotalCostClp;
+
   // 9. CONSTRUCCIÓN DE LA LISTA B2B
   const b2bItems: B2BQuoteItem[] = [
     {
       category: 'tableros',
       name: 'Tableros Melamina Estándar / Diseño (1.83 x 2.50 m)',
-      detail: `Cálculo para ${netPanelsAreaM2.toFixed(1)} m² netos de piezas (~${boardCountEstimated} planchas)`,
+      detail: `Cálculo para ${melamineNetPanelsAreaM2.toFixed(1)} m² netos de piezas (~${boardCountEstimated} planchas)`,
       qty: boardCountEstimated,
       unit: 'Planchas',
       unitCostClp: boardPriceClp,
@@ -490,7 +660,10 @@ export function calculateKitchenDualQuote(
     {
       category: 'manufactura',
       name: 'Servicio de Manufactura CNC, Corte & Canteado',
-      detail: `${netPanelsAreaM2.toFixed(1)} m² de paneles netos manufacturados (sin mermas) a $${manufacturingRatePerM2.toLocaleString('es-CL')}/m²`,
+      detail:
+        auxWoodTotalAreaM2 > 0
+          ? `${netPanelsAreaM2.toFixed(2)} m² de paneles netos manufacturados (${melamineNetPanelsAreaM2.toFixed(1)} m² melamina + ${auxWoodTotalAreaM2.toFixed(2)} m² cubierta auxiliar madera) a $${manufacturingRatePerM2.toLocaleString('es-CL')}/m²`
+          : `${netPanelsAreaM2.toFixed(1)} m² de paneles netos manufacturados (sin mermas) a $${manufacturingRatePerM2.toLocaleString('es-CL')}/m²`,
       qty: netPanelsAreaM2,
       unit: 'm² neto',
       unitCostClp: manufacturingRatePerM2,
@@ -510,16 +683,21 @@ export function calculateKitchenDualQuote(
     });
   }
 
-  if (subtotalCountertopClp > 0) {
+  if (subtotalStoneCountertopClp > 0) {
     b2bItems.push({
       category: 'cubierta',
       name: 'Cubierta Qstone / Piedra Sintetizada',
       detail: countertopDetails,
       qty: 1,
       unit: 'Global',
-      unitCostClp: subtotalCountertopClp,
-      totalCostClp: subtotalCountertopClp,
+      unitCostClp: subtotalStoneCountertopClp,
+      totalCostClp: subtotalStoneCountertopClp,
     });
+  }
+
+  // 8.2 CUBIERTAS AUXILIARES DE MADERA (IGNIS TERRA LENGA 32mm - NESTING REAL)
+  if (auxWoodB2BItems.length > 0) {
+    b2bItems.push(...auxWoodB2BItems);
   }
 
   // 8.5 INSUMOS DE DECORACIÓN Y REMODELACIÓN ESPACIAL
@@ -698,11 +876,27 @@ export function calculateKitchenDualQuote(
   ];
 
   if (basePvpCountertop > 0) {
+    const hasStone = subtotalStoneCountertopClp > 0;
+    const hasAuxWood = auxWoodTotalCostClp > 0;
+    const auxWoodSummary = auxWoodSummaryParts.join('; ');
+    const pvpCountertopTitle =
+      hasStone && hasAuxWood
+        ? 'Cubierta Técnica Qstone y Cubierta Auxiliar de Madera'
+        : hasAuxWood
+          ? 'Cubierta / Mesa Auxiliar en Madera Sólida (32 mm)'
+          : 'Cubierta Técnica en Cuarzo / Piedra Sinterizada Qstone';
+    const pvpCountertopDesc =
+      hasStone && hasAuxWood
+        ? `Suministro, dimensionado CNC y pulido de cubiertas de piedra (${countertopDetails}) más cubierta auxiliar de madera (${auxWoodSummary}).`
+        : hasAuxWood
+          ? `Suministro y corte optimizado CNC de cubierta/mesa auxiliar en madera (${auxWoodSummary}).`
+          : `Suministro, dimensionado CNC y pulido perimetral de cubiertas según plano de distribución (${countertopDetails}).`;
+
     clientItems.push({
       id: 'pvp-3',
       category: 'Superficie de Trabajo',
-      title: 'Cubierta Técnica en Cuarzo / Piedra Sinterizada Qstone',
-      description: `Suministro, dimensionado CNC y pulido perimetral de cubiertas según plano de distribución (${countertopDetails}).`,
+      title: pvpCountertopTitle,
+      description: pvpCountertopDesc,
       totalClp: basePvpCountertop,
     });
   }

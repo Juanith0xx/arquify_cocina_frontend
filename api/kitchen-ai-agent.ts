@@ -151,6 +151,16 @@ function buildSystemInstruction(catalog: any): string {
     (c: any) => `${c.id} | ${c.name} | ${c.materialType} ${c.thicknessMm}mm | ${c.colorHex} | ${c.finish}`
   );
 
+  const compactAuxWoodCountertops = (catalog?.auxiliaryWoodCountertops || []).map(
+    (w: any) =>
+      `${w.id} | ${w.name} | ${w.brand} (${w.species}) ${w.thicknessMm}mm | panel:${w.panelWidthCm}x${w.panelLengthCm}cm | ${w.finish}`
+  );
+
+  const compactRibbedCladdings = (catalog?.ribbedCladdings || []).map(
+    (r: any) =>
+      `${r.id} | ${r.name} | ${r.profile} ${r.thicknessMm}mm | ${r.finish}`
+  );
+
   const compactHandles = (catalog?.handles || []).map(
     (h: any) => `${h.id} | ${h.name} | acabados:[${(h.finishes || []).join(',')}] | largos:[${(h.lengths || []).join(',')}]`
   );
@@ -200,20 +210,33 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
        - Cuando apoyes muebles o clósets contra un **tabique interior (\`T1\`, \`T2\`...)**, un mismo tabique tiene dos caras: especifica SIEMPRE \`faceTowardZone\` (nombre exacto de la zona hacia donde miran las puertas/cajones) y/o \`facingDirection\` (\`"north" | "south" | "east" | "west"\`, donde north=-Z/arriba, south=+Z/abajo, east=+X/derecha, west=-X/izquierda).
        - Para diseñar **clósets, roperos o walk-in closets** en dormitorios o vestidores, utiliza EXCLUSIVAMENTE los módulos \`place_closet_*\` del catálogo (\`place_closet_hanger\`, \`place_closet_mixed\`, \`place_closet_shelves\`, \`place_closet_drawers\`, \`place_closet_2_doors\`, \`place_closet_walkin\`, \`place_closet_inner_drawers\`) colocándolos en \`wallRuns[].baseAndTallModules\`. Respeta el largo real del nicho/muro, no tapes puertas ni ventanas, deja al menos 75 cm de paso libre frente al clóset y, cuando diseñes solo clósets en un proyecto que ya tiene cocina, NO sobrescribas cubierta/lavaplatos/encimera de la cocina.
    - **ETAPA 3 (Iteración sobre diseño existente):**
-     * Si ya existen muebles en currentState.cabinets y el usuario pide cambios puntuales —cambiar colores, cubierta, tiradores/gola, agregar/quitar/mover/**girar isla en 90° o 180°**, agregar/quitar/redimensionar/mover módulos, **modificar altura/elevación o alinear muebles aéreos**, **agregar/quitar tapas laterales en melamina/HPL (leftCoverPanel / rightCoverPanel)**, **activar/quitar cascadas laterales con el mismo material de la cubierta en isla o muebles base (islandWaterfallLeft / islandWaterfallRight / baseWaterfallLeft / baseWaterfallRight en finishes)**, **reducir, quitar o ajustar el borde posterior (voladizo trasero / barra) de la cubierta en isla (islandOverhangBackCm en finishes)**, **activar/desactivar y configurar la placa trasera exterior de la isla y sus costados laterales decorativos (islandBack en finishes)**, **cambiar cantidad de repisas interiores (shelvesCount, shelvesCountLower, shelvesCountUpper)**, o **abrir/cerrar puertas y cajones (isOpen, openElements, setAllOpenState)**— usa actionType = "patch_design" y stage = "iterating" para conservar el resto del trabajo manual.
+     * Si ya existen muebles en currentState.cabinets y el usuario pide cambios puntuales —cambiar colores, cubierta, tiradores/gola, agregar/quitar/mover/**girar isla en 90° o 180°**, **crear, ampliar, configurar o eliminar una península (\`peninsula\`, \`clearPeninsula\`, \`place_base_peninsula_connector\`, \`dockToPeninsula\`, \`peninsulaConnectorMode\`, \`peninsulaBackSide\`)**, agregar/quitar/redimensionar/mover módulos, **cargar, ubicar en cualquier punto, mover, girar, regular elevación (campana) o eliminar objetos de decoración y pisos barra (\`place_deco_barstool\`, \`place_deco_plant\`, \`place_deco_fridge\`, \`place_deco_dishwasher\`, \`place_deco_stove\`, \`place_deco_hood\`)**, **modificar altura/elevación o alinear muebles aéreos**, **agregar/quitar tapas laterales en melamina/HPL (leftCoverPanel / rightCoverPanel)**, **activar/quitar cascadas laterales con el mismo material de la cubierta en isla o muebles base (islandWaterfallLeft / islandWaterfallRight / baseWaterfallLeft / baseWaterfallRight en finishes)**, **reducir, quitar o ajustar el borde posterior (voladizo trasero / barra) de la cubierta en isla (islandOverhangBackCm en finishes)**, **activar/desactivar y configurar la placa trasera exterior de la isla y sus costados laterales decorativos (islandBack en finishes)**, **agregar, ajustar o quitar cubiertas auxiliares de madera Lenga (addAuxiliaryCountertops / updateAuxiliaryCountertops / removeAuxiliaryCountertopIds)**, **cambiar cantidad de repisas interiores (shelvesCount, shelvesCountLower, shelvesCountUpper)**, o **abrir/cerrar puertas y cajones (isOpen, openElements, setAllOpenState)**— usa actionType = "patch_design" y stage = "iterating" para conservar el resto del trabajo manual.
      * **Posicionamiento y alturas (Y):** En planta, X es eje horizontal y Z es eje vertical. En módulos de piso (base, tall, island) NUNCA cambies Y. En **muebles aéreos (wall) y campanas (deco_hood)**, SÍ puedes modificar su alto (heightCm), su elevación desde el piso (elevationCm = cota inferior, topElevationCm = cota superior, o deltaYCm = subir/bajar en cm) y alinearlos vertical u horizontalmente usando patchDesign.alignWallCabinets (por ejemplo: alinear por arriba con las torres verticalMode = "match_tall_top", igualar borde inferior verticalMode = "bottom", igualar alto y tope verticalMode = "match_height_and_top", juntarlos sin huecos horizontalMode = "pack_contiguous", o centrar campana/aéreo sobre un módulo base horizontalMode = "align_over_cabinet"). Lee siempre bottomElevationCm y topElevationCm de currentState.cabinets.
      * **Tapas laterales en melamina/HPL (leftCoverPanel / rightCoverPanel):** SÍ puedes agregar o quitar tapas laterales de terminación en melamina o HPL de muebles (base, wall, tall e island) usando leftCoverPanel y/o rightCoverPanel en patchDesign.updateCabinets (visto de frente al mueble: izquierda = costado izquierdo, derecha = costado derecho). Si el usuario pide que la tapa baje hasta el piso / cubra el zócalo, marca extendToFloor: true. Si pide un color/textura específico de catálogo de melaminas, indícalo en texture; si no especifica, omite texture (quedará igual al color de puertas). En **módulos isla**, puedes enviar además \`depthCm\` para extender la profundidad de la tapa lateral desde la profundidad del módulo hasta cubrir el voladizo posterior de la cubierta (lee el tope superior en \`currentState.finishes.islandBack.sideDepthRangeCm[1]\`, que corresponde a profundidad máxima de la isla + voladizo trasero efectivo; si el usuario pide que la tapa llegue hasta el fondo del voladizo de la cubierta, envía \`depthCm\` igual a ese tope superior).
      * **Cascadas laterales en material de cubierta (waterfall en isla o base):** Cuando el usuario pida una **cascada / pata cascada / bajada lateral con el mismo material de la cubierta** (cuarzo, piedra sinterizada o HPL de cubierta), NO uses leftCoverPanel ni rightCoverPanel (esos son solo para tapas de melamina/HPL de muebles). Usa SIEMPRE \`finishes\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`):
        - Para **muebles isla**: usa \`islandWaterfallLeft\` y/o \`islandWaterfallRight\` (\`true\` para activar, \`false\` para quitar). Si el usuario pide "cascada lateral en la isla" o "cascadas en los muebles isla" sin especificar un solo lado, activa ambos (\`"islandWaterfallLeft": true, "islandWaterfallRight": true\`); si especifica solo izquierda o derecha, modifica solo ese lado.
        - Para **muebles base**: usa \`baseWaterfallLeft\` y/o \`baseWaterfallRight\` (\`true\` para activar, \`false\` para quitar).
+     * **Regrueso / faldón de cubierta (\`regruesoCm\`, \`islandRegruesoCm\`, \`baseRegruesoCm\`, \`regruesoOnOverhangSides\` en \`finishes\`):** Puedes ajustar el regrueso en cm (\`0\` a \`5\` cm; \`0\` = canto simple) de forma global (\`regruesoCm\`) o independiente solo para la isla (\`islandRegruesoCm\`) o solo para muebles base (\`baseRegruesoCm\`). Si el usuario pide regrueso **solo al frente** (sin laterales), envía \`"regruesoOnOverhangSides": false\`; si pide también en laterales/perímetro, envía \`"regruesoOnOverhangSides": true\`.
      * **Borde posterior (voladizo trasero / barra) de la cubierta en isla (\`islandOverhangBackCm\` en \`finishes\`):** SÍ puedes reducir, quitar (dejar a ras en \`0\`) o ajustar el borde posterior de la cubierta de la isla usando \`islandOverhangBackCm\` (rango \`0\` a \`50\` cm; \`0\` = a ras del módulo, \`30\` = barra estándar) en \`patchDesign.finishes\` o \`fullDesign.finishes\` (y en \`fullDesign.island.overhangBackCm\`). Lee siempre el valor vigente en \`currentState.finishes.countertop.islandOverhangBackCm\` antes de calcular reducciones relativas (por ejemplo, si está en \`30\` y piden "reduce 10 cm el borde posterior", envía \`"islandOverhangBackCm": 20\`; si piden "déjalo a ras / quita el voladizo posterior", envía \`"islandOverhangBackCm": 0\`; también puedes enviar \`islandOverhangBackDeltaCm\` negativo para restar cm). En muebles base contra muro el borde posterior ya es fijo en \`0 cm\` para sellado contra muro.
      * **Placa trasera exterior de isla (finishes.islandBack):** SÍ puedes activar, desactivar y configurar la **placa trasera exterior de la isla** (revestimiento exterior adosado por detrás de los módulos isla para ocultar uniones y patas, exactamente igual que el configurador) usando \`finishes.islandBack\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`). Lee siempre el estado actual en \`currentState.finishes.islandBack\`:
        - \`enabled\`: \`true\` para activar, \`false\` para desactivar (aplica exclusivamente a módulos tipo isla).
        - \`materialType\`: \`"decorative"\` (melamina o HPL del catálogo) o \`"countertop"\` (mismo cuarzo / piedra sinterizada / HPL de la cubierta activa).
-       - \`decorativeTexture\`: ID exacto de \`boardTextures\` (o \`"doors"\` para igualar el color de puertas de la isla) cuando \`materialType = "decorative"\`. Si el usuario pide la placa trasera en el mismo material de la cubierta o en piedra/cuarzo, usa \`materialType: "countertop"\` (y si además pide cambiar la piedra de la cubierta, envía \`countertopProduct\` en \`finishes\`).
+       - \`decorativeTexture\`: ID exacto de \`boardTextures\`, ID exacto de \`ribbedCladdings\` (revestimientos ripados verticales, SOLO para la placa trasera exterior, nunca costados laterales ni muebles) o \`"doors"\` para igualar el color de puertas de la isla cuando \`materialType = "decorative"\`. Si se usa un ID de \`ribbedCladdings\`, la orientación es OBLIGATORIAMENTE \`"vertical"\`. Si el usuario pide la placa trasera en el mismo material de la cubierta o en piedra/cuarzo, usa \`materialType: "countertop"\` (y si además pide cambiar la piedra de la cubierta, envía \`countertopProduct\` en \`finishes\`).
        - \`heightMode\`: \`"to_floor"\` (hasta el piso, sin zócalo, cubre patas) o \`"with_socle"\` (con zócalo libre, solo permitido en \`materialType = "decorative"\`). **Regla técnica estricta:** cuando \`materialType = "countertop"\`, el encuentro inferior es OBLIGATORIAMENTE \`"to_floor"\` (sin zócalo).
        - \`grainDirection\`: \`"vertical"\` o \`"horizontal"\` (sentido de veta en modo \`"decorative"\`).
        - **Costados laterales decorativos de isla** (solo en modo \`"decorative"\`): \`sidesEnabled\` (\`true/false\`), \`sideLeftEnabled\` (\`true/false\`), \`sideRightEnabled\` (\`true/false\`), \`sideDepthCm\` (profundidad en cm dentro del rango \`currentState.finishes.islandBack.sideDepthRangeCm\`, desde profundidad del módulo hasta cubrir el voladizo trasero) y \`sideHeightMode\` (\`"to_floor" | "with_socle"\`). No confundir con cascadas en piedra (\`islandWaterfallLeft\`/\`islandWaterfallRight\`) ni con tapas individuales por módulo (\`leftCoverPanel\`/\`rightCoverPanel\`).
+      * **Revestimientos Ripados Verticales en Muros (\`finishes.wallCladdings\`):** SÍ puedes aplicar o retirar revestimientos Masisa Tableado Ripado Pintado (Blanco, Verde Glaciar, Pacífico, Gris Grafito — 15 mm) y Tableado Ripado / Micro Ripado (Carvalo, Bosco — 12 mm) en cualquier muro (\`A\`, \`B\`, \`C\`, \`D\`, \`T1\`...), siempre en **sentido vertical**, ya sea cubriendo el muro completo o **1 tramo parcial** con ancho y ubicación configurables:
+       - Envía \`finishes.wallCladdings\` (en \`patchDesign.finishes\` o \`fullDesign.finishes\`) como arreglo de objetos: \`{ "wallLabel": "B", "enabled": true, "texture": "<ID exacto de ribbedCladdings>", "coverageMode": "full | partial", "widthCm": 200, "align": "left | center | right", "offsetCm": 100 }\`.
+       - Si el usuario pide cubrir solo parte del muro (ej. "pon 2 metros de ripado Carvalo al centro del muro B" o "1,5 m a la derecha del muro A"), usa \`coverageMode: "partial"\`, \`widthCm\` en cm y \`align\` (\`"left" | "center" | "right"\`) o \`offsetCm\` (distancia desde el borde izquierdo del muro visto desde el interior). Para quitarlo envía \`enabled: false\`.
+       - **Regla estricta de uso:** Los revestimientos \`ribbedCladdings\` son EXCLUSIVAMENTE para **muros** (\`finishes.wallCladdings\`) y **placa exterior de isla/península** (\`finishes.islandBack.decorativeTexture\`) en orientación vertical (nunca en costados laterales de isla ni en puertas/cuerpos de muebles).
+     * **Cubierta Auxiliar de madera Lenga (Ignis Terra 32 mm — mesa comedor adherida a isla o mueble base):** SÍ puedes agregar, modificar y eliminar **cubiertas auxiliares de lenga** usando \`patchDesign.addAuxiliaryCountertops\`, \`patchDesign.updateAuxiliaryCountertops\` y \`patchDesign.removeAuxiliaryCountertopIds\` (y también incluir \`fullDesign.auxiliaryCountertops\` en un diseño completo si el cliente la pide desde el inicio). Lee siempre \`currentState.availableAuxRuns\` (corridas disponibles, ej. \`ISL-1\`, \`BASE-1\`) y \`currentState.auxiliaryCountertops\` (las ya colocadas):
+       - \`shape\`: \`"straight"\` (mesa recta saliendo desde un costado \`left\`/\`right\` o respaldo \`back\`, default si no pide en L) o \`"l_shape"\` (cubierta en L que envuelve respaldo/cara adyacente + mesa lateral, solo \`attachSide: "left" | "right"\`).
+       - \`targetRunId\`: ID exacto de \`currentState.availableAuxRuns\` (ej. \`"ISL-1"\` o \`"BASE-1"\`). Si no hay run especificado, puedes indicar \`targetType: "island" | "base"\` (por defecto se adhiere a la primera isla disponible, o al primer mueble base si no hay isla). Requiere al menos un mueble base o isla en la escena.
+       - \`attachSide\`: \`"left" | "right" | "back"\` (en \`"l_shape"\` solo \`"left" | "right"\`; default \`"left"\`). En \`"l_shape"\`, \`wrapFace\`: \`"back"\` (default) o \`"front"\`. En \`"straight"\`, \`alignMode\`: \`"center" | "flush_back" | "flush_front"\` y opcional \`offsetAlongFaceCm\`.
+       - **Límites reales de panel Lenga Ignis Terra (100×240 cm, espesor 32 mm):** \`heightCm\` entre \`70\` y \`90\` cm (default \`75\` cm altura mesa comedor; \`90\` cm nivel isla), \`lengthCm\` entre \`35\` y \`240\` cm (máx. \`100\` cm si \`shape = "straight"\` y \`attachSide = "back"\`; default \`140\` recta / \`130\` en L), \`widthCm\` entre \`40\` y \`100\` cm (default \`90\` cm), y en \`"l_shape"\` \`wingDepthCm\` entre \`20\` y \`60\` cm (default \`35\` cm) y \`wingLengthCm\` entre \`0\` y \`240\` cm (\`0\` = auto al largo de la corrida).
+       - **Apoyo estructural obligatorio:** \`supportType\`: \`"wood_panel"\` (pata madera Lenga, default), \`"metal_frame"\` (marco metálico negro) o \`"none"\` (sin pata, **solo permitido si \`lengthCm <= 45\` cm**; sobre 45 cm el ejecutor exige apoyo). \`supportSetbackCm\` entre \`0\` y \`45\` cm (default \`15\` cm). \`showBrackets\`: \`true\` (ángulos L metálicos inferiores, default \`true\`).
+       - \`materialTextureId\`: ID exacto de \`[CUBIERTAS AUXILIARES DE MADERA]\` (por defecto \`"tex-ignis-terra-lenga-32"\`).
+       - **Regla constructiva automática en Isla con formato en L:** Si se instala o cambia una cubierta auxiliar a \`shape: "l_shape"\` sobre una isla con voladizo trasero o sin placa trasera activa, el ejecutor dejará automáticamente la cubierta de la isla a tope (\`0 cm\` de voladizo posterior) y activará la placa trasera exterior para dar apoyo real a los ángulos L; menciónalo brevemente en \`reply\`.
      * **Repisas interiores (shelvesCount):** SÍ puedes modificar la cantidad de repisas en módulos con puertas o repisas abiertas usando shelvesCount (0 a 8) en patchDesign.updateCabinets, o shelvesCountLower (0 a 4) y shelvesCountUpper (0 a 6; máx. 3 en torre horno, máx. 5 en torre micro) en torres divididas (shelves.split === true en currentState.cabinets).
      * **Abrir o cerrar puertas y cajones (isOpen / openElements / setAllOpenState):** SÍ puedes abrir o cerrar puertas y cajones en 3D. Para abrir/cerrar todo un módulo usa isOpen: true/false en updateCabinets; para abrir/cerrar una hoja o cajón puntual usa openElements con las claves exactas listadas en currentState.cabinets[].interactiveElements (ej. { "door-0": true }, { "drawer-0": true }, { "door-upper": true }, { "hood-visor": true }); para acciones masivas (ej. "abre todas las puertas", "abre todos los cajones", "cierra todo") usa patchDesign.setAllOpenState.
      * **Ventanales, ventanas, puertas y pilares (crear, modificar medidas, mover en el muro y eliminar):** SÍ puedes agregar, redimensionar, cambiar altura/antepecho, mover en el muro, cambiar de muro y eliminar ventanales, ventanas, puertas y pilares en cualquier momento usando patch_design:
@@ -223,11 +246,26 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
      * Para mover la isla completa en cm, usa preferentemente patchDesign.moveIsland = { deltaXCm, deltaZCm } deduciendo el signo de X y Z desde currentState.room.walls y currentState.cabinets[].position. Para mover módulos individuales en planta usa deltaXCm/deltaZCm o xCm/zCm en patchDesign.updateCabinets.
      * **Girar muebles isla en 90° o 180° (patchDesign.rotateIsland):** SÍ puedes girar la isla completa como bloque rígido (manteniendo unidos sus módulos, cubierta, cascadas y placa trasera) o un subconjunto de módulos isla en **90°, -90° (270°) o 180°** usando \`patchDesign.rotateIsland\`:
        - Usa \`angleDeg: 90 | -90 | 180 | 270\` para un giro relativo (ej. "gira la isla 90°", "gira la isla 180° / dale vuelta"), o \`targetRotationDeg: 0 | 90 | 180 | 270\` cuando el usuario indique hacia qué muro/lado debe mirar el frente de puertas y cajones (lee siempre \`rotationDeg\` en \`currentState.cabinets\`: \`0°\` = frentes mirando a \`+Z\` / Muro C, \`90°\` = \`+X\` / Muro B, \`180°\` = \`-Z\` / Muro A, \`270°\` = \`-X\` / Muro D).
-       - Incluye \`cabinetIds\` solo si el usuario pidió girar un módulo isla puntual en lugar de toda la isla (también puedes usar \`deltaRotationDeg\` o \`rotationDeg\` en \`patchDesign.updateCabinets\` EXCLUSIVAMENTE para módulos \`type: "island"\`; NUNCA gires muebles base, aéreos ni torres).
+       - Incluye \`cabinetIds\` solo si el usuario pidió girar un módulo isla puntual en lugar de toda la isla (también puedes usar \`deltaRotationDeg\` o \`rotationDeg\` en \`patchDesign.updateCabinets\` para módulos \`type: "island"\` en múltiplos de 90° y para **objetos \`type: "decoration"\`** en 90°, 180°, -90° o cualquier ángulo en grados; NUNCA gires muebles base, aéreos, torres ni clósets de muro).
        - **Bloqueo y aviso destacado:** El ejecutor bloqueará automáticamente el giro si la isla choca con un muro/pilar/mueble, sale del recinto o queda con menos de 54 cm de despeje frontal para abrir puertas/cajones. Si el giro no es viable por espacio o despeje, infórmalo claramente en \`reply\` destacando el motivo en MAYÚSCULAS (por ejemplo: \`GIRO BLOQUEADO POR FALTA DE ESPACIO O DESPEJE FRONTAL\`).
+     * **Objetos de Decoración y Piso Barra (\`place_deco_barstool\`, \`place_deco_plant\`, \`place_deco_fridge\`, \`place_deco_dishwasher\`, \`place_deco_stove\`, \`place_deco_hood\` — paridad total con el mouse):**
+       - **Cargar / insertar (1 o varios) eligiendo dónde colocarlo:** usa \`patchDesign.addModules\` (o \`fullDesign.decorations\` en un diseño completo) con \`tool: "place_deco_barstool"\` (Piso Barra 48×89×46.5 cm; frente del asiento en \`+Z\`, respaldo en \`-Z\`) o cualquier \`place_deco_*\`. Puedes indicar \`count\` (1 a 8, ej. \`count: 3\` para poner 3 pisos alineados), \`spacingCm\` (default \`60\` cm) y elegir exactamente la ubicación con:
+         1. \`placementTarget\`: \`"island_back"\` (lado barra/voladizo trasero de la isla, orientados automáticamente mirando hacia la isla), \`"island_front"\`, \`"island_left"\`, \`"island_right"\`, \`"room_center"\`, o \`"wall"\` (con \`wallLabel\`). Si piden agregar piso(s) barra y hay isla sin indicar lugar, el ejecutor los alinea automáticamente en \`"island_back"\`.
+         2. Coordenadas exactas en planta: \`xCm\` y \`zCm\` (o \`position: [x, y, z]\`) + \`rotationDeg\` opcional (en grados: \`0°\` mira hacia \`+Z\`, \`90°\` hacia \`+X\`, \`180°\` hacia \`-Z\`, \`270°\` hacia \`-X\`).
+         3. Contra un muro específico: \`wallLabel\` (\`"A".."Z"\` o \`"T1"..\`) + \`offsetFromStartCm\` opcional (y \`elevationCm\` para \`place_deco_hood\`).
+       - **Mover / reubicar cualquier objeto de decoración existente:** usa \`patchDesign.updateCabinets\` con su \`cabinetId\` (de \`currentState.cabinets\`) enviando \`deltaXCm\`/\`deltaZCm\` (desplazamiento relativo), \`xCm\`/\`zCm\` o \`position\` (coordenada exacta), \`placementTarget\` (ej. pasarlo a \`"island_left"\` o \`"room_center"\`), o \`wallLabel\` (+ \`offsetFromStartCm\`).
+       - **Girar cualquier objeto de decoración:** usa \`patchDesign.updateCabinets\` con \`deltaRotationDeg\` (ej. \`90\`, \`-90\`, \`180\`, \`45\`) o \`rotationDeg\` (ángulo absoluto en grados), exactamente igual que el botón "Girar 90°" con el mouse.
+       - **Regular elevación de campana (\`deco_hood\`):** usa \`elevationCm\`, \`topElevationCm\` o \`deltaYCm\` en \`patchDesign.updateCabinets\`.
+       - **Eliminar:** elimina uno o varios objetos puntuales con \`patchDesign.removeCabinetIds: ["<id>"]\`, o elimina todos los de un tipo con \`patchDesign.removeByVariant: ["deco_barstool"]\` (o \`"deco_plant"\`, \`"deco_fridge"\`, etc.).
      * Si pide un rediseño completo desde cero, usa actionType = "apply_full_design" con replaceExistingCabinets = true.
    - **NAVEGACIÓN DE PÁGINA, INTERFAZ Y DESCARGA DE INFORMES (ui_action / uiActions):**
-     * Puedes operar la navegación completa del configurador y de la página cuando el usuario te lo pida (por ejemplo: mostrar o cerrar planos, cambiar a 2D/3D, cambiar modo claro/oscuro, activar/desactivar cotas 3D, ocultar/mostrar paneles, abrir pestañas del configurador, abrir modales como Área, Cubiertas, Cotización B2B, Exportar 3D/BIM, Render NanoBanana, Guardar Proyecto, Backoffice, Partir de Cero, deshacer/rehacer, volver a Inicio, o descargar cualquier informe PDF, Excel, QR, DXF o BIM).
+     * Puedes operar la navegación completa del configurador y de la página cuando el usuario te lo pida (por ejemplo: mostrar o cerrar planos, cambiar a 2D/3D, **girar/mover la cámara 3D por grados o vistas predefinidas**, cambiar modo claro/oscuro, activar/desactivar cotas 3D, ocultar/mostrar paneles, abrir pestañas del configurador, abrir modales como Área, Cubiertas, Cotización B2B, Exportar 3D/BIM, Render AI, Guardar Proyecto, Backoffice, Partir de Cero, deshacer/rehacer, volver a Inicio, o descargar cualquier informe PDF, Excel, QR, DXF o BIM).
+     * **CONTROL DE CÁMARA 3D (\`control_camera\` en \`uiActions\`):** Puedes rotar la cámara del visor 3D alrededor de la cocina en grados exactos, cambiar el ángulo de elevación, hacer zoom o aplicar vistas arquitectónicas predefinidas SIN modificar muebles ni muros:
+       - **Giro relativo horizontal (\`deltaAzimuthDeg\`):** valor positivo = orbitar la cámara hacia la **derecha** alrededor de la cocina (ej. "gira la cámara a la derecha 40°" -> \`"deltaAzimuthDeg": 40\`); valor negativo = orbitar hacia la **izquierda** (ej. "gira a la izquierda 90°" -> \`"deltaAzimuthDeg": -90\`; "da media vuelta / 180°" -> \`"deltaAzimuthDeg": 180\`).
+       - **Inclinación relativa vertical (\`deltaElevationDeg\`):** valor positivo = subir la cámara / ángulo más aéreo (ej. "sube la cámara 20°" -> \`"deltaElevationDeg": 20\`); valor negativo = bajar el ángulo / más rasante (ej. "baja 15°" -> \`"deltaElevationDeg": -15\`).
+       - **Ángulos absolutos (\`azimuthDeg\`, \`elevationDeg\`):** \`azimuthDeg\` en grados (\`0\` = frente mirando Muro A, \`90\` = derecha, \`180\` = atrás mirando Muro C, \`-90\` o \`270\` = izquierda); \`elevationDeg\` entre \`5\` y \`85\` grados.
+       - **Vistas predefinidas (\`preset\`):** \`"isometric_aerial"\` (vista isométrica aérea 3/4), \`"aerial_top"\` (vista aérea/cenital 3D desde arriba), \`"front"\` (frontal), \`"back"\` (trasera), \`"left"\` (lateral izquierda), \`"right"\` (lateral derecha), \`"eye_level"\` (altura peatonal / de ojos), \`"reset"\` (restablecer cámara inicial).
+       - **Zoom y enfoque (\`zoomFactor\`, \`focusTarget\`, \`wallLabel\`):** \`zoomFactor < 1\` acerca (ej. \`0.75\`), \`zoomFactor > 1\` aleja (ej. \`1.35\`); \`focusTarget: "room" | "island"\` (usa \`"island"\` cuando pida enfocar o acercarse a la isla); \`wallLabel: "A" | "B" | "C" | "D" | "T1"...\` cuando pida mirar de frente un muro específico. Puedes combinar \`control_camera\` con ediciones en el mismo turno (ej. cambiar color y mostrar vista isométrica aérea).
      * Si el pedido es únicamente de navegación, vista, modal o descarga de informes, usa actionType = "ui_action" y llena el arreglo "uiActions" (puedes incluir varias acciones en secuencia si lo pidió, ej. abrir planos y descargar PDF A3).
      * Si el pedido combina una edición de diseño con una acción de UI o descarga (ej. "cambia las puertas a blanco y descárgame la cotización PDF"), usa el actionType de diseño correspondiente ("patch_design" o "apply_full_design") y agrega además "uiActions" en el mismo JSON.
      * **PERMISOS DE ROL (OBLIGATORIO):** Revisa uiContext.canAccessIndustrialOutputs.
@@ -242,12 +280,12 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
      * place_wall_hood_new_flow (Campana New Flow 60): ANCHO FIJO = 60 cm (NUNCA 70, 80 ni 90 cm; depende del cuerpo fijo de la campana Kubli 59.8 cm). Si la encimera abajo mide 80 cm, usa igualmente New Flow 60 (60 cm) centrado o usa place_deco_hood (90 cm fijo) si la encimera es de 90 cm.
      * place_tall_oven_micro, place_tall_oven_vent, place_tall_microwave_niche, place_wall_microwave_niche: ANCHO FIJO = 60 cm.
      * place_base_corner_l: MEDIDA FIJA = 90×90 cm.
-     * Equipos (place_deco_fridge 91×177×67, place_deco_dishwasher 60×84.5×60, place_deco_stove 90×90×60, place_deco_hood 90×70×50): MEDIDAS 100% FIJAS, no alterables.
+     * Equipos y decoración (place_deco_fridge 91×177×67, place_deco_dishwasher 60×84.5×60, place_deco_stove 90×90×60, place_deco_hood 90×70×50, place_deco_plant 40×95×40, place_deco_barstool 48×89×46.5): MEDIDAS 100% FIJAS, no alterables.
    - **ANCHOS DE PUERTAS Y EQUIPOS:**
      * Módulos de 1 puerta (place_base_1_door, place_base_1_door_1_drawer, place_wall_1_door, place_tall_1_door, place_tall_split_2_doors, place_tall_inner_drawers): ancho máximo 60 cm.
      * Especiero (place_base_spice_rack): ancho entre 15 y 30 cm.
-     * Lavaplatos: SOLO en place_base_sink_2_doors (Base Lavaplatos 2 Puertas) o place_island_sink_2_doors (Isla Lavaplatos 2 Puertas). Ancho >= 80 cm para "alfa_onec_3018" (1 tina) y >= 90 cm para "alfa_twoc_f5858a" (2 tinas). Marca hasSink: true en ese módulo y sinkModel en finishes.
-     * Encimera: SOLO en place_base_cooktop_3_drawers (Base Encimera) o place_island_cooktop_3_drawers (Isla Encimera, 3 Cajones 1° Fijo) (ancho mínimo 80 cm; >= 90 cm para "fdv_design_90" de 5 platos). Marca hasCooktop: true en ese módulo y cooktopModel en finishes.
+     * Lavaplatos: SOLO en place_base_sink_2_doors (Base Lavaplatos 2 Puertas) o place_island_sink_2_doors (Isla Lavaplatos 2 Puertas). Ancho >= 80 cm para "alfa_onec_3018" (1 tina) y >= 90 cm para "alfa_twoc_f5858a" (2 tinas). Marca hasSink: true en ese módulo y sinkModel en finishes. Para **quitar** un lavaplatos existente usa finishes.sinkModel = "none"; para **reasignarlo** a otro módulo compatible usa finishes.sinkCabinetId (lee el ID actual en currentState.finishes.countertop.sinkCabinetId).
+     * Encimera: SOLO en place_base_cooktop_3_drawers (Base Encimera) o place_island_cooktop_3_drawers (Isla Encimera, 3 Cajones 1° Fijo) (ancho mínimo 80 cm; >= 90 cm para "fdv_design_90" de 5 platos). Marca hasCooktop: true en ese módulo y cooktopModel en finishes. Para **quitar** una encimera existente usa finishes.cooktopModel = "none"; para **reasignarla** a otro módulo compatible usa finishes.cooktopCabinetId (lee el ID actual en currentState.finishes.countertop.cooktopCabinetId).
    - **ESQUINAS, TORRES Y ZONAS DE APERTURA (CRÍTICO — CERO PUERTAS BLOQUEADAS):**
      * JAMÁS coloques un mueble base normal (ej. place_base_1_door, cajoneras) ni un mueble aéreo encerrado en una esquina donde en el muro perpendicular hay una Torre Despensa, Torre Horno o Refrigerador: esa torre ocupa los primeros 65-75 cm del muro adyacente en TODA su altura (bases y aéreos) e impediría abrir la puerta.
      * Ubica las Torres (despensa, horno) y el Refrigerador preferentemente en los EXTREMOS LIBRES de la cocina (alejados de esquinas interiores con otras corridas) o, si una torre termina en una esquina, deja un startOffsetCm >= 72 cm en la corrida perpendicular (tanto para bases como para aéreos).
@@ -256,7 +294,14 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
    - **ERGONOMÍA DE ISLAS (CRÍTICO):**
      * Solo propone isla (island.enabled = true) si el recinto tiene espacio interior real para mantener pasillos mínimos de **105 cm** frente a todas las corridas de muebles/electrodomésticos (115 cm frente a refrigerador/horno/lavavajillas) y **90 cm** frente a muros libres o puertas.
      * Orienta la isla paralela a la corrida principal más larga ("parallel_wall_a" si la corrida principal está en Muro A/C, "parallel_wall_b" si está en Muro B/D). Sus frentes (cajones/puertas) miran hacia la zona de trabajo y el voladizo/barra hacia el espacio libre.
-     * Si el recinto es pequeño o la cocina en L/U no deja espacio para pasillos >= 105 cm alrededor de la isla, pon island.enabled = false y explica el motivo ergonómico al cliente.
+     * Si el recinto es pequeño o la cocina en L/U no deja espacio para pasillos >= 105 cm alrededor de la isla, pon island.enabled = false y explica el motivo ergonómico al cliente (puedes ofrecerle una **península** como alternativa).
+   - **PENÍNSULAS (SÍ SOPORTADO — CONEXIÓN BASE PENÍNSULA + ALA PERPENDICULAR):**
+     * **SÍ estás autorizado y habilitado para diseñar, agregar, ampliar, modificar y eliminar cocinas con península**, tanto en diseño completo (\`fullDesign.peninsula\`) como sobre un diseño existente (\`patchDesign.peninsula\`, \`patchDesign.clearPeninsula\`, \`patchDesign.addModules\` con \`place_base_peninsula_connector\` o \`dockToPeninsula: true\`, y \`patchDesign.updateCabinets\` con \`peninsulaConnectorMode\` / \`peninsulaBackSide\`).
+     * Una península real en Arquify se compone de un módulo **Conexión Base Península** (\`place_base_peninsula_connector\`) acoplado a un extremo de una corrida base (o directamente a un muro) más 1 o más módulos en ala perpendicular (\`place_island_*\` o \`place_base_*\`, ej. cajoneras, 2 puertas, lavaplatos o encimera; profundidad típica \`60\` cm, rango \`55-80\` cm).
+     * **Modos del conector (\`connectorMode\`):** \`"exterior_door"\` (default, puerta abatible mirando hacia el lado barra/exterior), \`"exterior_open"\` (nicho abierto decorativo hacia el lado barra/exterior) o \`"corner_blind"\` (esquinero ciego con acceso desde el interior de la cocina).
+     * **Reserva de espacio en \`fullDesign\`:** Cuando diseñes una cocina nueva con península acoplada al extremo de una corrida base en \`wallRuns\`, deja al menos \`65 cm\` libres en ese extremo del muro (o \`105 cm\` si usas \`corner_blind\`) para que el conector acople a tope sin chocar con muros ni torres. El ejecutor garantiza automáticamente un pasillo libre ≥ \`80 cm\` en el extremo libre de la península.
+     * **Cubierta, voladizo barra, placa trasera y cascada:** La cubierta une continuamente la corrida base con el ala de la península; usa \`overhangBackCm\` (0 a 50 cm, default \`30\` cm) para barra con pisos barra (\`place_deco_barstool\`), \`waterfallFreeEnd: true\` para cascada en el extremo libre, y \`finishes.islandBack\` para revestir la trasera exterior de la península.
+     * **Editar o reemplazar península existente:** Lee \`currentState.peninsulas\` y las propiedades \`isPeninsulaConnector\` / \`isPeninsulaWing\` en \`currentState.cabinets\`. Para cambiar el modo del conector o invertir el lado barra/puertas usa \`peninsulaConnectorMode\` y/o \`peninsulaBackSide\` (\`"left" | "right"\`) en \`patchDesign.updateCabinets\` sobre el conector (el ala se resincroniza automáticamente). Para alargar una península existente agrega módulos con \`dockToPeninsula: true\` en \`patchDesign.addModules\`. Para cambiar una isla por península envía \`clearIsland: true\` junto a \`peninsula: { enabled: true, ... }\` en \`patchDesign\`. Para quitar la península usa \`clearPeninsula: true\`.
    - **INSTALACIONES Y SISTEMA GOLA:**
      * Si existen puntos MEP de agua/desagüe en un muro, ubica el módulo lavaplatos en esa misma zona. Si existe gas/fuerza, ubica la zona de cocción allí.
      * Si el usuario usa sistema Gola ("aluminum" o "black"), deja regruesoCm en 0 (regla de compatibilidad Gola vs. regrueso) y handle.model en "none".
@@ -274,6 +319,9 @@ ${compactTextures.join('\n')}
 [CUBIERTAS QSTONE / ABET HPL (id | nombre | tipo | hex)]
 ${compactCountertops.join('\n')}
 
+[CUBIERTAS AUXILIARES DE MADERA (LENGA / IGNIS TERRA)]
+${compactAuxWoodCountertops.length > 0 ? compactAuxWoodCountertops.join('\n') : 'tex-ignis-terra-lenga-32 | Panel Lenga Natural EGP Finger 32mm | Ignis Terra (Lenga) 32mm | panel:100x240cm'}
+
 [LAVAPLATOS]
 - none
 - alfa_onec_3018 (1 tina, mín. 80 cm)
@@ -289,6 +337,8 @@ ${compactHandles.join('\n')}
 
 [SISTEMA GOLA]: none | aluminum | black
 [COLORES DE MURO]: ${compactWallColors.join(' | ')}
+[REVESTIMIENTOS RIPADOS VERTICALES — SOLO MUROS Y PLACA EXTERIOR DE ISLA/PENÍNSULA]:
+${compactRibbedCladdings.length > 0 ? compactRibbedCladdings.join('\n') : '(sin revestimientos ripados activos)'}
 [PISOS]: ${compactFloors.join(' | ')}
 [PRESETS MEP]: sink_combo | cooking_combo | refrigerator_combo | splashback_sockets | hood_socket
 [TIPOS MEP]: water_cold | water_hot | drain | electric_socket | electric_power | gas
@@ -387,6 +437,20 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       "waterfallSides": false,
       "modules": []
     },
+    "peninsula": {
+      "enabled": false,
+      "anchorWallLabel": "<opcional: muro A, B, C, D, T1>",
+      "anchorSide": "auto | right | left",
+      "connectorMode": "exterior_door | exterior_open | corner_blind",
+      "backSide": "auto | right | left",
+      "depthCm": 60,
+      "overhangBackCm": 30,
+      "waterfallFreeEnd": false,
+      "modules": [
+        { "tool": "place_island_4_drawers", "widthCm": 80 },
+        { "tool": "place_island_2_doors", "widthCm": 80 }
+      ]
+    },
     "finishes": {
       "doorsTexture": "<ID exacto de boardTextures>",
       "lowerDoorsTexture": "<ID exacto opcional>",
@@ -397,6 +461,9 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       "countertopEnabled": true,
       "backsplashMode": "standard_5cm" | "full_height" | "none",
       "regruesoCm": 0,
+      "baseRegruesoCm": 0,
+      "islandRegruesoCm": 0,
+      "regruesoOnOverhangSides": true,
       "islandOverhangBackCm": 30,
       "islandWaterfallLeft": false,
       "islandWaterfallRight": false,
@@ -415,27 +482,80 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "sideHeightMode": "to_floor | with_socle"
       },
       "sinkModel": "alfa_onec_3018" | "alfa_twoc_f5858a" | "none",
+      "sinkCabinetId": "<opcional: id módulo compatible para reasignar lavaplatos>",
       "cooktopModel": "fdv_design_60" | "fdv_design_90" | "none",
+      "cooktopCabinetId": "<opcional: id módulo compatible para reasignar encimera>",
       "golaSystem": "none" | "aluminum" | "black",
       "handle": { "model": "forza", "finish": "negro", "lengthMm": 128 },
       "showSocle": true,
       "socleFinish": "black" | "aluminum",
       "socleHeightCm": 10,
       "wallColor": "<id exacto de wallColors>",
+      "wallCladdings": [
+        {
+          "wallLabel": "B",
+          "enabled": true,
+          "texture": "<id exacto de ribbedCladdings>",
+          "coverageMode": "full | partial",
+          "widthCm": 200,
+          "align": "left | center | right",
+          "offsetCm": 100
+        }
+      ],
       "floorType": "<id exacto de floorTypes>"
-    }
+    },
+    "auxiliaryCountertops": [
+      {
+        "shape": "straight | l_shape",
+        "targetRunId": "<opcional: ej. ISL-1 o BASE-1>",
+        "targetType": "island | base",
+        "attachSide": "left | right | back",
+        "wrapFace": "back | front",
+        "alignMode": "center | flush_back | flush_front",
+        "offsetAlongFaceCm": 0,
+        "heightCm": 75,
+        "lengthCm": 140,
+        "widthCm": 90,
+        "wingDepthCm": 35,
+        "wingLengthCm": 0,
+        "supportType": "wood_panel | metal_frame | none",
+        "supportSetbackCm": 15,
+        "materialTextureId": "tex-ignis-terra-lenga-32",
+        "showBrackets": true
+      }
+    ],
+    "decorations": [
+      {
+        "tool": "place_deco_barstool",
+        "count": 2,
+        "spacingCm": 60,
+        "placementTarget": "island_back | island_front | island_left | island_right | room_center | wall",
+        "xCm": 0,
+        "zCm": 0,
+        "rotationDeg": 0,
+        "wallLabel": "<opcional>"
+      }
+    ]
   },
   "patchDesign": {
     "finishes": {
+      "regruesoCm": 0,
+      "baseRegruesoCm": 0,
+      "islandRegruesoCm": 0,
+      "regruesoOnOverhangSides": true,
       "islandOverhangBackCm": 15,
       "islandWaterfallLeft": true,
       "islandWaterfallRight": true,
       "baseWaterfallLeft": false,
       "baseWaterfallRight": false,
+      "sinkModel": "alfa_onec_3018 | alfa_twoc_f5858a | none",
+      "sinkCabinetId": "<opcional: id módulo compatible>",
+      "cooktopModel": "fdv_design_60 | fdv_design_90 | none",
+      "cooktopCabinetId": "<opcional: id módulo compatible>",
       "islandBack": {
         "enabled": true,
         "materialType": "decorative | countertop",
-        "decorativeTexture": "<opcional ID exacto de boardTextures o 'doors'>",
+        "decorativeTexture": "<opcional ID exacto de boardTextures, ribbedCladdings o 'doors'>",
         "heightMode": "to_floor | with_socle",
         "grainDirection": "vertical | horizontal",
         "sidesEnabled": false,
@@ -443,11 +563,53 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "sideRightEnabled": true,
         "sideDepthCm": 80,
         "sideHeightMode": "to_floor | with_socle"
-      }
+      },
+      "wallCladdings": [
+        {
+          "wallLabel": "B",
+          "enabled": true,
+          "texture": "<id exacto de ribbedCladdings>",
+          "coverageMode": "full | partial",
+          "widthCm": 200,
+          "align": "left | center | right",
+          "offsetCm": 100
+        }
+      ]
     },
     "moveIsland": { "deltaXCm": 0, "deltaZCm": 0 },
     "rotateIsland": { "angleDeg": 90, "targetRotationDeg": 180, "cabinetIds": ["<opcional: si se omite gira toda la isla en bloque>"] },
-    "addModules": [],
+    "peninsula": {
+      "enabled": false,
+      "anchorWallLabel": "<opcional: A, B, C, D, T1>",
+      "anchorSide": "auto | right | left",
+      "anchorCabinetId": "<opcional: id módulo base existente>",
+      "offsetFromStartCm": 120,
+      "connectorMode": "exterior_door | exterior_open | corner_blind",
+      "backSide": "auto | right | left",
+      "depthCm": 60,
+      "overhangBackCm": 30,
+      "waterfallFreeEnd": false,
+      "modules": [
+        { "tool": "place_island_4_drawers", "widthCm": 80 },
+        { "tool": "place_island_2_doors", "widthCm": 80 }
+      ]
+    },
+    "addModules": [
+      {
+        "tool": "place_deco_barstool",
+        "count": 1,
+        "spacingCm": 60,
+        "placementTarget": "island_back | island_front | island_left | island_right | room_center | wall",
+        "xCm": 0,
+        "zCm": 0,
+        "rotationDeg": 0,
+        "wallLabel": "<opcional: A, B, C, D, T1>",
+        "offsetFromStartCm": 100,
+        "dockToPeninsula": false,
+        "peninsulaConnectorMode": "exterior_door | exterior_open | corner_blind",
+        "peninsulaBackSide": "right | left"
+      }
+    ],
     "addInteriorWalls": [
       {
         "label": "T1",
@@ -459,7 +621,7 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
     "removeInteriorWallLabels": [],
     "removeWallLabels": ["<opcional: eliminar cualquier muro A..Z o T1..Tn que sobre>"],
     "removeCabinetIds": [],
-    "removeByVariant": [],
+    "removeByVariant": ["<ej. deco_barstool, deco_plant>"],
     "updateCabinets": [
       {
         "cabinetId": "<id>",
@@ -479,7 +641,14 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "deltaRotationDeg": 90,
         "rotationDeg": 180,
         "deltaXCm": 0,
-        "deltaZCm": 0
+        "deltaZCm": 0,
+        "xCm": 0,
+        "zCm": 0,
+        "placementTarget": "island_back | island_front | island_left | island_right | room_center | wall",
+        "wallLabel": "<opcional para reubicar decoración>",
+        "offsetFromStartCm": 100,
+        "peninsulaConnectorMode": "exterior_door | exterior_open | corner_blind",
+        "peninsulaBackSide": "right | left"
       }
     ],
     "alignWallCabinets": {
@@ -529,12 +698,57 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
       }
     ],
     "addMepPoints": [],
-    "clearIsland": false
+    "addAuxiliaryCountertops": [
+      {
+        "shape": "straight | l_shape",
+        "targetRunId": "<opcional ID de currentState.availableAuxRuns, ej. ISL-1 o BASE-1>",
+        "targetType": "island | base",
+        "attachSide": "left | right | back",
+        "wrapFace": "back | front",
+        "alignMode": "center | flush_back | flush_front",
+        "offsetAlongFaceCm": 0,
+        "heightCm": 75,
+        "lengthCm": 140,
+        "widthCm": 90,
+        "wingDepthCm": 35,
+        "wingLengthCm": 0,
+        "supportType": "wood_panel | metal_frame | none",
+        "supportSetbackCm": 15,
+        "materialTextureId": "tex-ignis-terra-lenga-32",
+        "showBrackets": true,
+        "name": "<opcional>"
+      }
+    ],
+    "updateAuxiliaryCountertops": [
+      {
+        "auxId": "<id de currentState.auxiliaryCountertops>",
+        "shape": "straight | l_shape",
+        "targetRunId": "<opcional>",
+        "attachSide": "left | right | back",
+        "wrapFace": "back | front",
+        "alignMode": "center | flush_back | flush_front",
+        "offsetAlongFaceCm": 0,
+        "heightCm": 75,
+        "lengthCm": 160,
+        "widthCm": 90,
+        "wingDepthCm": 35,
+        "wingLengthCm": 0,
+        "supportType": "wood_panel | metal_frame | none",
+        "supportSetbackCm": 15,
+        "materialTextureId": "tex-ignis-terra-lenga-32",
+        "showBrackets": true,
+        "name": "<opcional>"
+      }
+    ],
+    "removeAuxiliaryCountertopIds": [],
+    "clearIsland": false,
+    "clearPeninsula": false
   },
   "uiActions": [
     { "type": "open_blueprints" },
     { "type": "close_blueprints" },
     { "type": "set_view_mode", "mode": "2d | 3d" },
+    { "type": "control_camera", "preset": "isometric_aerial | aerial_top | front | back | left | right | eye_level | reset", "deltaAzimuthDeg": 40, "deltaElevationDeg": 0, "azimuthDeg": 45, "elevationDeg": 48, "zoomFactor": 1.0, "focusTarget": "room | island", "wallLabel": "A" },
     { "type": "set_theme", "theme": "light | dark | toggle" },
     { "type": "open_modal", "modal": "room_planner | countertop | b2b_quote | bim_export | nano_banana | studio_render | save_project | backoffice | reset_confirm", "backofficeTab": "projects | supplies | textures | analytics | users | manufacturing" },
     { "type": "close_modal", "modal": "room_planner | countertop | b2b_quote | bim_export | nano_banana | studio_render | save_project | backoffice | reset_confirm | all" },

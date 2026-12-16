@@ -1,14 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useKitchenStore, CabinetType } from '../../store/kitchenStore';
 import { useStore, PartType } from '../../store';
-import { useAdminStore, isSupplyOfferValid } from '../../store/adminStore';
+import { useAdminStore, isSupplyOfferValid, getEffectiveSupplyPrice } from '../../store/adminStore';
+import {
+  CabinetAccessorySpec,
+  getAccessoryDimensionBoundsMm,
+  getAccessorySpecById,
+  getCompatibleAccessoriesForCabinet,
+  getRequiredBlindCornerDoorHingeSide,
+  getRequiredMinOuterWidthMmForCabinet,
+  hasBlindCornerKidneyAccessory,
+  hasCabinetAccessory,
+  isBlindCornerKidneyAccessoryId,
+  syncBlindCornerAccessoriesForVariant,
+  validateAccessoryFitForCabinet,
+} from '../../types/accessories';
 import { isCabinetWithDoors, getDefaultShelvesCount, isCabinetWithSplitDoors, getSplitCabinetShelvesCounts, isWhiteMelamine } from '../../utils/kitchenManufacturing';
-import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw, Move3D, DoorOpen, DoorClosed, Layers, Trash2, Palette, Sparkles, Box, Info, Check, ShieldAlert, Sliders, ChevronDown, ChevronRight, Ruler, Maximize2, AlertTriangle, Flame, PlusCircle, Copy } from 'lucide-react';
+import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw, Move3D, DoorOpen, DoorClosed, Layers, Trash2, Palette, Sparkles, Box, Info, Check, ShieldAlert, Sliders, ChevronDown, ChevronRight, Ruler, Maximize2, AlertTriangle, Flame, PlusCircle, Copy, PackagePlus } from 'lucide-react';
 import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish, KitchenHandleConfig } from '../../types/handle';
 import { IslandBackPanelConfigSection } from './IslandBackPanelConfigSection';
 import { DottedDepthSlider } from './DottedDepthSlider';
-import { findCornerSnapForCabinet, findPerpendicularCabinetForCorner } from '../../utils/kitchenCollision';
+import { findCornerSnapForCabinet, findPerpendicularCabinetForCorner, getCornerFillerDims, getPeninsulaConnectorFrame, normalizeAngleRad } from '../../utils/kitchenCollision';
 import { detectContinuousCabinetRuns } from '../../utils/countertopNesting';
+import { isRibbedTextureRecord } from '../../utils/ribbedCladdingTextures';
 
 interface AccordionSectionProps {
   id: string;
@@ -103,6 +117,10 @@ interface DimensionMmControlProps {
   stepMm?: number;
   onChangeCm: (valCm: number) => void;
   isLight: boolean;
+  clampMinCm?: number;
+  onMinLimitBlocked?: (attemptedMm: number, minAllowedMm: number) => void;
+  clampMaxCm?: number;
+  onMaxLimitBlocked?: (attemptedMm: number, maxAllowedMm: number) => void;
 }
 
 function DimensionMmControl({
@@ -112,11 +130,17 @@ function DimensionMmControl({
   maxCm,
   stepMm = 1,
   onChangeCm,
-  isLight
+  isLight,
+  clampMinCm,
+  onMinLimitBlocked,
+  clampMaxCm,
+  onMaxLimitBlocked
 }: DimensionMmControlProps) {
   const valueMm = Math.round((valueCm || 0) * 10);
   const minMm = Math.round(minCm * 10);
   const maxMm = Math.round(maxCm * 10);
+  const clampMinMm = clampMinCm !== undefined ? Math.max(minMm, Math.round(clampMinCm * 10)) : minMm;
+  const clampMaxMm = clampMaxCm !== undefined ? Math.min(maxMm, Math.round(clampMaxCm * 10)) : maxMm;
   const [localText, setLocalText] = useState(String(valueMm));
   const isFocused = useRef(false);
 
@@ -129,7 +153,20 @@ function DimensionMmControl({
   const commitValue = (valStr: string) => {
     const parsed = parseFloat(valStr);
     if (!isNaN(parsed) && parsed > 0) {
-      const clampedMm = Math.max(minMm, Math.min(maxMm, Math.round(parsed)));
+      const rounded = Math.round(parsed);
+      if (clampMinCm !== undefined && rounded < clampMinMm) {
+        onChangeCm(clampMinMm / 10);
+        setLocalText(String(clampMinMm));
+        onMinLimitBlocked?.(rounded, clampMinMm);
+        return;
+      }
+      if (clampMaxCm !== undefined && rounded > clampMaxMm) {
+        onChangeCm(clampMaxMm / 10);
+        setLocalText(String(clampMaxMm));
+        onMaxLimitBlocked?.(rounded, clampMaxMm);
+        return;
+      }
+      const clampedMm = Math.max(minMm, Math.min(maxMm, rounded));
       onChangeCm(clampedMm / 10);
       setLocalText(String(clampedMm));
     } else {
@@ -155,13 +192,25 @@ function DimensionMmControl({
             onChange={(e) => {
               setLocalText(e.target.value);
               const parsed = parseFloat(e.target.value);
-              if (!isNaN(parsed) && parsed >= minMm && parsed <= maxMm) {
+              if (!isNaN(parsed) && parsed >= clampMinMm && parsed <= clampMaxMm) {
                 onChangeCm(parsed / 10);
               }
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 (e.target as HTMLInputElement).blur();
+              } else if (e.key === 'ArrowDown' && clampMinCm !== undefined) {
+                const curr = parseFloat(localText);
+                if (!isNaN(curr) && curr <= clampMinMm) {
+                  e.preventDefault();
+                  onMinLimitBlocked?.(Math.round(curr - stepMm), clampMinMm);
+                }
+              } else if (e.key === 'ArrowUp' && clampMaxCm !== undefined) {
+                const curr = parseFloat(localText);
+                if (!isNaN(curr) && curr >= clampMaxMm) {
+                  e.preventDefault();
+                  onMaxLimitBlocked?.(Math.round(curr + stepMm), clampMaxMm);
+                }
               }
             }}
             className={`w-20 px-2 py-0.5 text-right font-mono font-bold text-xs rounded border outline-none transition-all ${
@@ -181,6 +230,22 @@ function DimensionMmControl({
         value={valueMm}
         onChange={(e) => {
           const newMm = Number(e.target.value);
+          if (clampMinCm !== undefined && newMm < clampMinMm) {
+            if (valueMm !== clampMinMm) {
+              onChangeCm(clampMinMm / 10);
+            }
+            setLocalText(String(clampMinMm));
+            onMinLimitBlocked?.(newMm, clampMinMm);
+            return;
+          }
+          if (clampMaxCm !== undefined && newMm > clampMaxMm) {
+            if (valueMm !== clampMaxMm) {
+              onChangeCm(clampMaxMm / 10);
+            }
+            setLocalText(String(clampMaxMm));
+            onMaxLimitBlocked?.(newMm, clampMaxMm);
+            return;
+          }
           onChangeCm(newMm / 10);
           setLocalText(String(newMm));
         }}
@@ -203,6 +268,8 @@ export function KitchenModuleContextMenu({
     activeCabinetId, 
     cabinets, 
     updateCabinet, 
+    setOpenElement,
+    setCabinetOpenElements,
     duplicateCabinet,
     removeCabinet, 
     setActiveCabinet, 
@@ -220,14 +287,25 @@ export function KitchenModuleContextMenu({
   } = useKitchenStore();
   const globalStore = useStore();
   const adminTextures = useAdminStore((s) => s.textures);
+  const adminSupplies = useAdminStore((s) => s.supplies);
   const [targetZone, setTargetZone] = useState<PartType>('doors');
   const [moduleStockAlert, setModuleStockAlert] = useState<{ textureName: string; stock: number } | null>(null);
+  const [accessoryWidthAlert, setAccessoryWidthAlert] = useState<{
+    mode: 'reduce_blocked' | 'exceed_blocked' | 'install_blocked';
+    accessoryName: string;
+    accessoryWidthMm: number;
+    minOuterWidthMm: number;
+    currentWidthMm?: number;
+    dimensionLabel?: string;
+    issues?: string[];
+  } | null>(null);
   const [selectedDoorSection, setSelectedDoorSection] = useState<'lower' | 'upper'>('lower');
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     dimensions: true,
     mechanisms: false,
     grain: false,
     shelves: false,
+    accessories: false,
     closetConfig: false,
     handles: false,
     coverPanels: false,
@@ -276,6 +354,8 @@ export function KitchenModuleContextMenu({
         ? 'Lavavajillas FDV Active 12C'
         : activeCabinet.variant === 'deco_plant'
         ? 'Planta Decorativa'
+        : activeCabinet.variant === 'deco_barstool'
+        ? 'Piso Barra'
         : 'Elemento de Equipamiento';
 
     return (
@@ -466,10 +546,19 @@ export function KitchenModuleContextMenu({
   };
 
   const toggleElementOpen = (key: string) => {
-    const newOpenElements = { ...(activeCabinet.openElements || {}) };
     const current = isElementOpen(key);
-    newOpenElements[key] = !current;
-    updateCabinet(activeCabinetId, { openElements: newOpenElements });
+    const nextOpen = !current;
+    if (key.startsWith('acc-') && nextOpen) {
+      setOpenElement(activeCabinetId, 'door-0', true);
+    }
+    if (key === 'door-0' && !nextOpen && activeCabinet.accessories?.length) {
+      getCompatibleAccessoriesForCabinet(activeCabinet).forEach((acc) => {
+        if (acc.openElementKey && activeCabinet.accessories?.includes(acc.id)) {
+          setOpenElement(activeCabinetId, acc.openElementKey, false);
+        }
+      });
+    }
+    setOpenElement(activeCabinetId, key, nextOpen);
   };
 
   const toggleAllOpen = () => {
@@ -481,7 +570,7 @@ export function KitchenModuleContextMenu({
       newOpenElements[el.id] = nextState;
     });
 
-    updateCabinet(activeCabinetId, { isOpen: nextState, openElements: newOpenElements });
+    setCabinetOpenElements(activeCabinetId, newOpenElements, nextState);
   };
 
   const handleSnapToCorner = () => {
@@ -523,37 +612,171 @@ export function KitchenModuleContextMenu({
     }
   };
 
-  const handleUpdateCornerBlind = (updates: { newBlindWidth?: number; newDoorWidth?: number; newTotalWidth?: number }) => {
+  const handleUpdateCornerBlind = (updates: {
+    newBlindWidth?: number;
+    newDoorWidth?: number;
+    newTotalWidth?: number;
+    newFillerFront?: number;
+    newFillerReturn?: number;
+  }) => {
+    const isWallCorner = activeCabinet.variant?.startsWith('wall_corner_blind');
+    const defaultBlindW = isWallCorner ? activeCabinet.depth : 60;
     const currentBlindW = activeCabinet.blindWidth && activeCabinet.blindWidth > 0 
       ? activeCabinet.blindWidth 
-      : (activeCabinet.width >= 100 ? 60 : Math.round(activeCabinet.width / 2));
-    const currentDoorW = Math.max(20, activeCabinet.width - currentBlindW);
+      : defaultBlindW;
+    const { frontCm: currentFillerFront, returnCm: currentFillerReturn } = getCornerFillerDims(activeCabinet);
+    const currentDoorW = Math.max(15, activeCabinet.width - currentBlindW - currentFillerFront);
+    const accessoryBoundsForDoor = getAccessoryDimensionBoundsMm(activeCabinet);
+    const minDoorCm = Math.max(
+      20,
+      accessoryBoundsForDoor.minDoorWidthMm !== undefined
+        ? accessoryBoundsForDoor.minDoorWidthMm / 10
+        : 20
+    );
 
     let nextBlindW = currentBlindW;
+    let nextFillerFront = currentFillerFront;
+    let nextFillerReturn = currentFillerReturn;
     let nextDoorW = currentDoorW;
     let nextTotalW = activeCabinet.width;
 
     if (updates.newBlindWidth !== undefined) {
       nextBlindW = updates.newBlindWidth;
-      nextTotalW = Math.round((nextBlindW + currentDoorW) * 10) / 10;
+      nextTotalW = Math.round((nextBlindW + nextFillerFront + currentDoorW) * 10) / 10;
       // Sincronizar profundidad del mueble perpendicular adyacente si existe
       const perp = findPerpendicularCabinetForCorner(activeCabinet, cabinets);
       if (perp && perp.depth !== nextBlindW) {
         updateCabinet(perp.id, { depth: nextBlindW });
       }
+    } else if (updates.newFillerFront !== undefined) {
+      nextFillerFront = Math.max(2, Math.min(20, Math.round(updates.newFillerFront * 10) / 10));
+      // Mantener ancho total si la puerta queda >= mínimo (20 cm estándar o 45 cm con Riñón Starax)
+      const remainingDoor = activeCabinet.width - nextBlindW - nextFillerFront;
+      if (remainingDoor < minDoorCm) {
+        nextTotalW = Math.round((nextBlindW + nextFillerFront + minDoorCm) * 10) / 10;
+      }
+    } else if (updates.newFillerReturn !== undefined) {
+      nextFillerReturn = Math.max(2, Math.min(20, Math.round(updates.newFillerReturn * 10) / 10));
     } else if (updates.newDoorWidth !== undefined) {
-      nextDoorW = updates.newDoorWidth;
-      nextTotalW = Math.round((currentBlindW + nextDoorW) * 10) / 10;
+      nextDoorW = Math.max(minDoorCm, updates.newDoorWidth);
+      nextTotalW = Math.round((currentBlindW + nextFillerFront + nextDoorW) * 10) / 10;
     } else if (updates.newTotalWidth !== undefined) {
       nextTotalW = updates.newTotalWidth;
-      nextBlindW = Math.min(nextTotalW - 25, currentBlindW);
+      nextBlindW = Math.min(nextTotalW - nextFillerFront - minDoorCm, currentBlindW);
     }
 
     const patch: Partial<CabinetType> = {
       blindWidth: nextBlindW,
+      cornerFillerFront: nextFillerFront,
+      cornerFillerReturn: nextFillerReturn,
       width: nextTotalW,
     };
 
+    const storeState = useKitchenStore.getState();
+    const effectiveWalls =
+      storeState.walls && storeState.walls.length > 0
+        ? storeState.walls
+        : (storeState.roomConfig?.vertices && storeState.roomConfig.vertices.length >= 3
+            ? storeState.roomConfig.vertices.map((v, i, arr) => {
+                const next = arr[(i + 1) % arr.length];
+                return { id: `wall_v_${i}`, start: [v.x, v.y] as [number, number], end: [next.x, next.y] as [number, number], thickness: 20, height: 240 };
+              })
+            : []);
+    const vertices = storeState.roomConfig?.vertices || [];
+    const roomPoly: [number, number][] = vertices.length >= 3 ? vertices.map(v => [v.x, v.y]) : [];
+
+    const cornerSnap = findCornerSnapForCabinet(
+      { ...activeCabinet, ...patch },
+      cabinets,
+      effectiveWalls,
+      roomPoly
+    );
+
+    if (cornerSnap) {
+      const currentDist = Math.hypot(activeCabinet.position[0] - cornerSnap.position[0], activeCabinet.position[2] - cornerSnap.position[2]);
+      if (currentDist < 35) {
+        patch.position = cornerSnap.position;
+        patch.rotation = cornerSnap.rotation;
+        if (cornerSnap.connectedUpdates && cornerSnap.connectedUpdates.length > 0) {
+          for (const conn of cornerSnap.connectedUpdates) {
+            updateCabinet(conn.id, {
+              position: conn.position,
+              rotation: conn.rotation,
+            });
+          }
+        }
+      }
+    }
+
+    updateCabinet(activeCabinet.id, patch);
+  };
+
+  const handleUpdateCornerL = (updates: {
+    newWidth?: number;
+    newDepth?: number;
+    newLeftDepth?: number;
+    newRightDepth?: number;
+  }) => {
+    const accBounds = getAccessoryDimensionBoundsMm(
+      activeCabinet,
+      Math.round((globalStore.thickness || 1.8) * 10),
+      Math.round((useKitchenStore.getState().socleHeight ?? 10) * 10)
+    );
+    const MIN_LEFT_WING_D = accBounds.minLeftArmDepthMm ? Math.max(35, accBounds.minLeftArmDepthMm / 10) : 35;
+    const MIN_RIGHT_WING_D = accBounds.minRightArmDepthMm ? Math.max(35, accBounds.minRightArmDepthMm / 10) : 35;
+    const MIN_ACC_W = accBounds.minWidthMm ? accBounds.minWidthMm / 10 : 0;
+    const MIN_ACC_D = accBounds.minDepthMm ? accBounds.minDepthMm / 10 : 0;
+    const MAX_WING_D = 70;
+    const MIN_LEAF_W = 20;
+    const MAX_LEAF_W = 55;
+    const MAX_OVERALL = 120;
+    const round1 = (v: number) => Math.round(v * 10) / 10;
+
+    let nextLeftD = activeCabinet.cornerLeftDepth && activeCabinet.cornerLeftDepth > 0
+      ? activeCabinet.cornerLeftDepth
+      : 60;
+    let nextRightD = activeCabinet.cornerRightDepth && activeCabinet.cornerRightDepth > 0
+      ? activeCabinet.cornerRightDepth
+      : 60;
+    let nextW = activeCabinet.width;
+    let nextD = activeCabinet.depth;
+
+    if (updates.newLeftDepth !== undefined) {
+      nextLeftD = round1(Math.max(MIN_LEFT_WING_D, Math.min(MAX_WING_D, updates.newLeftDepth)));
+      const minW = round1(Math.max(MIN_ACC_W, nextLeftD + MIN_LEAF_W));
+      const maxW = round1(Math.min(MAX_OVERALL, nextLeftD + MAX_LEAF_W));
+      if (nextW < minW) nextW = minW;
+      if (nextW > maxW) nextW = maxW;
+    }
+
+    if (updates.newRightDepth !== undefined) {
+      nextRightD = round1(Math.max(MIN_RIGHT_WING_D, Math.min(MAX_WING_D, updates.newRightDepth)));
+      const minD = round1(Math.max(MIN_ACC_D, nextRightD + MIN_LEAF_W));
+      const maxD = round1(Math.min(MAX_OVERALL, nextRightD + MAX_LEAF_W));
+      if (nextD < minD) nextD = minD;
+      if (nextD > maxD) nextD = maxD;
+    }
+
+    if (updates.newWidth !== undefined) {
+      const minW = round1(Math.max(MIN_ACC_W, nextLeftD + MIN_LEAF_W));
+      const maxW = round1(Math.min(MAX_OVERALL, nextLeftD + MAX_LEAF_W));
+      nextW = round1(Math.max(minW, Math.min(maxW, updates.newWidth)));
+    }
+
+    if (updates.newDepth !== undefined) {
+      const minD = round1(Math.max(MIN_ACC_D, nextRightD + MIN_LEAF_W));
+      const maxD = round1(Math.min(MAX_OVERALL, nextRightD + MAX_LEAF_W));
+      nextD = round1(Math.max(minD, Math.min(maxD, updates.newDepth)));
+    }
+
+    const patch: Partial<CabinetType> = {
+      width: nextW,
+      depth: nextD,
+      cornerLeftDepth: nextLeftD,
+      cornerRightDepth: nextRightD,
+    };
+
+    // Mantener el esquinero en L anclado a los dos muros de la esquina al redimensionar
     const storeState = useKitchenStore.getState();
     const effectiveWalls =
       storeState.walls && storeState.walls.length > 0
@@ -711,7 +934,12 @@ export function KitchenModuleContextMenu({
       const n = (t.name || '').toLowerCase();
       const b = (t.brand || '').toLowerCase();
       const p = (t.providerName || '').toLowerCase();
-      return !n.includes('qstone') && !b.includes('qstone') && !p.includes('qstone') && !b.includes('sysprotec') && t.category !== 'piedras_marmoles';
+      const isWoodCountertop =
+        t.category === 'cubiertas_madera' ||
+        n.includes('ignis terra') ||
+        b.includes('ignis terra') ||
+        p.includes('ignis terra');
+      return !n.includes('qstone') && !b.includes('qstone') && !p.includes('qstone') && !b.includes('sysprotec') && t.category !== 'piedras_marmoles' && !isWoodCountertop && !isRibbedTextureRecord(t);
     })
     .map((t) => ({
       id: t.id,
@@ -787,7 +1015,7 @@ export function KitchenModuleContextMenu({
       activeCabinet.width > 50);
 
   const getElementsList = () => {
-    const elements: { id: string; label: string; type: 'door' | 'drawer' }[] = [];
+    const elements: { id: string; label: string; type: 'door' | 'drawer' | 'accessory' }[] = [];
     if (variant === 'wall_hood_new_flow') {
       elements.push({ id: 'door-0', label: 'Puerta Superior Izq.', type: 'door' });
       elements.push({ id: 'door-1', label: 'Puerta Superior Der.', type: 'door' });
@@ -826,8 +1054,8 @@ export function KitchenModuleContextMenu({
       elements.push({ id: 'drawer-3', label: 'Cajón Interior 4 (Inf.)', type: 'drawer' });
     } else if (isOvenMicro || variant === 'tall_oven_vent' || variant === 'tall_microwave_niche') {
       if (isOvenMicro && activeCabinet.towerLowerType === 'drawers') {
-        elements.push({ id: 'drawer-0', label: 'Cacerolero Inferior 1', type: 'drawer' });
-        elements.push({ id: 'drawer-1', label: 'Cacerolero Inferior 2', type: 'drawer' });
+        elements.push({ id: 'drawer-1', label: 'Cacerolero Superior', type: 'drawer' });
+        elements.push({ id: 'drawer-0', label: 'Cacerolero Inferior', type: 'drawer' });
       } else {
         elements.push({ id: 'door-lower', label: 'Puerta Inferior', type: 'door' });
       }
@@ -841,8 +1069,8 @@ export function KitchenModuleContextMenu({
       elements.push({ id: 'drawer-2', label: 'Cajón 3', type: 'drawer' });
       elements.push({ id: 'drawer-3', label: 'Cajón 4 (Inferior)', type: 'drawer' });
     } else if (is2PotDrawers) {
-      elements.push({ id: 'drawer-0', label: 'Cacerolero Superior', type: 'drawer' });
-      elements.push({ id: 'drawer-1', label: 'Cacerolero Inferior', type: 'drawer' });
+      elements.push({ id: 'drawer-1', label: 'Cacerolero Superior', type: 'drawer' });
+      elements.push({ id: 'drawer-0', label: 'Cacerolero Inferior', type: 'drawer' });
     } else if (variant === '3_drawers_veggie' || variant === 'base_3_drawers_veggie') {
       elements.push({ id: 'drawer-2', label: 'Cajón 1 (Superior)', type: 'drawer' });
       elements.push({ id: 'drawer-1', label: 'Cajón 2 (Medio)', type: 'drawer' });
@@ -873,10 +1101,106 @@ export function KitchenModuleContextMenu({
         elements.push({ id: `drawer-${i}`, label: `Cajón ${i + 1}`, type: 'drawer' });
       }
     }
+    getCompatibleAccessoriesForCabinet(activeCabinet).forEach((acc) => {
+      if (acc.openElementKey && hasCabinetAccessory(activeCabinet, acc.id)) {
+        elements.push({
+          id: acc.openElementKey,
+          label: acc.openElementLabel || acc.shortLabel,
+          type: 'accessory',
+        });
+      }
+    });
     return elements;
   };
 
   const interactiveElements = getElementsList();
+  const grainInteractiveElements = interactiveElements.filter(el => el.type !== 'accessory');
+  const compatibleAccessories = getCompatibleAccessoriesForCabinet(activeCabinet);
+  const activeCompatibleAccessoriesCount = compatibleAccessories.filter((acc) =>
+    hasCabinetAccessory(activeCabinet, acc.id)
+  ).length;
+  const currentSocleHeightCm = useKitchenStore.getState().socleHeight ?? 10;
+  const currentThicknessMm = Math.round((globalStore.thickness || 1.8) * 10);
+
+  const activeAccessoryBounds = getAccessoryDimensionBoundsMm(
+    activeCabinet,
+    currentThicknessMm,
+    Math.round(currentSocleHeightCm * 10)
+  );
+  const activeAccessoryMinWidth =
+    activeAccessoryBounds.minWidthMm !== undefined && activeAccessoryBounds.minWidthSpec
+      ? { minWidthMm: activeAccessoryBounds.minWidthMm, spec: activeAccessoryBounds.minWidthSpec }
+      : null;
+
+  const handleToggleAccessory = (spec: CabinetAccessorySpec) => {
+    const currentList = activeCabinet.accessories || [];
+    const isInstalled = currentList.includes(spec.id);
+    if (isInstalled) {
+      const nextList = currentList.filter((id) => id !== spec.id);
+      if (spec.openElementKey && isElementOpen(spec.openElementKey)) {
+        setOpenElement(activeCabinet.id, spec.openElementKey, false);
+      }
+      updateCabinet(activeCabinet.id, {
+        accessories: nextList,
+        ...(spec.clearsInteriorShelves && activeCabinet.shelvesCount === 0
+          ? { shelvesCount: undefined }
+          : {}),
+      });
+    } else {
+      const fit = validateAccessoryFitForCabinet(
+        spec,
+        activeCabinet,
+        globalStore.thickness || 1.8,
+        currentSocleHeightCm
+      );
+      if (!fit.fits) {
+        const requiredOuterMm = getRequiredMinOuterWidthMmForCabinet(
+          spec,
+          activeCabinet,
+          currentThicknessMm
+        );
+        const currentWidthMm = Math.round((activeCabinet.width || 0) * 10);
+        setAccessoryWidthAlert({
+          mode: 'install_blocked',
+          accessoryName: spec.shortLabel,
+          accessoryWidthMm: spec.dimensionsMm.width,
+          minOuterWidthMm: requiredOuterMm,
+          currentWidthMm,
+          issues: fit.issues,
+        });
+        return;
+      }
+      const filteredList = spec.exclusiveGroup
+        ? currentList.filter((id) => {
+            const other = getAccessorySpecById(id);
+            if (other?.exclusiveGroup === spec.exclusiveGroup) {
+              if (other.openElementKey && isElementOpen(other.openElementKey)) {
+                setOpenElement(activeCabinet.id, other.openElementKey, false);
+              }
+              return false;
+            }
+            return true;
+          })
+        : currentList;
+      const nextList = [...filteredList, spec.id];
+      const requiredKidneyHinge = isBlindCornerKidneyAccessoryId(spec.id)
+        ? getRequiredBlindCornerDoorHingeSide(activeCabinet.variant)
+        : undefined;
+      updateCabinet(activeCabinet.id, {
+        accessories: nextList,
+        ...(spec.clearsInteriorShelves ? { shelvesCount: 0 } : {}),
+        ...(requiredKidneyHinge
+          ? {
+              hingeSide: requiredKidneyHinge,
+              doorHingeSides: {
+                ...(activeCabinet.doorHingeSides || {}),
+                'door-0': requiredKidneyHinge,
+              },
+            }
+          : {}),
+      });
+    }
+  };
   const hasInteractiveElements = !isDecoration && interactiveElements.length > 0;
   const anyElementOpen = interactiveElements.some(el => isElementOpen(el.id));
   const swingDoors = interactiveElements.filter(el =>
@@ -1102,6 +1426,7 @@ export function KitchenModuleContextMenu({
   };
 
   const getModuleTitle = () => {
+    if (activeCabinet.isPeninsulaConnector) return 'Conexión Base Península';
     if (activeCabinet.variant?.startsWith('corner_blind')) return 'Esquinero Ciego';
     if (activeCabinet.variant === 'tall_1_door') return 'Despensa 1 Puerta Larga';
     if (activeCabinet.variant === 'tall_split_2_doors') return 'Despensa 2 Puertas (Línea Base)';
@@ -1247,6 +1572,161 @@ export function KitchenModuleContextMenu({
           isLight={isLight}
         >
 
+          {activeCabinet.isPeninsulaConnector && (() => {
+            const frame = getPeninsulaConnectorFrame(activeCabinet);
+            const currentMode = frame.mode;
+            const currentBackSide = frame.backSide;
+            const islandCabinetsInScene = cabinets.filter((c) => c.type === 'island');
+
+            const applyConnectorConfig = (
+              nextMode: 'exterior_door' | 'exterior_open' | 'corner_blind',
+              nextBackSide: 'left' | 'right'
+            ) => {
+              const wallRot = frame.wallRot;
+              const patch: Partial<CabinetType> = {
+                isPeninsulaConnector: true,
+                peninsulaConnectorMode: nextMode,
+                peninsulaBackSide: nextBackSide,
+              };
+
+              if (nextMode === 'corner_blind') {
+                const nextBlindVariant = nextBackSide === 'left' ? 'corner_blind_left' : 'corner_blind_right';
+                patch.variant = nextBlindVariant;
+                const syncAcc = syncBlindCornerAccessoriesForVariant(activeCabinet.accessories, nextBlindVariant);
+                if (syncAcc.changed) {
+                  patch.accessories = syncAcc.nextAccessories;
+                }
+                if (hasBlindCornerKidneyAccessory({ accessories: syncAcc.nextAccessories })) {
+                  const reqHinge = getRequiredBlindCornerDoorHingeSide(nextBlindVariant);
+                  patch.hingeSide = reqHinge;
+                  patch.doorHingeSides = {
+                    ...(activeCabinet.doorHingeSides || {}),
+                    'door-0': reqHinge,
+                  };
+                }
+                patch.rotation = normalizeAngleRad(wallRot);
+                if (activeCabinet.width < 80) {
+                  patch.width = 100;
+                }
+                patch.blindWidth = activeCabinet.blindWidth || 60;
+                patch.cornerFillerFront = activeCabinet.cornerFillerFront ?? 5;
+                patch.cornerFillerReturn = activeCabinet.cornerFillerReturn ?? 5;
+              } else {
+                patch.variant = nextMode === 'exterior_open' ? 'open' : '1_door';
+                patch.rotation = normalizeAngleRad(
+                  wallRot + (nextBackSide === 'left' ? -Math.PI / 2 : Math.PI / 2)
+                );
+                if (currentMode === 'corner_blind' && activeCabinet.width > 90) {
+                  patch.width = 60;
+                }
+              }
+
+              updateCabinet(activeCabinet.id, patch);
+            };
+
+            const handleSyncIslandOrientation = () => {
+              const targetRot = frame.islandRot;
+              islandCabinetsInScene.forEach((isl) => {
+                updateCabinet(isl.id, { rotation: targetRot });
+              });
+            };
+
+            return (
+              <div className={`flex flex-col gap-2.5 p-2.5 rounded-xl border ${isLight ? 'bg-orange-50/60 border-orange-200' : 'bg-orange-500/10 border-orange-500/25'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <label className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-orange-950' : 'text-orange-300'}`}>
+                    Configuración Conexión Península
+                  </label>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${isLight ? 'bg-orange-100 text-orange-800' : 'bg-orange-500/20 text-orange-300'}`}>
+                    {currentMode === 'exterior_door' ? 'Puerta Ext.' : currentMode === 'exterior_open' ? 'Nicho' : 'Ciego'}
+                  </span>
+                </div>
+
+                {/* 1. Función del módulo de conexión */}
+                <div className="flex flex-col gap-1.5">
+                  <span className={`text-[10px] font-bold uppercase tracking-wider ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                    1. Función del Conector
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'exterior_door' as const, label: 'Puerta Ext.' },
+                      { id: 'exterior_open' as const, label: 'Nicho Abierto' },
+                      { id: 'corner_blind' as const, label: 'Esquinero' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => applyConnectorConfig(opt.id, currentBackSide)}
+                        className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                          currentMode === opt.id
+                            ? 'bg-orange-500 text-black shadow-xs font-extrabold'
+                            : isLight
+                              ? 'bg-white text-slate-700 border border-slate-200 hover:border-orange-500'
+                              : 'bg-white/5 text-slate-300 border border-white/10 hover:border-orange-500/50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. Definición de trasera de la península */}
+                <div className="flex flex-col gap-1.5">
+                  <span className={`text-[10px] font-bold uppercase tracking-wider ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                    2. Trasera de la Península (Lado Barra)
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => applyConnectorConfig(currentMode, 'left')}
+                      className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                        currentBackSide === 'left'
+                          ? 'bg-orange-500 text-black shadow-xs font-extrabold'
+                          : isLight
+                            ? 'bg-white text-slate-700 border border-slate-200 hover:border-orange-500'
+                            : 'bg-white/5 text-slate-300 border border-white/10 hover:border-orange-500/50'
+                      }`}
+                    >
+                      Trasera Izquierda
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyConnectorConfig(currentMode, 'right')}
+                      className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                        currentBackSide === 'right'
+                          ? 'bg-orange-500 text-black shadow-xs font-extrabold'
+                          : isLight
+                            ? 'bg-white text-slate-700 border border-slate-200 hover:border-orange-500'
+                            : 'bg-white/5 text-slate-300 border border-white/10 hover:border-orange-500/50'
+                      }`}
+                    >
+                      Trasera Derecha
+                    </button>
+                  </div>
+                  <p className={`text-[10px] leading-snug ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                    Define qué cara queda como trasera vista de la península. Los módulos <strong>Isla</strong> que insertes o acerques se acoplarán a 90° respetando esta orientación sin rotarse contra el muro.
+                  </p>
+                </div>
+
+                {islandCabinetsInScene.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleSyncIslandOrientation}
+                    className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+                      isLight
+                        ? 'bg-white hover:bg-orange-100 text-orange-900 border-orange-300'
+                        : 'bg-white/5 hover:bg-orange-500/20 text-orange-300 border-orange-500/30'
+                    }`}
+                  >
+                    <RefreshCw size={12} />
+                    <span>Sincronizar Trasera en Módulos Isla ({islandCabinetsInScene.length})</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {(activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind' || activeCabinet.variant?.startsWith('wall_corner_blind')) && (
             <div className={`flex flex-col gap-2 p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/30 border-white/5'}`}>
               <label className={`text-[10px] uppercase tracking-wider font-bold ${isLight ? "text-slate-700" : "text-slate-300"}`}>
@@ -1255,9 +1735,36 @@ export function KitchenModuleContextMenu({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => updateCabinet(activeCabinet.id, { 
-                    variant: activeCabinet.type === 'wall' ? 'wall_corner_blind_right' : 'corner_blind_right' 
-                  })}
+                  onClick={() => {
+                    const nextVariant = activeCabinet.type === 'wall' ? 'wall_corner_blind_right' : 'corner_blind_right';
+                    const syncAcc = syncBlindCornerAccessoriesForVariant(activeCabinet.accessories, nextVariant);
+                    if (syncAcc.changed && syncAcc.previousId && syncAcc.nextId) {
+                      const prevSpec = getAccessorySpecById(syncAcc.previousId);
+                      const nextSpec = getAccessorySpecById(syncAcc.nextId);
+                      const wasOpen = prevSpec?.openElementKey ? isElementOpen(prevSpec.openElementKey) : false;
+                      if (prevSpec?.openElementKey && wasOpen) {
+                        setOpenElement(activeCabinet.id, prevSpec.openElementKey, false);
+                      }
+                      if (nextSpec?.openElementKey && wasOpen) {
+                        setOpenElement(activeCabinet.id, nextSpec.openElementKey, true);
+                      }
+                    }
+                    const hasKidneyAcc = hasBlindCornerKidneyAccessory({ accessories: syncAcc.nextAccessories });
+                    const reqHinge = hasKidneyAcc ? getRequiredBlindCornerDoorHingeSide(nextVariant) : undefined;
+                    updateCabinet(activeCabinet.id, {
+                      variant: nextVariant,
+                      ...(syncAcc.changed ? { accessories: syncAcc.nextAccessories } : {}),
+                      ...(reqHinge
+                        ? {
+                            hingeSide: reqHinge,
+                            doorHingeSides: {
+                              ...(activeCabinet.doorHingeSides || {}),
+                              'door-0': reqHinge,
+                            },
+                          }
+                        : {}),
+                    });
+                  }}
                   className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
                     (!activeCabinet.variant.endsWith('_left'))
                       ? 'bg-orange-500 text-black shadow-xs font-extrabold'
@@ -1270,9 +1777,36 @@ export function KitchenModuleContextMenu({
                 </button>
                 <button
                   type="button"
-                  onClick={() => updateCabinet(activeCabinet.id, { 
-                    variant: activeCabinet.type === 'wall' ? 'wall_corner_blind_left' : 'corner_blind_left' 
-                  })}
+                  onClick={() => {
+                    const nextVariant = activeCabinet.type === 'wall' ? 'wall_corner_blind_left' : 'corner_blind_left';
+                    const syncAcc = syncBlindCornerAccessoriesForVariant(activeCabinet.accessories, nextVariant);
+                    if (syncAcc.changed && syncAcc.previousId && syncAcc.nextId) {
+                      const prevSpec = getAccessorySpecById(syncAcc.previousId);
+                      const nextSpec = getAccessorySpecById(syncAcc.nextId);
+                      const wasOpen = prevSpec?.openElementKey ? isElementOpen(prevSpec.openElementKey) : false;
+                      if (prevSpec?.openElementKey && wasOpen) {
+                        setOpenElement(activeCabinet.id, prevSpec.openElementKey, false);
+                      }
+                      if (nextSpec?.openElementKey && wasOpen) {
+                        setOpenElement(activeCabinet.id, nextSpec.openElementKey, true);
+                      }
+                    }
+                    const hasKidneyAcc = hasBlindCornerKidneyAccessory({ accessories: syncAcc.nextAccessories });
+                    const reqHinge = hasKidneyAcc ? getRequiredBlindCornerDoorHingeSide(nextVariant) : undefined;
+                    updateCabinet(activeCabinet.id, {
+                      variant: nextVariant,
+                      ...(syncAcc.changed ? { accessories: syncAcc.nextAccessories } : {}),
+                      ...(reqHinge
+                        ? {
+                            hingeSide: reqHinge,
+                            doorHingeSides: {
+                              ...(activeCabinet.doorHingeSides || {}),
+                              'door-0': reqHinge,
+                            },
+                          }
+                        : {}),
+                    });
+                  }}
                   className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
                     (activeCabinet.variant.endsWith('_left'))
                       ? 'bg-orange-500 text-black shadow-xs font-extrabold'
@@ -1300,43 +1834,201 @@ export function KitchenModuleContextMenu({
                 <span>Ajustar a Esquina de Muro (Tope a Fondo)</span>
               </button>
 
-              {/* Ajuste Independiente de Zona Ciega y Puerta */}
-              <div className={`mt-1 pt-2 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                <div className="flex items-center justify-between">
-                  <span className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-slate-800' : 'text-orange-400'}`}>
-                    Anchos Independientes (Ciego / Puerta)
-                  </span>
-                </div>
+              {/* Ajuste Independiente de Zona Ciega, Escuadra en L y Puerta */}
+              {(() => {
+                const isWallCorner = activeCabinet.variant?.startsWith('wall_corner_blind');
+                const resolvedBlindVal = activeCabinet.blindWidth && activeCabinet.blindWidth > 0
+                  ? activeCabinet.blindWidth
+                  : (isWallCorner ? activeCabinet.depth : 60);
+                const { frontCm: fillerFrontVal, returnCm: fillerReturnVal } = getCornerFillerDims(activeCabinet);
+                const resolvedDoorVal = Math.max(15, Math.round((activeCabinet.width - resolvedBlindVal - fillerFrontVal) * 10) / 10);
 
-                {/* 1. Ancho Zona Ciega */}
-                <DimensionMmControl
-                  isLight={isLight}
-                  label="Ancho Zona Ciega (Fondo a 90°)"
-                  valueCm={activeCabinet.blindWidth && activeCabinet.blindWidth > 0 ? activeCabinet.blindWidth : (activeCabinet.width >= 100 ? 60 : Math.round(activeCabinet.width / 2))}
-                  minCm={40}
-                  maxCm={90}
-                  stepMm={1}
-                  onChangeCm={(val) => {
-                    handleUpdateCornerBlind({ newBlindWidth: val });
-                  }}
-                />
-                <div className={`text-[9px] -mt-1.5 font-medium leading-tight ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                  💡 Se sincroniza automáticamente con la profundidad del mueble perpendicular para un encuentro Gola exacto a 90°.
-                </div>
+                return (
+                  <div className={`mt-1 pt-2 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-slate-800' : 'text-orange-400'}`}>
+                        Anchos Independientes (Ciego / Puerta)
+                      </span>
+                    </div>
 
-                {/* 2. Ancho Puerta Batiente */}
-                <DimensionMmControl
-                  isLight={isLight}
-                  label="Ancho Puerta Batiente (Frente Útil)"
-                  valueCm={Math.max(15, activeCabinet.width - (activeCabinet.blindWidth && activeCabinet.blindWidth > 0 ? activeCabinet.blindWidth : (activeCabinet.width >= 100 ? 60 : Math.round(activeCabinet.width / 2))))}
-                  minCm={25}
-                  maxCm={75}
-                  stepMm={1}
-                  onChangeCm={(val) => {
-                    handleUpdateCornerBlind({ newDoorWidth: val });
-                  }}
-                />
-              </div>
+                    {/* 1. Ancho Zona Ciega */}
+                    <DimensionMmControl
+                      isLight={isLight}
+                      label="Ancho Zona Ciega (Fondo a 90°)"
+                      valueCm={resolvedBlindVal}
+                      minCm={isWallCorner ? 25 : 40}
+                      maxCm={isWallCorner ? 60 : 90}
+                      stepMm={1}
+                      onChangeCm={(val) => {
+                        handleUpdateCornerBlind({ newBlindWidth: val });
+                      }}
+                    />
+                    <div className={`text-[9px] -mt-1.5 font-medium leading-tight ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                      💡 Se sincroniza automáticamente con la profundidad del mueble perpendicular para un encuentro exacto a 90°.
+                    </div>
+
+                    {/* 2. Escuadra Separadora en L (Editable, mismo material puerta) */}
+                    <div className={`pt-2 border-t flex flex-col gap-2 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                      <span className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-slate-800' : 'text-orange-400'}`}>
+                        Escuadra Separadora en L (Melamina Puerta)
+                      </span>
+
+                      <DimensionMmControl
+                        isLight={isLight}
+                        label="Ala Frontal (Holgura Puerta)"
+                        valueCm={fillerFrontVal}
+                        minCm={2}
+                        maxCm={20}
+                        stepMm={1}
+                        onChangeCm={(val) => {
+                          handleUpdateCornerBlind({ newFillerFront: val });
+                        }}
+                      />
+
+                      <DimensionMmControl
+                        isLight={isLight}
+                        label="Ala Retorno (Separación a 90°)"
+                        valueCm={fillerReturnVal}
+                        minCm={2}
+                        maxCm={20}
+                        stepMm={1}
+                        onChangeCm={(val) => {
+                          handleUpdateCornerBlind({ newFillerReturn: val });
+                        }}
+                      />
+
+                      <div className={`text-[9px] -mt-1 font-medium leading-tight ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                        Separa cajones y puertas del mueble perpendicular para evitar choques con tiradores.
+                      </div>
+                    </div>
+
+                    {/* 3. Ancho Puerta Batiente */}
+                    <DimensionMmControl
+                      isLight={isLight}
+                      label="Ancho Puerta Batiente (Frente Útil)"
+                      valueCm={resolvedDoorVal}
+                      minCm={20}
+                      maxCm={75}
+                      stepMm={1}
+                      clampMinCm={
+                        activeAccessoryBounds.minDoorWidthMm !== undefined
+                          ? activeAccessoryBounds.minDoorWidthMm / 10
+                          : undefined
+                      }
+                      onMinLimitBlocked={
+                        activeAccessoryBounds.minDoorWidthMm !== undefined && activeAccessoryBounds.minDoorWidthSpec
+                          ? (_attemptedMm, minAllowedMm) => {
+                              setAccessoryWidthAlert({
+                                mode: 'reduce_blocked',
+                                accessoryName: activeAccessoryBounds.minDoorWidthSpec!.shortLabel,
+                                accessoryWidthMm: activeAccessoryBounds.minDoorWidthSpec!.dimensionsMm.width,
+                                minOuterWidthMm: minAllowedMm,
+                                dimensionLabel: 'el ancho de la puerta batiente',
+                              });
+                            }
+                          : undefined
+                      }
+                      onChangeCm={(val) => {
+                        handleUpdateCornerBlind({ newDoorWidth: val });
+                      }}
+                    />
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {(activeCabinet.variant === 'corner_l' || activeCabinet.variant === 'base_corner_l') && (
+            <div className={`flex flex-col gap-2.5 p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/30 border-white/5'}`}>
+              <button
+                type="button"
+                onClick={handleSnapToCorner}
+                className={`w-full py-2 px-2.5 rounded-lg text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer border shadow-sm ${
+                  isLight
+                    ? 'bg-orange-500 hover:bg-orange-600 text-black border-orange-600'
+                    : 'bg-orange-500 hover:bg-orange-400 text-black border-orange-400'
+                }`}
+                title="Encajar ambos respaldos del esquinero en L contra los dos muros de la esquina"
+              >
+                <Maximize2 size={13} />
+                <span>Ajustar a Esquina de Muro (Tope a Fondo)</span>
+              </button>
+
+              {(() => {
+                const leftWingD = activeCabinet.cornerLeftDepth && activeCabinet.cornerLeftDepth > 0
+                  ? activeCabinet.cornerLeftDepth
+                  : 60;
+                const rightWingD = activeCabinet.cornerRightDepth && activeCabinet.cornerRightDepth > 0
+                  ? activeCabinet.cornerRightDepth
+                  : 60;
+                const leafRightMm = Math.max(0, Math.round((activeCabinet.width - leftWingD) * 10));
+                const leafLeftMm = Math.max(0, Math.round((activeCabinet.depth - rightWingD) * 10));
+
+                return (
+                  <div className={`pt-2 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[10px] uppercase tracking-wider font-extrabold ${isLight ? 'text-slate-800' : 'text-orange-400'}`}>
+                        Profundidad de Brazos Colindantes
+                      </span>
+                    </div>
+
+                    <DimensionMmControl
+                      isLight={isLight}
+                      label="Profundidad Lado Derecho (+X)"
+                      valueCm={rightWingD}
+                      minCm={35}
+                      maxCm={70}
+                      stepMm={1}
+                      clampMinCm={activeAccessoryBounds.minRightArmDepthMm ? activeAccessoryBounds.minRightArmDepthMm / 10 : undefined}
+                      onMinLimitBlocked={
+                        activeAccessoryBounds.minRightArmDepthSpec
+                          ? (_attemptedMm, minAllowedMm) => {
+                              setAccessoryWidthAlert({
+                                mode: 'reduce_blocked',
+                                accessoryName: activeAccessoryBounds.minRightArmDepthSpec!.shortLabel,
+                                accessoryWidthMm: activeAccessoryBounds.minRightArmDepthSpec!.dimensionsMm.depth,
+                                minOuterWidthMm: minAllowedMm,
+                                dimensionLabel: 'la profundidad del brazo derecho',
+                              });
+                            }
+                          : undefined
+                      }
+                      onChangeCm={(val) => handleUpdateCornerL({ newRightDepth: val })}
+                    />
+
+                    <DimensionMmControl
+                      isLight={isLight}
+                      label="Profundidad Lado Izquierdo (+Z)"
+                      valueCm={leftWingD}
+                      minCm={35}
+                      maxCm={70}
+                      stepMm={1}
+                      clampMinCm={activeAccessoryBounds.minLeftArmDepthMm ? activeAccessoryBounds.minLeftArmDepthMm / 10 : undefined}
+                      onMinLimitBlocked={
+                        activeAccessoryBounds.minLeftArmDepthSpec
+                          ? (_attemptedMm, minAllowedMm) => {
+                              setAccessoryWidthAlert({
+                                mode: 'reduce_blocked',
+                                accessoryName: activeAccessoryBounds.minLeftArmDepthSpec!.shortLabel,
+                                accessoryWidthMm: activeAccessoryBounds.minLeftArmDepthSpec!.dimensionsMm.depth,
+                                minOuterWidthMm: minAllowedMm,
+                                dimensionLabel: 'la profundidad del brazo izquierdo',
+                              });
+                            }
+                          : undefined
+                      }
+                      onChangeCm={(val) => handleUpdateCornerL({ newLeftDepth: val })}
+                    />
+
+                    <div className={`text-[10px] leading-snug rounded-lg px-2 py-1.5 border ${isLight ? 'bg-white border-slate-200 text-slate-600' : 'bg-white/5 border-white/10 text-slate-300'}`}>
+                      Ajusta cada brazo para empatar con muebles vecinos de distinta profundidad (ej. 60 cm y 40 cm).<br />
+                      <span className="font-mono font-bold">
+                        Vano puertas bi-fold: Der {leafRightMm} mm · Izq {leafLeftMm} mm
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1368,35 +2060,54 @@ export function KitchenModuleContextMenu({
 
           {/* DIMENSIONES DEL MÓDULO (PRECISIÓN MM Y TECLADO) */}
           <div className="flex flex-col gap-2.5">
+            {(() => {
+              const isCornerLMod = activeCabinet.variant === 'corner_l' || activeCabinet.variant === 'base_corner_l';
+              const cornerLLeftD = activeCabinet.cornerLeftDepth && activeCabinet.cornerLeftDepth > 0 ? activeCabinet.cornerLeftDepth : 60;
+              const cornerLRightD = activeCabinet.cornerRightDepth && activeCabinet.cornerRightDepth > 0 ? activeCabinet.cornerRightDepth : 60;
+              const cornerLMinW = Math.round((cornerLLeftD + 20) * 10) / 10;
+              const cornerLMaxW = Math.min(120, Math.round((cornerLLeftD + 55) * 10) / 10);
+              const cornerLMinD = Math.round((cornerLRightD + 20) * 10) / 10;
+              const cornerLMaxD = Math.min(120, Math.round((cornerLRightD + 55) * 10) / 10);
+
+              return (
+                <>
             {/* Ancho */}
             <DimensionMmControl
               isLight={isLight}
               label={
-                activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind'
+                isCornerLMod
+                  ? 'Largo Muro Fondo (Ancho Total)'
+                  : activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind'
                   ? 'Ancho Total Módulo (Ciego + Puerta)'
+                  : activeCabinet.isPeninsulaConnector
+                  ? 'Ancho (Proyección desde Muro)'
                   : activeCabinet.variant === 'tall_terminal_shelves'
                   ? 'Ancho (Largo Lateral / Cubre Muro)'
                   : 'Ancho'
               }
               valueCm={activeCabinet.width}
               minCm={
+                isCornerLMod ? cornerLMinW :
                 activeCabinet.variant === 'wall_hood_new_flow' ? 60 :
                 activeCabinet.variant === "spice_rack" ? 15 : 
                 activeCabinet.variant === 'tall_terminal_shelves' ? 40 :
                 activeCabinet.variant?.includes('wine_rack') ? 15 :
                 activeCabinet.variant?.startsWith('wall_corner_blind') ? 60 :
                 (activeCabinet.variant?.startsWith('corner_blind') ? 80 :
+                 activeCabinet.isPeninsulaConnector ? 55 :
                  ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors')
                   ? (countertopConfig.sinkModel === 'alfa_twoc_f5858a' && (!countertopConfig.sinkCabinetId || countertopConfig.sinkCabinetId === activeCabinet.id) ? 90 : 80)
                   : ((activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 80 : 30)))
               }
               maxCm={
+                isCornerLMod ? cornerLMaxW :
                 activeCabinet.variant === 'wall_hood_new_flow' ? 60 :
                 activeCabinet.variant === "spice_rack" ? 30 :
                 activeCabinet.variant === 'tall_terminal_shelves' ? 120 :
                 activeCabinet.variant?.includes('wine_rack') ? 65 :
                 activeCabinet.variant?.startsWith('wall_corner_blind') ? 100 :
                 activeCabinet.variant?.startsWith('corner_blind') ? 160 :
+                activeCabinet.isPeninsulaConnector ? 90 :
                 (activeCabinet.variant === '1_door' ||
                  activeCabinet.variant === '1_door_1_drawer' ||
                  activeCabinet.variant === 'tall_1_door' ||
@@ -1407,7 +2118,25 @@ export function KitchenModuleContextMenu({
                  activeCabinet.variant === 'tall_microwave_niche') ? 60 : 120
               }
               stepMm={1}
+              clampMinCm={activeAccessoryMinWidth ? activeAccessoryMinWidth.minWidthMm / 10 : undefined}
+              onMinLimitBlocked={
+                activeAccessoryMinWidth
+                  ? (_attemptedMm, minAllowedMm) => {
+                      setAccessoryWidthAlert({
+                        mode: 'reduce_blocked',
+                        accessoryName: activeAccessoryMinWidth.spec.shortLabel,
+                        accessoryWidthMm: activeAccessoryMinWidth.spec.dimensionsMm.width,
+                        minOuterWidthMm: minAllowedMm,
+                        dimensionLabel: isCornerLMod ? 'el largo del muro fondo' : undefined,
+                      });
+                    }
+                  : undefined
+              }
               onChangeCm={(val) => {
+                if (isCornerLMod) {
+                  handleUpdateCornerL({ newWidth: val });
+                  return;
+                }
                 if (activeCabinet.variant?.startsWith('corner_blind') || activeCabinet.variant === 'corner_blind') {
                   handleUpdateCornerBlind({ newTotalWidth: val });
                   return;
@@ -1428,19 +2157,78 @@ export function KitchenModuleContextMenu({
               minCm={activeCabinet.variant === 'wall_hood_new_flow' ? 55 : (activeCabinet.type === 'closet' || activeCabinet.type === 'tall' ? 140 : (activeCabinet.type === 'base' ? 70 : 30))}
               maxCm={activeCabinet.variant === 'wall_hood_new_flow' ? 95 : (activeCabinet.type === 'closet' ? 260 : (activeCabinet.type === 'tall' ? 240 : (activeCabinet.type === 'wall' ? 120 : 100)))}
               stepMm={1}
+              clampMinCm={activeAccessoryBounds.minHeightMm ? activeAccessoryBounds.minHeightMm / 10 : undefined}
+              onMinLimitBlocked={
+                activeAccessoryBounds.minHeightSpec
+                  ? (_attemptedMm, minAllowedMm) => {
+                      setAccessoryWidthAlert({
+                        mode: 'reduce_blocked',
+                        accessoryName: activeAccessoryBounds.minHeightSpec!.shortLabel,
+                        accessoryWidthMm: activeAccessoryBounds.minHeightSpec!.minInnerHeightMm,
+                        minOuterWidthMm: minAllowedMm,
+                        dimensionLabel: 'el alto total del mueble',
+                      });
+                    }
+                  : undefined
+              }
+              clampMaxCm={activeAccessoryBounds.maxHeightMm ? activeAccessoryBounds.maxHeightMm / 10 : undefined}
+              onMaxLimitBlocked={
+                activeAccessoryBounds.maxHeightSpec
+                  ? (_attemptedMm, maxAllowedMm) => {
+                      setAccessoryWidthAlert({
+                        mode: 'exceed_blocked',
+                        accessoryName: activeAccessoryBounds.maxHeightSpec!.shortLabel,
+                        accessoryWidthMm: activeAccessoryBounds.maxHeightSpec!.maxInnerHeightMm || activeAccessoryBounds.maxHeightSpec!.dimensionsMm.height,
+                        minOuterWidthMm: maxAllowedMm,
+                        dimensionLabel: 'el alto total del mueble',
+                      });
+                    }
+                  : undefined
+              }
               onChangeCm={(val) => updateCabinet(activeCabinet.id, { height: val })}
             />
 
             {/* Profundidad */}
             <DimensionMmControl
               isLight={isLight}
-              label={activeCabinet.variant === 'tall_terminal_shelves' ? 'Profundidad de Repisas (Saliente)' : 'Profundidad'}
+              label={
+                isCornerLMod
+                  ? 'Largo Muro Izquierdo (Prof. Total)'
+                  : activeCabinet.isPeninsulaConnector && activeCabinet.peninsulaConnectorMode !== 'corner_blind'
+                  ? 'Fondo (Ancho de Península)'
+                  : activeCabinet.variant === 'tall_terminal_shelves'
+                  ? 'Profundidad de Repisas (Saliente)'
+                  : 'Profundidad'
+              }
               valueCm={activeCabinet.depth}
-              minCm={activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))}
-              maxCm={activeCabinet.variant === 'wall_hood_new_flow' ? 40 : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80)))}
+              minCm={isCornerLMod ? cornerLMinD : (activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))))}
+              maxCm={isCornerLMod ? cornerLMaxD : (activeCabinet.variant === 'wall_hood_new_flow' ? 40 : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80))))}
               stepMm={1}
-              onChangeCm={(val) => updateCabinet(activeCabinet.id, { depth: val })}
+              clampMinCm={activeAccessoryBounds.minDepthMm ? activeAccessoryBounds.minDepthMm / 10 : undefined}
+              onMinLimitBlocked={
+                activeAccessoryBounds.minDepthSpec
+                  ? (_attemptedMm, minAllowedMm) => {
+                      setAccessoryWidthAlert({
+                        mode: 'reduce_blocked',
+                        accessoryName: activeAccessoryBounds.minDepthSpec!.shortLabel,
+                        accessoryWidthMm: activeAccessoryBounds.minDepthSpec!.dimensionsMm.width,
+                        minOuterWidthMm: minAllowedMm,
+                        dimensionLabel: isCornerLMod ? 'el largo del muro izquierdo' : 'la profundidad del mueble',
+                      });
+                    }
+                  : undefined
+              }
+              onChangeCm={(val) => {
+                if (isCornerLMod) {
+                  handleUpdateCornerL({ newDepth: val });
+                  return;
+                }
+                updateCabinet(activeCabinet.id, { depth: val });
+              }}
             />
+                </>
+              );
+            })()}
           </div>
 
           {/* CONFIGURACIÓN INFERIOR TORRE HORNO + MICRO */}
@@ -1581,7 +2369,15 @@ export function KitchenModuleContextMenu({
 
             {swingDoors.length === 1 && (() => {
               const singleDoor = swingDoors[0];
-              const currentSide = activeCabinet.doorHingeSides?.[singleDoor.id] ?? activeCabinet.hingeSide;
+              const isKidneyHingeLocked =
+                singleDoor.id === 'door-0' && hasBlindCornerKidneyAccessory(activeCabinet);
+              const lockedHingeSide = isKidneyHingeLocked
+                ? getRequiredBlindCornerDoorHingeSide(activeCabinet.variant)
+                : undefined;
+              const currentSide =
+                lockedHingeSide ??
+                activeCabinet.doorHingeSides?.[singleDoor.id] ??
+                activeCabinet.hingeSide;
               return (
                 <div className={`mb-3 rounded-xl border p-3 ${
                   isLight
@@ -1595,49 +2391,69 @@ export function KitchenModuleContextMenu({
                   <p className={`mb-3 text-[11px] ${
                     isLight ? 'text-slate-500' : 'text-zinc-400'
                   }`}>
-                    Selecciona dónde se instalarán las bisagras.
+                    {isKidneyHingeLocked
+                      ? 'Fijado automáticamente hacia el lado ciego para despejar la extracción del Riñón Starax sin colisión.'
+                      : 'Selecciona dónde se instalarán las bisagras.'}
                   </p>
 
                   <div className="grid grid-cols-2 gap-2">
-                    {(['left', 'right'] as const).map(side => (
-                      <button
-                        key={side}
-                        type="button"
-                        aria-pressed={currentSide === side}
-                        onClick={() => updateCabinet(
-                          activeCabinet.id,
-                          {
-                            hingeSide: side,
-                            doorHingeSides: {
-                              ...(activeCabinet.doorHingeSides || {}),
-                              [singleDoor.id]: side,
-                            },
+                    {(['left', 'right'] as const).map(side => {
+                      const isDisabledSide = isKidneyHingeLocked && side !== lockedHingeSide;
+                      return (
+                        <button
+                          key={side}
+                          type="button"
+                          disabled={isDisabledSide}
+                          aria-pressed={currentSide === side}
+                          title={
+                            isDisabledSide
+                              ? 'Incompatible con Riñón Extraíble Starax: colisionaría con las bandejas al extraerlas.'
+                              : undefined
                           }
-                        )}
-                        className={`rounded-lg border p-2 text-xs font-medium transition-colors ${
-                          currentSide === side
-                            ? 'border-emerald-500 bg-emerald-600 text-white'
-                            : isLight
-                              ? 'border-slate-300 bg-white text-slate-700'
-                              : 'border-white/20 bg-zinc-800 text-zinc-200'
-                        }`}
-                      >
-                        {side === 'left'
-                          ? 'Bisagras izquierda'
-                          : 'Bisagras derecha'}
-                      </button>
-                    ))}
+                          onClick={() => {
+                            if (isDisabledSide) return;
+                            updateCabinet(
+                              activeCabinet.id,
+                              {
+                                hingeSide: side,
+                                doorHingeSides: {
+                                  ...(activeCabinet.doorHingeSides || {}),
+                                  [singleDoor.id]: side,
+                                },
+                              }
+                            );
+                          }}
+                          className={`rounded-lg border p-2 text-xs font-medium transition-colors ${
+                            isDisabledSide
+                              ? isLight
+                                ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed opacity-60'
+                                : 'border-white/10 bg-zinc-900 text-zinc-600 cursor-not-allowed opacity-60'
+                              : currentSide === side
+                                ? 'border-emerald-500 bg-emerald-600 text-white'
+                                : isLight
+                                  ? 'border-slate-300 bg-white text-slate-700'
+                                  : 'border-white/20 bg-zinc-800 text-zinc-200'
+                          }`}
+                        >
+                          {side === 'left'
+                            ? 'Bisagras izquierda'
+                            : 'Bisagras derecha'}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <p className={`mt-2 text-[11px] ${
                     isLight ? 'text-slate-500' : 'text-zinc-400'
                   }`}>
-                    {currentSide
-                      ? 'Apertura configurada para este gabinete.'
-                      : 'Orientación aún no confirmada para CNC.'}
+                    {isKidneyHingeLocked
+                      ? `Bisagras bloqueadas a la ${lockedHingeSide === 'right' ? 'derecha' : 'izquierda'} (lado ciego · apertura ≥ 90°).`
+                      : currentSide
+                        ? 'Apertura configurada para este gabinete.'
+                        : 'Orientación aún no confirmada para CNC.'}
                   </p>
 
-                  {currentSide && (
+                  {currentSide && !isKidneyHingeLocked && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1806,14 +2622,14 @@ export function KitchenModuleContextMenu({
         )}
 
         {/* ACORDEÓN 3: VETA (GRANO) POR PIEZA */}
-        {hasInteractiveElements && (
+        {!isDecoration && grainInteractiveElements.length > 0 && (
           <AccordionSection
             id="grain"
             title="Orientación de Veta (Grano)"
             icon={ArrowUpDown}
             badge={
               <span className="font-mono text-orange-500 font-bold text-[10px]">
-                {interactiveElements.length} {interactiveElements.length === 1 ? 'Pieza' : 'Piezas'}
+                {grainInteractiveElements.length} {grainInteractiveElements.length === 1 ? 'Pieza' : 'Piezas'}
               </span>
             }
             isOpen={openSections.grain}
@@ -1821,7 +2637,7 @@ export function KitchenModuleContextMenu({
             isLight={isLight}
           >
             <div className="flex flex-col gap-1">
-              {interactiveElements.map((el) => {
+              {grainInteractiveElements.map((el) => {
                 const grain = getGrain(el.id);
                 return (
                   <div 
@@ -2153,6 +2969,294 @@ export function KitchenModuleContextMenu({
             </div>
           );
         })()}
+          </AccordionSection>
+        )}
+
+        {/* ACORDEÓN 4B: ACCESORIOS INTERIORES DEL MÓDULO (ESCALABLE POR TIPO DE GABINETE) */}
+        {!isDecoration && compatibleAccessories.length > 0 && (
+          <AccordionSection
+            id="accessories"
+            title="Accesorios"
+            icon={PackagePlus}
+            badge={
+              activeCompatibleAccessoriesCount > 0 ? (
+                <span className={`font-mono font-bold text-[10px] px-1.5 py-0.5 rounded ${
+                  isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-400'
+                }`}>
+                  {activeCompatibleAccessoriesCount} activo{activeCompatibleAccessoriesCount > 1 ? 's' : ''}
+                </span>
+              ) : (
+                <span className="font-mono text-orange-500 font-bold text-[10px]">
+                  {compatibleAccessories.length} disp.
+                </span>
+              )
+            }
+            isOpen={openSections.accessories}
+            onToggle={() => toggleSection('accessories')}
+            isLight={isLight}
+          >
+            <div className="flex flex-col gap-2.5">
+              <p className={`text-[10px] leading-snug ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                Selecciona los accesorios interiores compatibles con este mueble.
+              </p>
+
+              {compatibleAccessories.map((acc) => {
+                const isInstalled = hasCabinetAccessory(activeCabinet, acc.id);
+                const fit = validateAccessoryFitForCabinet(
+                  acc,
+                  activeCabinet,
+                  globalStore.thickness || 1.8,
+                  currentSocleHeightCm
+                );
+                const supplyMatch = adminSupplies.find(
+                  (s) => s.id === acc.supplyId || s.code.toUpperCase() === acc.sku.toUpperCase()
+                );
+                const effectivePrice = supplyMatch ? getEffectiveSupplyPrice(supplyMatch) : acc.priceClp;
+                const isAccOpen = acc.openElementKey ? isElementOpen(acc.openElementKey) : false;
+
+                if (acc.compactCard) {
+                  return (
+                    <div
+                      key={acc.id}
+                      className={`flex flex-col gap-2 p-2.5 rounded-xl border transition-all ${
+                        isInstalled
+                          ? isLight
+                            ? 'bg-emerald-50/70 border-emerald-300 shadow-xs'
+                            : 'bg-emerald-500/10 border-emerald-500/40'
+                          : isLight
+                            ? 'bg-slate-50 border-slate-200'
+                            : 'bg-[#1c1c1f] border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className={`min-w-0 flex-1 text-xs font-bold leading-tight ${
+                          isLight ? 'text-slate-900' : 'text-white'
+                        }`}>
+                          {acc.shortLabel}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAccessory(acc)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                            isInstalled
+                              ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
+                              : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
+                          }`}
+                        >
+                          {isInstalled ? (
+                            <>
+                              <Check size={11} strokeWidth={2.5} />
+                              Instalado
+                            </>
+                          ) : (
+                            <>
+                              <PlusCircle size={11} />
+                              Agregar
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {isInstalled && acc.openElementKey && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isBlindCornerKidneyAccessoryId(acc.id) && !isAccOpen && !isElementOpen('door-0')) {
+                              setOpenElement(activeCabinet.id, 'door-0', true);
+                            }
+                            toggleElementOpen(acc.openElementKey!);
+                          }}
+                          className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
+                            isAccOpen
+                              ? isLight
+                                ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
+                                : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
+                              : isLight
+                                ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
+                                : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
+                          }`}
+                        >
+                          {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
+                          {isAccOpen
+                            ? (acc.openActionLabels?.close || 'Volver Rotonda a Posición')
+                            : (acc.openActionLabels?.open || 'Rotar Rotonda 270° en 3D')}
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={acc.id}
+                    className={`flex flex-col gap-2 p-2.5 rounded-xl border transition-all ${
+                      isInstalled
+                        ? isLight
+                          ? 'bg-emerald-50/70 border-emerald-300 shadow-xs'
+                          : 'bg-emerald-500/10 border-emerald-500/40'
+                        : isLight
+                          ? 'bg-slate-50 border-slate-200'
+                          : 'bg-[#1c1c1f] border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                          <span className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded ${
+                            isLight ? 'bg-orange-100 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                          }`}>
+                            {acc.supplier}
+                          </span>
+                          <span className={`text-[9px] font-mono font-semibold ${
+                            isLight ? 'text-slate-500' : 'text-zinc-400'
+                          }`}>
+                            SKU: {acc.sku}
+                          </span>
+                        </div>
+                        <div className={`text-xs font-bold leading-tight ${
+                          isLight ? 'text-slate-900' : 'text-white'
+                        }`}>
+                          {acc.shortLabel}
+                        </div>
+                        <div className={`text-[10px] leading-snug mt-0.5 ${
+                          isLight ? 'text-slate-500' : 'text-zinc-400'
+                        }`}>
+                          {acc.name}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <span className={`font-mono text-xs font-extrabold ${
+                          isLight ? 'text-slate-900' : 'text-orange-400'
+                        }`}>
+                          ${effectivePrice.toLocaleString('es-CL')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAccessory(acc)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
+                            isInstalled
+                              ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
+                              : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
+                          }`}
+                        >
+                          {isInstalled ? (
+                            <>
+                              <Check size={11} strokeWidth={2.5} />
+                              Instalado
+                            </>
+                          ) : (
+                            <>
+                              <PlusCircle size={11} />
+                              Agregar
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className={`flex flex-wrap items-center gap-1.5 text-[9px] font-mono ${
+                      isLight ? 'text-slate-600' : 'text-zinc-400'
+                    }`}>
+                      {acc.recommendedMinArmDepthMm !== undefined || acc.maxInnerHeightMm !== undefined ? (
+                        <>
+                          <span className={`px-1.5 py-0.5 rounded border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
+                          }`}>
+                            Módulo mín.: {acc.recommendedMinOuterWidthMm}×{acc.recommendedMinOuterDepthMm ?? acc.recommendedMinOuterWidthMm} mm · Brazo ≥ {acc.recommendedMinArmDepthMm ?? 500} mm
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
+                          }`}>
+                            Alto int.: {acc.minInnerHeightMm}–{acc.maxInnerHeightMm} mm (actual {fit.innerHeightMm} mm)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className={`px-1.5 py-0.5 rounded border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
+                          }`}>
+                            Mín. int.: {acc.minInnerWidthMm}×{acc.minInnerDepthMm}×{acc.minInnerHeightMm} mm
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
+                          }`}>
+                            Actual: {fit.innerWidthMm}×{fit.innerDepthMm}×{fit.innerHeightMm} mm
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {!fit.fits ? (
+                      <div className={`flex items-start gap-1.5 p-2 rounded-lg border text-[10px] leading-snug ${
+                        isLight
+                          ? 'bg-amber-50 border-amber-300 text-amber-800'
+                          : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                      }`}>
+                        <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-bold">Medidas fuera de ficha técnica:</span>
+                          {fit.issues.map((issue, idx) => (
+                            <span key={idx}>• {issue}</span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className={`text-[10px] flex items-center gap-1.5 ${
+                        isLight ? 'text-emerald-700' : 'text-emerald-400'
+                      }`}>
+                        <Check size={12} className="shrink-0" />
+                        <span>{acc.compatibleMessage || 'Dimensiones interiores compatibles para instalación en piso.'}</span>
+                      </div>
+                    )}
+
+                    {isInstalled && (
+                      <div className={`flex flex-col gap-1.5 pt-1.5 border-t ${
+                        isLight ? 'border-emerald-200' : 'border-emerald-500/20'
+                      }`}>
+                        <div className={`text-[9.5px] leading-snug ${
+                          isLight ? 'text-slate-600' : 'text-zinc-300'
+                        }`}>
+                          {acc.installedSummaryLines && acc.installedSummaryLines.length > 0 ? (
+                            acc.installedSummaryLines.map((line, idx) => (
+                              <React.Fragment key={idx}>
+                                {idx > 0 && <br />}
+                                • {line}
+                              </React.Fragment>
+                            ))
+                          ) : (
+                            <>
+                              • Repisas interiores ajustadas a <strong>0</strong> (despeje H={acc.minInnerHeightMm} mm).<br />
+                              • CNC Piso: 6 perforaciones guía {acc.cncFloorDrilling?.screwSpec || 'M4×25'} en lado opuesto a bisagras ({activeCabinet.hingeSide === 'right' ? 'izquierdo' : 'derecho'}).
+                            </>
+                          )}
+                        </div>
+                        {acc.openElementKey && (
+                          <button
+                            type="button"
+                            onClick={() => toggleElementOpen(acc.openElementKey!)}
+                            className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
+                              isAccOpen
+                                ? isLight
+                                  ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
+                                  : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
+                                : isLight
+                                  ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
+                                  : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
+                            }`}
+                          >
+                            {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
+                            {isAccOpen
+                              ? (acc.openActionLabels?.close || 'Retraer Basurero en 3D')
+                              : (acc.openActionLabels?.open || 'Extraer Basurero en 3D')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </AccordionSection>
         )}
 
@@ -3526,6 +4630,112 @@ export function KitchenModuleContextMenu({
                   type="button"
                   onClick={() => setModuleStockAlert(null)}
                   className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl cursor-pointer transition-all shadow-md shadow-red-500/20"
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Advertencia de Ancho Mínimo por Accesorio Incorporado (ej. Basurero) */}
+        {accessoryWidthAlert && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200">
+            <div className={`max-w-md w-full p-5 rounded-2xl border shadow-2xl space-y-4 ${
+              isLight ? 'bg-white border-amber-300 text-slate-800' : 'bg-zinc-900 border-amber-500/50 text-white'
+            }`}>
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 bg-amber-500/20 text-amber-500 rounded-xl shrink-0 mt-0.5 border border-amber-500/30">
+                  <AlertTriangle size={24} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className={`text-sm font-bold uppercase tracking-wider ${
+                      isLight ? 'text-amber-700' : 'text-amber-400'
+                    }`}>
+                      {accessoryWidthAlert.mode === 'reduce_blocked'
+                        ? 'Medida Mínima Alcanzada'
+                        : accessoryWidthAlert.mode === 'exceed_blocked'
+                          ? 'Medida Máxima Alcanzada'
+                          : 'Medidas Incompatibles para Accesorio'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setAccessoryWidthAlert(null)}
+                      className={`p-1 rounded-lg cursor-pointer ${
+                        isLight ? 'text-slate-400 hover:text-slate-700' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <p className={`text-xs mt-1.5 leading-relaxed ${
+                    isLight ? 'text-slate-600' : 'text-zinc-300'
+                  }`}>
+                    {accessoryWidthAlert.mode === 'reduce_blocked' ? (
+                      <>
+                        No se puede reducir más {accessoryWidthAlert.dimensionLabel || 'el ancho del mueble'} porque tiene incorporado{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.accessoryName}
+                        </strong>{' '}
+                        (medida de ficha técnica{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>{accessoryWidthAlert.accessoryWidthMm} mm</strong>). El mínimo permitido para este módulo es{' '}
+                        <strong className={isLight ? 'text-amber-700' : 'text-amber-400'}>
+                          {accessoryWidthAlert.minOuterWidthMm} mm
+                        </strong>
+                        . Para reducirlo aún más, primero retira el accesorio en la sección de Accesorios.
+                      </>
+                    ) : accessoryWidthAlert.mode === 'exceed_blocked' ? (
+                      <>
+                        No se puede aumentar más {accessoryWidthAlert.dimensionLabel || 'el alto total del mueble'} porque tiene incorporado{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.accessoryName}
+                        </strong>{' '}
+                        (altura interior máxima de eje{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>{accessoryWidthAlert.accessoryWidthMm} mm</strong>). El máximo permitido para este módulo es{' '}
+                        <strong className={isLight ? 'text-amber-700' : 'text-amber-400'}>
+                          {accessoryWidthAlert.minOuterWidthMm} mm
+                        </strong>
+                        . Para aumentarlo aún más, primero retira el accesorio en la sección de Accesorios.
+                      </>
+                    ) : accessoryWidthAlert.issues && accessoryWidthAlert.issues.length > 0 ? (
+                      <>
+                        No se puede incorporar{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.accessoryName}
+                        </strong>{' '}
+                        porque las medidas actuales del módulo no cumplen la ficha técnica:
+                        <span className="block mt-1.5 space-y-0.5">
+                          {accessoryWidthAlert.issues.map((issue, idx) => (
+                            <span key={idx} className="block">• {issue}</span>
+                          ))}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        No se puede incorporar{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.accessoryName}
+                        </strong>{' '}
+                        (ancho físico fijo de <strong className={isLight ? 'text-slate-900' : 'text-white'}>{accessoryWidthAlert.accessoryWidthMm} mm</strong>) porque el ancho actual del mueble es{' '}
+                        <strong className={isLight ? 'text-slate-900' : 'text-white'}>
+                          {accessoryWidthAlert.currentWidthMm} mm
+                        </strong>
+                        . Aumenta el ancho del módulo a al menos{' '}
+                        <strong className={isLight ? 'text-amber-700' : 'text-amber-400'}>
+                          {accessoryWidthAlert.minOuterWidthMm} mm
+                        </strong>{' '}
+                        para poder instalarlo.
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAccessoryWidthAlert(null)}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-extrabold text-xs uppercase tracking-wider rounded-xl cursor-pointer transition-all shadow-md shadow-amber-500/20"
                 >
                   Entendido
                 </button>

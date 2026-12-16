@@ -9,8 +9,83 @@ import { getWallInwardNormal } from '../../utils/kitchenCollision';
 import { ArchitecturalDoor } from './ArchitecturalDoor';
 import { ArchitecturalWindow } from './ArchitecturalWindow';
 import { getWallLabel } from '../../utils/roomGeometry';
+import {
+  RibbedCladdingSpec,
+  createRibbedPbrTextureBundle,
+  resolveRibbedCladdingSpec,
+} from '../../utils/ribbedCladdingTextures';
 
-export function Wall({ id, start, end, thickness, height, isInterior, index }: WallType & { id?: string; index?: number }) {
+interface RibbedWallSegment {
+  key: string;
+  centerY: number;
+  centerZ: number;
+  height: number;
+  length: number;
+  xOffsetCm: number;
+}
+
+function RibbedWallSegmentMesh({
+  spec,
+  localX,
+  panelThickCm,
+  segment,
+}: {
+  spec: RibbedCladdingSpec;
+  localX: number;
+  panelThickCm: number;
+  segment: RibbedWallSegment;
+}) {
+  const bundle = useMemo(
+    () => createRibbedPbrTextureBundle(spec, segment.length, segment.height, segment.xOffsetCm),
+    [spec, segment.length, segment.height, segment.xOffsetCm]
+  );
+
+  useEffect(() => {
+    return () => {
+      bundle?.dispose();
+    };
+  }, [bundle]);
+
+  const materials = useMemo(() => {
+    const faceMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: bundle?.map || null,
+      normalMap: bundle?.normalMap || null,
+      normalScale: bundle?.normalScale || new THREE.Vector2(1.4, 1.4),
+      roughnessMap: bundle?.roughnessMap || null,
+      roughness: 1.0,
+      metalness: 0.04,
+    });
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: spec.baseColor,
+      roughness: spec.roughnessSlat,
+      metalness: 0.04,
+    });
+    // BoxGeometry material order: +X, -X, +Y, -Y, +Z, -Z
+    return [faceMat, faceMat, edgeMat, edgeMat, edgeMat, edgeMat];
+  }, [bundle, spec.baseColor, spec.roughnessSlat]);
+
+  useEffect(() => {
+    return () => {
+      const unique = new Set(materials);
+      unique.forEach((m) => m.dispose());
+    };
+  }, [materials]);
+
+  return (
+    <mesh
+      name="wallRibbedCladding"
+      position={[localX, segment.centerY, segment.centerZ]}
+      material={materials}
+      castShadow
+      receiveShadow
+    >
+      <boxGeometry args={[panelThickCm, segment.height, segment.length]} />
+    </mesh>
+  );
+}
+
+export function Wall({ id, start, end, thickness, height, isInterior, index, onPlacePointerDown }: WallType & { id?: string; index?: number; onPlacePointerDown?: (e: any) => void }) {
    const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
    const cx = (start[0] + end[0]) / 2;
    const cz = (start[1] + end[1]) / 2;
@@ -30,6 +105,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
    const toolMode = useKitchenStore((s) => s.toolMode);
    const spaceDecoration = useKitchenStore((s) => s.spaceDecoration);
    const supplies = useAdminStore((s) => s.supplies);
+   const adminTextures = useAdminStore((s) => s.textures);
    const activeDecoWallId = useKitchenStore((s) => s.activeDecoWallId);
    const setActiveDecoWallId = useKitchenStore((s) => s.setActiveDecoWallId);
    const isWallDecoTabOpen = useKitchenStore((s) => s.isWallDecoTabOpen);
@@ -61,6 +137,10 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
    }, [wallDeco, supplies]);
 
    const effectiveDecoImage = wallDeco?.imageUrl || activeSupply?.imageUrl;
+   const ribbedSpec = useMemo(
+      () => resolveRibbedCladdingSpec(wallDeco?.textureId || wallDeco?.supplyId || effectiveDecoImage, adminTextures),
+      [wallDeco?.textureId, wallDeco?.supplyId, effectiveDecoImage, adminTextures]
+   );
    const isHexOrColor = Boolean(
       effectiveDecoImage &&
       (effectiveDecoImage.startsWith('#') || effectiveDecoImage.startsWith('rgb'))
@@ -69,7 +149,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
    const [wallTexture, setWallTexture] = useState<THREE.Texture | null>(null);
 
    useEffect(() => {
-      if (!effectiveDecoImage || isHexOrColor) {
+      if (!effectiveDecoImage || isHexOrColor || ribbedSpec) {
          if (wallTexture) {
             wallTexture.dispose();
             setWallTexture(null);
@@ -101,11 +181,11 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
       return () => {
          isMounted = false;
       };
-   }, [effectiveDecoImage, isHexOrColor, length, height]);
+   }, [effectiveDecoImage, isHexOrColor, ribbedSpec, length, height]);
 
    const wall3DColor = wallTexture
       ? '#ffffff'
-      : (isHexOrColor && effectiveDecoImage ? effectiveDecoImage : wallColor);
+      : (isHexOrColor && effectiveDecoImage && !ribbedSpec ? effectiveDecoImage : wallColor);
 
    // Cálculo de índice y letra normalizada del muro (A, B, C, D, E...)
    const wallIndex = useMemo(() => {
@@ -330,6 +410,105 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
       return getWallInwardNormal(start[0], start[1], end[0], end[1], poly);
    }, [start, end, roomConfig]);
 
+   // Segmentación del paño de revestimiento ripado vertical (completo o 1 tramo parcial con posición libre)
+   const ribbedCladdingData = useMemo(() => {
+      if (!ribbedSpec || length < 1) return null;
+
+      const inwardSign = (-(end[1] - start[1]) * inwardNormal[0] + (end[0] - start[0]) * inwardNormal[1]) >= 0 ? 1 : -1;
+      const panelThickCm = Math.max(0.8, ribbedSpec.thicknessMm / 10);
+      const localX = inwardSign * (thickness / 2 + panelThickCm / 2 + 0.05);
+
+      const isPartial = wallDeco?.coverageMode === 'partial';
+      const coverWidthCm = isPartial
+         ? Math.max(10, Math.min(length, wallDeco?.sectionWidthCm ?? length))
+         : length;
+      const maxOffsetCm = Math.max(0, length - coverWidthCm);
+      const offsetCm = isPartial
+         ? Math.max(0, Math.min(maxOffsetCm, wallDeco?.sectionOffsetCm ?? 0))
+         : 0;
+
+      // Convertir offset desde la izquierda (mirando el muro desde el interior) a intervalo en Z local
+      const rangeZMin = inwardSign >= 0
+         ? length / 2 - offsetCm - coverWidthCm
+         : -length / 2 + offsetCm;
+      const rangeZMax = rangeZMin + coverWidthCm;
+
+      const sortedOpenings = [...wallOpenings]
+         .map((el) => {
+            const centerZ = -(el.offset || 0);
+            const halfW = el.width / 2;
+            return {
+               el,
+               zStart: Math.max(rangeZMin, centerZ - halfW),
+               zEnd: Math.min(rangeZMax, centerZ + halfW),
+               elev: el.elevation || 0,
+               openingH: el.height,
+            };
+         })
+         .filter((op) => op.zEnd > op.zStart + 0.1)
+         .sort((a, b) => a.zStart - b.zStart);
+
+      const segments: RibbedWallSegment[] = [];
+      let cursorZ = rangeZMin;
+
+      sortedOpenings.forEach((op, idx) => {
+         if (op.zStart > cursorZ + 0.1) {
+            const segLen = op.zStart - cursorZ;
+            segments.push({
+               key: `rib-solid-${idx}`,
+               centerY: 0,
+               centerZ: cursorZ + segLen / 2,
+               height,
+               length: segLen,
+               xOffsetCm: cursorZ - rangeZMin,
+            });
+         }
+
+         const opStart = Math.max(cursorZ, op.zStart);
+         const opLen = op.zEnd - opStart;
+         if (opLen > 0.1) {
+            const opCenterZ = (opStart + op.zEnd) / 2;
+            if (op.el.type === 'window' && op.elev > 0.1) {
+               segments.push({
+                  key: `rib-under-${idx}`,
+                  centerY: -height / 2 + op.elev / 2,
+                  centerZ: opCenterZ,
+                  height: op.elev,
+                  length: opLen,
+                  xOffsetCm: opStart - rangeZMin,
+               });
+            }
+            const topSpace = height - (op.elev + op.openingH);
+            if (topSpace > 0.1) {
+               segments.push({
+                  key: `rib-over-${idx}`,
+                  centerY: height / 2 - topSpace / 2,
+                  centerZ: opCenterZ,
+                  height: topSpace,
+                  length: opLen,
+                  xOffsetCm: opStart - rangeZMin,
+               });
+            }
+         }
+
+         cursorZ = Math.max(cursorZ, op.zEnd);
+      });
+
+      if (cursorZ < rangeZMax - 0.1) {
+         const segLen = rangeZMax - cursorZ;
+         segments.push({
+            key: 'rib-tail',
+            centerY: 0,
+            centerZ: cursorZ + segLen / 2,
+            height,
+            length: segLen,
+            xOffsetCm: cursorZ - rangeZMin,
+         });
+      }
+
+      return { localX, panelThickCm, segments };
+   }, [ribbedSpec, length, height, thickness, start, end, inwardNormal, wallDeco?.coverageMode, wallDeco?.sectionWidthCm, wallDeco?.sectionOffsetCm, wallOpenings]);
+
    // Ocultación dinámica inteligente (Camera Occlusion / Cutaway Wall)
    useFrame(({ camera }) => {
       if (!wallBodyRef.current) return;
@@ -338,10 +517,15 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
          wallBodyRef.current.visible = true;
          if (isInteriorWall) {
             wallBodyRef.current.traverse((child: any) => {
-               if (child.isMesh && child.material && !child.material.wireframe) {
-                  child.material.transparent = false;
-                  child.material.opacity = 1.0;
-                  child.material.depthWrite = true;
+               if (child.isMesh && child.material) {
+                  const mats = Array.isArray(child.material) ? child.material : [child.material];
+                  mats.forEach((mat: any) => {
+                     if (mat && !mat.wireframe) {
+                        mat.transparent = false;
+                        mat.opacity = 1.0;
+                        mat.depthWrite = true;
+                     }
+                  });
                }
             });
          }
@@ -366,17 +550,25 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
          // pasa a modo transparente (opacity: 0.25) para que los muebles apoyados se entiendan claramente
          const isOccluding = dot <= -2;
          wallBodyRef.current.traverse((child: any) => {
-            if (child.isMesh && child.material && !child.material.wireframe) {
-               if (isOccluding) {
-                  child.material.transparent = true;
-                  child.material.opacity = 0.25;
-                  child.material.depthWrite = false;
-                  child.castShadow = false;
-               } else {
-                  child.material.transparent = false;
-                  child.material.opacity = 1.0;
-                  child.material.depthWrite = true;
-                  child.castShadow = true;
+            if (child.isMesh && child.material) {
+               const mats = Array.isArray(child.material) ? child.material : [child.material];
+               let updated = false;
+               mats.forEach((mat: any) => {
+                  if (mat && !mat.wireframe) {
+                     updated = true;
+                     if (isOccluding) {
+                        mat.transparent = true;
+                        mat.opacity = 0.25;
+                        mat.depthWrite = false;
+                     } else {
+                        mat.transparent = false;
+                        mat.opacity = 1.0;
+                        mat.depthWrite = true;
+                     }
+                  }
+               });
+               if (updated) {
+                  child.castShadow = !isOccluding;
                }
             }
          });
@@ -388,10 +580,28 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
        <group 
          ref={wallBodyRef} 
          name="wallBodyGroup"
+         userData={{
+           isKitchenWallBody: true,
+           isInteriorWall,
+           wallCenterX: cx,
+           wallCenterZ: cz,
+           inwardNormal,
+         }}
          onPointerDown={(e) => {
            if (e.button === 0) {
              pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
-             if (isInteriorWall && id && (toolMode === 'select' || toolMode === 'move_active')) {
+             if (toolMode.startsWith('place_arch_') || (toolMode === 'move_active' && activeArchElementId)) {
+               if (onPlacePointerDown) {
+                 onPlacePointerDown(e);
+               }
+               return;
+             }
+             if (
+               isInteriorWall &&
+               id &&
+               (toolMode === 'select' ||
+                 (toolMode === 'move_active' && !activeArchElementId && !useKitchenStore.getState().activeCabinetId))
+             ) {
                e.stopPropagation();
                setActiveWall(id);
                setDraggingWallId(id);
@@ -440,6 +650,21 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
            </group>
          )}
 
+         {/* Revestimiento Tableado Ripado / Micro Ripado vertical en cara interior (completo o tramo parcial) */}
+         {viewMode !== '2d' && ribbedSpec && ribbedCladdingData && (
+           <group name="wallRibbedCladdingGroup">
+             {ribbedCladdingData.segments.map((seg) => (
+               <RibbedWallSegmentMesh
+                 key={seg.key}
+                 spec={ribbedSpec}
+                 localX={ribbedCladdingData.localX}
+                 panelThickCm={ribbedCladdingData.panelThickCm}
+                 segment={seg}
+               />
+             ))}
+           </group>
+         )}
+
          {/* Visual outline and bounding highlight when wall is selected */}
          {(isWallSelected || isHighlightedInDeco) && (
            <group position={[0, 0, visualCenterZ]}>
@@ -458,18 +683,27 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
          const zLocal = el.offset !== undefined ? -el.offset : 0;
          const elDepth = el.type === 'pillar' ? (el.depth ?? thickness) : thickness;
          const inwardSign = (-(end[1] - start[1]) * inwardNormal[0] + (end[0] - start[0]) * inwardNormal[1]) >= 0 ? 1 : -1;
-         const pillarZ = el.type === 'pillar' ? (inwardSign * (elDepth - thickness) / 2) : 0;
+         // Anclar el pilar exactamente desde la cara interior del muro (thickness/2) hacia adentro (elDepth)
+         const pillarLocalX = el.type === 'pillar' ? (inwardSign * (thickness / 2 + elDepth / 2)) : 0;
 
          return (
            <group
              key={el.id}
-             position={[pillarZ, yLocal, zLocal]}
+             position={[pillarLocalX, yLocal, zLocal]}
              rotation={[0, Math.PI / 2, 0]}
              onClick={(e) => {
+               if (toolMode.startsWith('place_') || toolMode === 'move_active') return;
                e.stopPropagation();
                setActiveArchElement(el.id);
              }}
              onPointerDown={(e) => {
+               if (toolMode.startsWith('place_') || toolMode === 'move_active') {
+                 if (e.button === 0 && (toolMode.startsWith('place_arch_') || (toolMode === 'move_active' && activeArchElementId))) {
+                   onPlacePointerDown?.(e);
+                 }
+                 return;
+               }
+               if (e.button !== 0) return;
                e.stopPropagation();
                if (e.nativeEvent && e.nativeEvent.stopImmediatePropagation) {
                  e.nativeEvent.stopImmediatePropagation();
@@ -502,7 +736,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
 
              {el.type === 'pillar' && (
                <group name="archRealPillar">
-                 <mesh castShadow receiveShadow position={[0, 0, pillarZ]}>
+                 <mesh castShadow receiveShadow position={[0, 0, 0]}>
                    <boxGeometry args={[el.width, el.height, elDepth]} />
                    <meshStandardMaterial color={wallColor || '#cbd5e1'} roughness={0.7} metalness={0.05} />
                    <Edges scale={1} threshold={15} color={isSelected ? '#0284c7' : '#64748b'} />
@@ -510,7 +744,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
 
                   {/* Representacion 2D de Pilar: Aspa estructural en X */}
                   {viewMode === "2d" && (
-                    <group renderOrder={1005} position={[0, el.height / 2 + 2, pillarZ]}>
+                    <group renderOrder={1005} position={[0, el.height / 2 + 2, 0]}>
                       <Line points={[[-el.width / 2, 0, -elDepth / 2], [el.width / 2, 0, elDepth / 2]]} color="#64748b" lineWidth={1.5} depthTest={false} material-toneMapped={false} />
                       <Line points={[[-el.width / 2, 0, elDepth / 2], [el.width / 2, 0, -elDepth / 2]]} color="#64748b" lineWidth={1.5} depthTest={false} material-toneMapped={false} />
                     </group>
@@ -519,7 +753,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
              )}
 
              {isSelected && (
-               <group position={[0, -el.height / 2 + 0.5, pillarZ]}>
+               <group position={[0, -el.height / 2 + 0.5, 0]}>
                  <mesh position={[0, 0, (elDepth + 1.6) / 2]}>
                    <boxGeometry args={[el.width + 2, 0.4, 0.8]} />
                    <meshBasicMaterial color="#0284c7" />
@@ -602,7 +836,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
 
              {/* Letra principal normalizada del muro (A, B, C, D...) */}
              <Text 
-               position={[0, isThisDecoWallSelected ? 2.5 : 2, 0.05]} 
+               position={[0, 0, 0.05]} 
                fontSize={isThisDecoWallSelected ? 10.5 : 8.5} 
                color={isThisDecoWallSelected ? '#000000' : '#ffffff'} 
                anchorX="center" 
@@ -615,21 +849,6 @@ export function Wall({ id, start, end, thickness, height, isInterior, index }: W
                renderOrder={1005}
              >
                {wallLabel}
-             </Text>
-
-             {/* Subtítulo indicando número de muro */}
-             <Text 
-               position={[0, isThisDecoWallSelected ? -5.5 : -4.5, 0.05]} 
-               fontSize={isThisDecoWallSelected ? 4.4 : 3.6} 
-               color={isThisDecoWallSelected ? '#18181b' : '#94a3b8'} 
-               anchorX="center" 
-               anchorY="middle" 
-               fontWeight="bold" 
-               material-depthTest={false} 
-               material-toneMapped={false} 
-               renderOrder={1005}
-             >
-               {`MURO ${wallIndex + 1}`}
              </Text>
            </Billboard>
          </group>

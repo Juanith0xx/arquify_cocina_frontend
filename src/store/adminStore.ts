@@ -8,6 +8,7 @@ import {
   saveCloudTexture,
   deleteCloudTexture,
 } from '../utils/texturesApiService';
+import { MASISA_RIBBED_CLADDING_SPECS, getRibbedPreviewUrl, extractRibbedIdFromString } from '../utils/ribbedCladdingTextures';
 
 export type ProjectType = 'closet' | 'kitchen' | 'special' | 'hpl-bathroom' | 'office' | 'chair';
 export type ProjectStatus = 'designed' | 'quoted' | 'sold' | 'in_production';
@@ -112,7 +113,7 @@ export interface CustomTextureItem {
   name: string;
   code: string;
   brand: string;
-  category: 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles';
+  category: 'maderas' | 'solidos' | 'hpl_autor' | 'piedras_marmoles' | 'cubiertas_madera' | 'revestimientos_ripados';
   finish: string;
   sheetFormat: string;
   priceM2Clp: number;
@@ -132,6 +133,11 @@ export interface CustomTextureItem {
   thicknessMm?: number;
   sheetWidthM?: number;
   sheetHeightM?: number;
+  // Metadatos técnicos adicionales (paneles de madera maciza / finger-joint)
+  weightKg?: number;
+  materialSpecies?: string;
+  style?: string;
+  characteristics?: string;
   // Stock disponible en inventario (planchas / unidades)
   stock?: number;
   // Campos de Ofertas Promocionales
@@ -746,6 +752,80 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     stockRef: 150,
     notes: 'Cierre lateral hermético hacia muro estructural'
   },
+  {
+    id: 'dph-basurero-40l-db20as',
+    category: 'herrajes',
+    name: 'BASURERO RECICLAJE 2 CONTENEDORES EXTRAÍBLES (40 LITROS)',
+    code: 'DB20AS',
+    spec: 'Basurero extraíble 40L (2×20L) con correderas telescópicas y fijación a piso para puerta con bisagras. Medidas mín. interior 335×480×420 mm (módulo ≥ 400 mm). Valor c/IVA $53.900',
+    unit: 'Unid.',
+    priceClp: 53900,
+    providerNetPriceClp: 45294,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 50,
+    notes: 'Proveedor DPH · SKU DB20AS · Incluye 6 tornillos M4×25 para fijación a piso · Valor con IVA incluido'
+  },
+
+  {
+    id: 'dph-rotonda-esquinera-270-antracita',
+    category: 'herrajes',
+    name: 'ROTONDA ESQUINERA ANTRACITA 270° (2 BANDEJAS GIRATORIAS)',
+    code: 'ROT270-ANT',
+    spec: 'Rotonda esquinera giratoria 270° con eje central regulable en altura (560–790 mm) y 2 bandejas independientes en acero y MDF color antracita (hasta 12 kg/bandeja, reversible). Módulo mín. 800×800×600 mm, prof. brazo ≥ 500 mm. Valor c/IVA $76.950',
+    unit: 'Unid.',
+    priceClp: 76950,
+    providerNetPriceClp: 64664,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 30,
+    notes: 'Proveedor DPH · Ref. ROT270-ANT · Incluye 2 cestas, tubo largo y corto de acero, 2 piezas plásticas, 2 pasadores largos, posicionador y 10 tornillos autorroscantes · Valor con IVA incluido'
+  },
+
+  {
+    id: 'dph-rotonda-esquinera-270-cromada',
+    category: 'herrajes',
+    name: 'ROTONDA ESQUINERA CROMADA 270° (2 BANDEJAS GIRATORIAS)',
+    code: 'ROT270-CRO',
+    spec: 'Rotonda esquinera giratoria 270° con eje central regulable en altura (560–790 mm) y 2 bandejas independientes en acero cromado (Ø 710 mm, hasta 12 kg/bandeja, reversible). Módulo mín. 800×800×600 mm, prof. brazo ≥ 500 mm. Valor c/IVA $38.600',
+    unit: 'Unid.',
+    priceClp: 38600,
+    providerNetPriceClp: 32437,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 30,
+    notes: 'Proveedor DPH · Ref. ROT270-CRO · 2 bandejas giratorias de acero cromado Ø 710 mm con eje central regulable 560–790 mm · Valor con IVA incluido'
+  },
+
+  {
+    id: 'dph-rinon-esquinero-ciego-45-izq-antracita',
+    category: 'herrajes',
+    name: 'ESQUINERO EXTRAÍBLE TIPO RIÑÓN ANTRACITA PUERTA 45 CM (APERTURA IZQUIERDA)',
+    code: 'STX-RIN45-IZQ',
+    spec: 'Esquinero ciego tipo riñón Starax (Turquía) color antracita apertura izquierda para puerta ≥ 450 mm. 2 bandejas independientes con cierre suave, altura regulable en perfil acanalado (20 kg/estante). Mecanismo 850×475×600 mm (interior mín. 864×520×600 mm). Valor c/IVA $179.990',
+    unit: 'Unid.',
+    priceClp: 179990,
+    providerNetPriceClp: 151252,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 20,
+    notes: 'Proveedor DPH / Starax · Ref. STX-RIN45-IZQ · Apertura izquierda (Sol-Left, ciego derecho) · Garantía 3 años · Incluye rieles A (26mm) y B (76mm) · Valor con IVA incluido'
+  },
+
+  {
+    id: 'dph-rinon-esquinero-ciego-45-der-antracita',
+    category: 'herrajes',
+    name: 'ESQUINERO EXTRAÍBLE TIPO RIÑÓN ANTRACITA PUERTA 45 CM (APERTURA DERECHA)',
+    code: 'STX-RIN45-DER',
+    spec: 'Esquinero ciego tipo riñón Starax (Turquía) color antracita apertura derecha para puerta ≥ 450 mm. 2 bandejas independientes con cierre suave, altura regulable en perfil acanalado (20 kg/estante). Mecanismo 850×475×600 mm (interior mín. 864×520×600 mm). Valor c/IVA $179.990',
+    unit: 'Unid.',
+    priceClp: 179990,
+    providerNetPriceClp: 151252,
+    supplier: 'DPH',
+    providerId: 'prov-dph',
+    stockRef: 20,
+    notes: 'Proveedor DPH / Starax · Ref. STX-RIN45-DER · Apertura derecha (Sağ-Right, ciego izquierdo) · Garantía 3 años · Incluye rieles A (26mm) y B (76mm) · Valor con IVA incluido'
+  },
 
   // Cubiertas y Marmolería Qstone / SYSPROTEC (Cuarzos & Sinterizados Oficiales)
   {
@@ -1156,6 +1236,20 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     supplier: 'Sika Chile',
     stockRef: 180,
     notes: 'Barrera de agua y vapor en solera basal'
+  },
+
+  // --- FIJACIÓN CUBIERTA AUXILIAR DE MADERA ---
+  {
+    id: 'angulo-fijacion-cubierta-aux',
+    category: 'herrajes',
+    name: 'Ángulo Metálico de Fijación Cubierta Auxiliar (Acero Negro)',
+    code: 'HER-ANG-CAUX-NEG',
+    spec: 'Escuadra estructural en L acero negro mate perforado/ranurado para fijación inferior de cubierta 32mm a mueble base o isla',
+    unit: 'Unid.',
+    priceClp: 6900,
+    supplier: 'Herrajes Estructurales',
+    stockRef: 120,
+    notes: 'Instalación inferior oculta contra costado/respaldo del mueble con tornillos a tablero 32mm y mueble'
   },
 
   // --- TIRADORES Y MANILLAS DE CATÁLOGO ---
@@ -2445,7 +2539,69 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
   }
 ];
 
+const DEFAULT_RIBBED_CLADDING_TEXTURES: CustomTextureItem[] = MASISA_RIBBED_CLADDING_SPECS.map((spec) => {
+  const preview = getRibbedPreviewUrl(spec.id);
+  const priceM2 = Math.round(spec.priceBoxClp / spec.boxCoverageM2);
+  return {
+    id: spec.id,
+    name: spec.name,
+    code: spec.code,
+    brand: spec.brand,
+    category: 'revestimientos_ripados',
+    finish: spec.finish,
+    sheetFormat: `${spec.panelWidthMm}x${spec.panelHeightMm} mm · Caja ${spec.unitsPerBox} unid. (${spec.boxCoverageM2.toFixed(2)} m²)`,
+    thicknessMm: spec.thicknessMm,
+    sheetWidthM: Number((spec.lateralAdvanceMm / 1000).toFixed(3)),
+    sheetHeightM: Number((spec.panelHeightMm / 1000).toFixed(2)),
+    materialSpecies: spec.substrate,
+    style: `${spec.line} · Unión ${spec.unionType}`,
+    characteristics: `Revestimiento vertical (${spec.slatWidthMm}/${spec.grooveWidthMm} mm) · Avance lateral ${spec.lateralAdvanceMm} mm · ${spec.weightInfo} · Solo muros y placa exterior de isla/península`,
+    priceM2Clp: priceM2,
+    priceSheetClp: spec.priceBoxClp,
+    url: preview,
+    previewUrl: preview,
+    active: true,
+    createdAt: '2026-12-14',
+    approvalStatus: 'approved',
+    providerId: 'prov-masisa',
+    providerName: 'Masisa Chile',
+    commissionPercentage: 15,
+    providerNetPriceClp: Math.round(spec.priceBoxClp * 0.85),
+    stock: 40,
+  };
+});
+
 export const DEFAULT_CUSTOM_TEXTURES: CustomTextureItem[] = [
+  ...DEFAULT_RIBBED_CLADDING_TEXTURES,
+  {
+    id: 'tex-ignis-terra-lenga-32',
+    name: 'Panel Lenga Natural EGP Finger 32mm',
+    code: 'PANELFJD3210002400',
+    brand: 'Ignis Terra',
+    category: 'cubiertas_madera',
+    finish: 'Crudo · Lijado ambas caras grado 100 (corte sierra escuadradora doble)',
+    sheetFormat: '1.00 x 2.40 m (2.40 m²)',
+    thicknessMm: 32,
+    sheetWidthM: 1.0,
+    sheetHeightM: 2.4,
+    weightKg: 45,
+    materialSpecies: 'Lenga',
+    style: 'Natural EGP FINGER (Encolado de canto y de punta)',
+    characteristics:
+      'Panel que incorpora piezas con mayor presencia de tonalidades café, además, nudos cerrados, nudos abiertos retapados por una cara y otras naturalidades propias de la madera',
+    priceM2Clp: 116792,
+    priceSheetClp: 280300,
+    url: '/textures/ignis-terra-lenga-finger.jpg',
+    previewUrl: '/textures/ignis-terra-lenga-finger.jpg',
+    active: true,
+    createdAt: '2026-12-10',
+    approvalStatus: 'approved',
+    providerId: 'prov-ignis-terra',
+    providerName: 'Ignis Terra',
+    commissionPercentage: 15,
+    providerNetPriceClp: 238255,
+    stock: 20
+  },
   {
     id: 'tex-abet-2831',
     name: 'Broccato 2831',
@@ -2708,6 +2864,28 @@ export const DEFAULT_CUSTOM_TEXTURES: CustomTextureItem[] = [
 
 export const DEFAULT_PROVIDERS: ProviderItem[] = [
   {
+    id: 'prov-dph',
+    name: 'DPH',
+    rut: '',
+    email: 'contacto@dph.cl',
+    phone: '',
+    address: 'Chile',
+    commissionPercentage: 15,
+    active: true,
+    createdAt: '2026-12-11'
+  },
+  {
+    id: 'prov-ignis-terra',
+    name: 'Ignis Terra',
+    rut: '',
+    email: 'contacto@ignisterra.cl',
+    phone: '',
+    address: 'Chile',
+    commissionPercentage: 15,
+    active: true,
+    createdAt: '2026-12-10'
+  },
+  {
     id: 'prov-masisa',
     name: 'Masisa Chile',
     rut: '96.540.120-K',
@@ -2774,12 +2952,15 @@ export function textureToSupplyItem(tex: CustomTextureItem): SupplyItem {
     tex.brand?.toLowerCase().includes('qstone') ||
     tex.brand?.toLowerCase().includes('sysprotec');
   const isHpl = tex.category === 'hpl_autor' || tex.brand?.toLowerCase().includes('abet');
-  const category: SupplyCategory = isStone ? 'cubiertas_qstone' : 'melamina';
+  const isWoodCountertop = tex.category === 'cubiertas_madera' || tex.brand?.toLowerCase().includes('ignis terra');
+  const isRibbedCladding = tex.category === 'revestimientos_ripados';
+  const ribbedSpec = isRibbedCladding ? MASISA_RIBBED_CLADDING_SPECS.find((s) => s.id === tex.id) : undefined;
+  const category: SupplyCategory = isStone ? 'cubiertas_qstone' : isWoodCountertop ? 'madera' : isRibbedCladding ? 'muros' : 'melamina';
 
   const thicknessStr = tex.thicknessMm ? `${tex.thicknessMm}mm ` : '';
   const unit = isStone
     ? 'm²'
-    : isHpl
+    : isRibbedCladding ? `Caja (${ribbedSpec ? `${ribbedSpec.boxCoverageM2.toFixed(2)} m²` : '4 unid.'})` : isHpl
     ? 'Plancha (3.96 m²)'
     : tex.sheetFormat
     ? `Plancha (${tex.sheetFormat})`
@@ -2789,7 +2970,7 @@ export function textureToSupplyItem(tex: CustomTextureItem): SupplyItem {
     ? tex.priceM2Clp || Math.round((tex.priceSheetClp || 280000) / 3.965)
     : tex.priceSheetClp || 45000;
 
-  const displayName = `${tex.name} ${thicknessStr}${tex.sheetFormat ? `(${tex.sheetFormat})` : ''}`.replace(/\s+/g, ' ').trim();
+  const displayName = isRibbedCladding ? `${tex.brand ? `${tex.brand} ` : ''}${tex.name}`.replace(/\s+/g, ' ').trim() : `${tex.name} ${thicknessStr}${tex.sheetFormat ? `(${tex.sheetFormat})` : ''}`.replace(/\s+/g, ' ').trim();
 
   return {
     id: `sup-${tex.id}`,
@@ -2802,7 +2983,8 @@ export function textureToSupplyItem(tex: CustomTextureItem): SupplyItem {
     supplier: tex.providerName || tex.brand || 'Proveedor Registrado',
     stockRef: tex.stock ?? 50,
     providerId: tex.providerId,
-    notes: `Decorativo 3D sincronizado automáticamente`,
+    notes: isRibbedCladding ? `Revestimiento ripado vertical (${tex.characteristics || tex.finish || 'Masisa'})` : `Decorativo 3D sincronizado automáticamente`,
+    ...(isRibbedCladding ? { unitFormat: 'caja' as SupplyUnitFormat, coveragePerUnitM2: ribbedSpec?.boxCoverageM2 ?? (tex.thicknessMm === 15 ? 1.56 : 2.16), imageUrl: (ribbedSpec && (!tex.previewUrl || tex.previewUrl === '#CCCCCC' || tex.previewUrl === tex.id)) ? getRibbedPreviewUrl(ribbedSpec.id) : (tex.previewUrl || tex.url) } : {}),
     isOfferActive: tex.isOfferActive,
     offerDiscountPercent: tex.offerDiscountPercent,
     offerPriceClp: tex.offerPriceClp,
@@ -2828,6 +3010,9 @@ export function mergeTexturesIntoSupplies(baseSupplies: SupplyItem[], textures: 
         spec: generated.spec,
         unit: generated.unit,
         category: generated.category,
+        unitFormat: generated.unitFormat ?? existing.unitFormat,
+        coveragePerUnitM2: generated.coveragePerUnitM2 ?? existing.coveragePerUnitM2,
+        imageUrl: generated.imageUrl ?? existing.imageUrl,
         isOfferActive: generated.isOfferActive ?? existing.isOfferActive,
         offerDiscountPercent: generated.offerDiscountPercent ?? existing.offerDiscountPercent,
         offerPriceClp: generated.offerPriceClp ?? existing.offerPriceClp,
@@ -2870,6 +3055,22 @@ const DEMO_PROJECT_IDS = new Set([
   'proj-chair-parametric-01',
 ]);
 
+const RIBBED_SPEC_IDS = new Set(MASISA_RIBBED_CLADDING_SPECS.map((s) => s.id));
+
+function restoreRibbedTextureUrls(tex: CustomTextureItem): CustomTextureItem {
+  if (!RIBBED_SPEC_IDS.has(tex.id)) return tex;
+  const fallbackPreview = getRibbedPreviewUrl(tex.id);
+  const isCorruptedOrCompact = (v?: string) =>
+    !v ||
+    v === '#CCCCCC' ||
+    v === tex.id ||
+    (!v.startsWith('data:image/svg+xml') && !v.startsWith('http') && !v.startsWith('/'));
+  const nextUrl = isCorruptedOrCompact(tex.url) ? fallbackPreview : tex.url;
+  const nextPreview = isCorruptedOrCompact(tex.previewUrl) ? nextUrl : tex.previewUrl;
+  if (nextUrl === tex.url && nextPreview === tex.previewUrl) return tex;
+  return { ...tex, url: nextUrl, previewUrl: nextPreview };
+}
+
 const getInitialState = () => {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -2884,14 +3085,16 @@ const getInitialState = () => {
           const def = map.get(t.id);
           map.set(t.id, def ? { ...def, ...t } : t);
         });
-        return Array.from(map.values()).map((t) => ({
-          ...t,
-          providerName:
-            t.providerName?.includes('Provelcar') && t.providerName?.includes('Abet')
-              ? 'Abet Laminati'
-              : t.providerName,
-          approvalStatus: t.approvalStatus || 'approved'
-        }));
+        return Array.from(map.values()).map((t) =>
+          restoreRibbedTextureUrls({
+            ...t,
+            providerName:
+              t.providerName?.includes('Provelcar') && t.providerName?.includes('Abet')
+                ? 'Abet Laminati'
+                : t.providerName,
+            approvalStatus: t.approvalStatus || 'approved'
+          })
+        );
       })();
 
       const parsedSupplies: SupplyItem[] = (() => {
@@ -2997,6 +3200,8 @@ const getInitialState = () => {
 
 function sanitizeStringForStorage(val: string | undefined, maxLen = 4000): string {
   if (!val) return '';
+  const ribbedId = extractRibbedIdFromString(val);
+  if (ribbedId) return ribbedId;
   if (val.startsWith('data:image') || val.length > maxLen) {
     if (val.startsWith('#')) return val;
     return '#CCCCCC';
@@ -3007,8 +3212,12 @@ function sanitizeStringForStorage(val: string | undefined, maxLen = 4000): strin
 function sanitizeObjectForStorage(obj: any, depth = 0): any {
   if (depth > 5) return undefined;
   if (!obj || typeof obj !== 'object') {
-    if (typeof obj === 'string' && (obj.startsWith('data:image') || obj.length > 4000)) {
-      return '#CCCCCC';
+    if (typeof obj === 'string') {
+      const ribbedId = extractRibbedIdFromString(obj);
+      if (ribbedId) return ribbedId;
+      if (obj.startsWith('data:image') || obj.length > 4000) {
+        return '#CCCCCC';
+      }
     }
     return obj;
   }
@@ -3227,7 +3436,7 @@ function syncTexturesTo3DStores(textures: CustomTextureItem[]) {
     const closetStore = useClosetStore.getState();
     if (closetStore && typeof closetStore.setCustomTextures === 'function') {
       const approvedNonStone = textures
-        .filter((t) => t.active && (t.approvalStatus === 'approved' || !t.approvalStatus) && !isStoneTextureItem(t) && t.url)
+        .filter((t) => t.active && (t.approvalStatus === 'approved' || !t.approvalStatus) && !isStoneTextureItem(t) && t.category !== 'cubiertas_madera' && t.category !== 'revestimientos_ripados' && t.url)
         .map((t) => ({ id: t.id, name: t.name, url: t.url }));
       closetStore.setCustomTextures(approvedNonStone);
     }
@@ -4210,7 +4419,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         .map((t) => {
           cloudIds.add(t.id);
           const def = defaultMap.get(t.id);
-          return def ? { ...def, ...t } : t;
+          return restoreRibbedTextureUrls(def ? { ...def, ...t } : t);
         });
 
       const remainingDefaults = DEFAULT_CUSTOM_TEXTURES.filter((t) => !cloudIds.has(t.id));

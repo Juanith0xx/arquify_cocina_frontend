@@ -1,6 +1,6 @@
 import { useAdminStore } from '../store/adminStore';
-import { useKitchenStore, CabinetType, GolaSystem, getCabinetLabel } from '../store/kitchenStore';
-import { getCabinetSpecsFromTool } from './kitchenCollision';
+import { useKitchenStore, CabinetType, GolaSystem, getCabinetLabel, WallDecorationItem } from '../store/kitchenStore';
+import { getCabinetSpecsFromTool, detectPeninsulaWings } from './kitchenCollision';
 import { WALL_COLOR_OPTIONS, FLOOR_TYPE_OPTIONS } from './kitchenMaterials';
 import {
   isCabinetWithDoors,
@@ -17,7 +17,14 @@ import {
 } from '../types/countertop';
 import { HANDLE_CATALOG, HandleModelId, HandleFinish } from '../types/handle';
 import { MEP_TYPE_CONFIGS, MEP_PRESETS, MepType, MepPresetType } from '../types/mep';
+import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
+import { getAvailableRunsForAuxCountertop } from './auxiliaryCountertopGeometry';
 import { analyzeRoomWalls, calculatePolygonArea } from './roomGeometry';
+import {
+  MASISA_RIBBED_CLADDING_SPECS,
+  getRibbedPreviewUrl,
+  resolveRibbedCladdingSpec,
+} from './ribbedCladdingTextures';
 
 export interface AiModuleCatalogEntry {
   tool: string;
@@ -59,10 +66,37 @@ export interface AiCountertopEntry {
   finish: string;
 }
 
+export interface AiAuxiliaryWoodCountertopEntry {
+  id: string;
+  name: string;
+  brand: string;
+  code: string;
+  species: string;
+  thicknessMm: number;
+  panelWidthCm: number;
+  panelLengthCm: number;
+  finish: string;
+}
+
+export interface AiRibbedCladdingEntry {
+  id: string;
+  name: string;
+  brand: string;
+  code: string;
+  profile: 'ripado_pintado' | 'ripado' | 'micro_ripado';
+  thicknessMm: number;
+  finish: string;
+  boxCoverageM2: number;
+  priceBoxClp: number;
+  url: string;
+}
+
 export interface AiCatalogSnapshot {
   modules: AiModuleCatalogEntry[];
   boardTextures: AiBoardTextureEntry[];
   countertops: AiCountertopEntry[];
+  auxiliaryWoodCountertops: AiAuxiliaryWoodCountertopEntry[];
+  ribbedCladdings: AiRibbedCladdingEntry[];
   sinks: Array<{ id: SinkModelId; name: string; bowls: number; minCabinetWidthCm: number }>;
   cooktops: Array<{ id: CooktopModelId; name: string; burners: number; minCabinetWidthCm: number }>;
   handles: Array<{
@@ -95,6 +129,7 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_base_cooktop_3_drawers', category: 'base', name: 'Base Encimera (3 Cajones, 1° Fijo)', variant: 'base_cooktop_3_drawers', defaultWidth: 80, minWidth: 80, maxWidth: 120, defaultHeight: 80, minHeight: 70, maxHeight: 100, defaultDepth: 60, minDepth: 55, maxDepth: 80, notes: 'Mínimo normativo 80cm (90cm para encimera FDV 90 de 5 platos)' },
   { tool: 'place_base_corner_blind', category: 'base', name: 'Base Esquinero Ciego', variant: 'corner_blind_right', defaultWidth: 110, minWidth: 95, maxWidth: 140, defaultHeight: 80, minHeight: 70, maxHeight: 100, defaultDepth: 60, minDepth: 55, maxDepth: 80, notes: 'Usar en esquinas de cocinas en L o U' },
   { tool: 'place_base_corner_l', category: 'base', name: 'Base Esquinero en L (90x90)', variant: 'corner_l', defaultWidth: 90, minWidth: 90, maxWidth: 90, defaultHeight: 80, minHeight: 70, maxHeight: 100, defaultDepth: 90, minDepth: 90, maxDepth: 90, fixedWidth: true, notes: 'MEDIDA FIJA 90x90cm en esquinas de cocinas en L o U' },
+  { tool: 'place_base_peninsula_connector', category: 'base', name: 'Conexión Base Península', variant: 'peninsula_connector', defaultWidth: 60, minWidth: 55, maxWidth: 90, defaultHeight: 80, minHeight: 70, maxHeight: 100, defaultDepth: 60, minDepth: 55, maxDepth: 80, notes: 'Arranque de península conectado a corrida base o muro. Modos: exterior_door (puerta al lado barra), exterior_open (nicho abierto al lado barra) o corner_blind (esquinero ciego 80-160cm).' },
 
   // Aéreos / Murales
   { tool: 'place_wall_1_door', category: 'wall', name: 'Aéreo 1 Puerta', variant: 'wall_1_door', defaultWidth: 60, minWidth: 30, maxWidth: 60, defaultHeight: 70, minHeight: 30, maxHeight: 120, defaultDepth: 35, minDepth: 25, maxDepth: 45, notes: 'Máximo 60cm' },
@@ -117,6 +152,7 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_tall_microwave_niche', category: 'tall', name: 'Torre Nicho Microondas', variant: 'tall_microwave_niche', defaultWidth: 60, minWidth: 60, maxWidth: 60, defaultHeight: 215, minHeight: 190, maxHeight: 240, defaultDepth: 60, minDepth: 55, maxDepth: 70, fixedWidth: true, notes: 'ANCHO FIJO 60cm' },
   { tool: 'place_tall_inner_drawers', category: 'tall', name: 'Torre Cajones Interiores', variant: 'tall_inner_drawers', defaultWidth: 60, minWidth: 45, maxWidth: 60, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 60, minDepth: 50, maxDepth: 80, notes: 'Máximo 60cm' },
   { tool: 'place_tall_open', category: 'tall', name: 'Torre Repisas a la Vista', variant: 'tall_open', defaultWidth: 60, minWidth: 40, maxWidth: 80, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 60, minDepth: 35, maxDepth: 70 },
+  { tool: 'place_tall_terminal_shelves', category: 'tall', name: 'Torre Terminal Repisas Abiertas', variant: 'tall_terminal_shelves', defaultWidth: 60, minWidth: 40, maxWidth: 120, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 25, minDepth: 15, maxDepth: 50, notes: 'Módulo terminal de repisas abiertas que se adosa lateralmente al costado de una despensa o torre (fondo 15-50cm)' },
   { tool: 'place_tall_wine_rack', category: 'tall', name: 'Torre Botellero', variant: 'tall_wine_rack', defaultWidth: 30, minWidth: 20, maxWidth: 40, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 60, minDepth: 40, maxDepth: 70 },
 
   // Islas
@@ -144,6 +180,7 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_deco_stove', category: 'decoration', name: 'Cocina Libre FDV 90', variant: 'deco_stove', defaultWidth: 90, minWidth: 90, maxWidth: 90, defaultHeight: 90, minHeight: 90, maxHeight: 90, defaultDepth: 60, minDepth: 60, maxDepth: 60, fixedWidth: true, fixedDimensions: true, notes: 'MEDIDAS FIJAS 90x90x60cm' },
   { tool: 'place_deco_hood', category: 'decoration', name: 'Campana Mural FDV Conic 90', variant: 'deco_hood', defaultWidth: 89.8, minWidth: 89.8, maxWidth: 89.8, defaultHeight: 70, minHeight: 70, maxHeight: 70, defaultDepth: 50, minDepth: 50, maxDepth: 50, fixedWidth: true, fixedDimensions: true, notes: 'MEDIDAS FIJAS 90x70x50cm (centrar sobre cocina/encimera)' },
   { tool: 'place_deco_plant', category: 'decoration', name: 'Planta Interior Decorativa', variant: 'deco_plant', defaultWidth: 40, minWidth: 40, maxWidth: 40, defaultHeight: 95, minHeight: 95, maxHeight: 95, defaultDepth: 40, minDepth: 40, maxDepth: 40, fixedWidth: true, fixedDimensions: true },
+  { tool: 'place_deco_barstool', category: 'decoration', name: 'Piso Barra Decorativo', variant: 'deco_barstool', defaultWidth: 48, minWidth: 48, maxWidth: 48, defaultHeight: 89, minHeight: 89, maxHeight: 89, defaultDepth: 46.5, minDepth: 46.5, maxDepth: 46.5, fixedWidth: true, fixedDimensions: true, notes: 'MEDIDAS FIJAS 48x89x46.5cm (ubicación libre en piso; frente asiento +Z, respaldo -Z; ideal junto a barra/isla/península/cubierta auxiliar)' },
 ];
 
 const DEFAULT_FALLBACK_TEXTURES: AiBoardTextureEntry[] = [
@@ -151,7 +188,12 @@ const DEFAULT_FALLBACK_TEXTURES: AiBoardTextureEntry[] = [
   { id: 'def_mas_negro_18', name: 'Masisa Negro', brand: 'Masisa', category: 'solidos', finish: 'Mate', thicknessMm: 18, material: 'melamina', url: '#171717', stock: 50 },
 ];
 
-export function findCatalogEntryForCabinet(cab: Pick<CabinetType, 'type' | 'variant'>): AiModuleCatalogEntry | undefined {
+export function findCatalogEntryForCabinet(
+  cab: Pick<CabinetType, 'type' | 'variant' | 'isPeninsulaConnector'>
+): AiModuleCatalogEntry | undefined {
+  if (cab.isPeninsulaConnector) {
+    return AI_ALLOWED_MODULES.find((m) => m.tool === 'place_base_peninsula_connector');
+  }
   const v = (cab.variant || '').toLowerCase();
   const byTypeAndVariant = AI_ALLOWED_MODULES.find(
     (m) =>
@@ -184,7 +226,9 @@ export function getApprovedBoardTextures(): AiBoardTextureEntry[] {
       b.includes('qstone') ||
       b.includes('sysprotec');
     const isCountertopHpl = t.thicknessMm === 8 || n.includes('cubierta') || cat === 'cubiertas_hpl';
-    if (isStone || isCountertopHpl) continue;
+    const isAuxWood = cat === 'cubiertas_madera';
+    const isRibbedCladding = cat === 'revestimientos_ripados';
+    if (isStone || isCountertopHpl || isAuxWood || isRibbedCladding) continue;
 
     const url = t.url || t.previewUrl || '#CCCCCC';
     const isHpl =
@@ -214,9 +258,173 @@ export function getApprovedBoardTextures(): AiBoardTextureEntry[] {
   return filtered.length > 0 ? filtered : DEFAULT_FALLBACK_TEXTURES;
 }
 
+export function getApprovedAuxWoodCountertops(): AiAuxiliaryWoodCountertopEntry[] {
+  const adminTextures = useAdminStore.getState().textures || [];
+  const approved = adminTextures.filter(
+    (t) =>
+      t.category === 'cubiertas_madera' &&
+      t.active &&
+      (t.approvalStatus === 'approved' || !t.approvalStatus)
+  );
+  if (approved.length > 0) {
+    return approved.map((t) => ({
+      id: t.id,
+      name: t.name,
+      brand: t.brand || t.providerName || IGNIS_TERRA_LENGA_SPECS.providerName,
+      code: t.code || IGNIS_TERRA_LENGA_SPECS.code,
+      species: t.materialSpecies || IGNIS_TERRA_LENGA_SPECS.species,
+      thicknessMm: t.thicknessMm || IGNIS_TERRA_LENGA_SPECS.thicknessMm,
+      panelWidthCm: t.sheetWidthM ? Math.round(t.sheetWidthM * 100) : 100,
+      panelLengthCm: t.sheetHeightM ? Math.round(t.sheetHeightM * 100) : 240,
+      finish: t.finish || IGNIS_TERRA_LENGA_SPECS.finish,
+    }));
+  }
+  return [
+    {
+      id: IGNIS_TERRA_LENGA_SPECS.textureId,
+      name: IGNIS_TERRA_LENGA_SPECS.name,
+      brand: IGNIS_TERRA_LENGA_SPECS.providerName,
+      code: IGNIS_TERRA_LENGA_SPECS.code,
+      species: IGNIS_TERRA_LENGA_SPECS.species,
+      thicknessMm: IGNIS_TERRA_LENGA_SPECS.thicknessMm,
+      panelWidthCm: 100,
+      panelLengthCm: 240,
+      finish: IGNIS_TERRA_LENGA_SPECS.finish,
+    },
+  ];
+}
+
+export function resolveApprovedAuxWoodCountertop(idOrName?: string): {
+  material: AiAuxiliaryWoodCountertopEntry;
+  wasFallback: boolean;
+} {
+  const catalog = getApprovedAuxWoodCountertops();
+  if (!idOrName || !idOrName.trim()) {
+    return { material: catalog[0], wasFallback: false };
+  }
+  const q = idOrName.trim().toLowerCase();
+  const exact = catalog.find(
+    (m) =>
+      m.id.toLowerCase() === q ||
+      m.code.toLowerCase() === q ||
+      m.name.toLowerCase() === q
+  );
+  if (exact) return { material: exact, wasFallback: false };
+
+  const partial = catalog.find(
+    (m) =>
+      m.name.toLowerCase().includes(q) ||
+      m.species.toLowerCase().includes(q) ||
+      m.brand.toLowerCase().includes(q) ||
+      q.includes(m.species.toLowerCase()) ||
+      q.includes('lenga')
+  );
+  if (partial) return { material: partial, wasFallback: false };
+
+  return { material: catalog[0], wasFallback: true };
+}
+
+export function getApprovedRibbedCladdings(): AiRibbedCladdingEntry[] {
+  const adminTextures = useAdminStore.getState().textures || [];
+  const approved = adminTextures.filter(
+    (t) =>
+      t.category === 'revestimientos_ripados' &&
+      t.active &&
+      (t.approvalStatus === 'approved' || !t.approvalStatus)
+  );
+  if (approved.length > 0) {
+    return approved.map((t) => {
+      const spec = resolveRibbedCladdingSpec(t.id, adminTextures) || resolveRibbedCladdingSpec(t.url, adminTextures);
+      const fullName = t.name.toLowerCase().includes((t.brand || '').toLowerCase())
+        ? t.name
+        : `${t.brand ? t.brand + ' ' : ''}${t.name}`;
+      return {
+        id: t.id,
+        name: fullName.trim(),
+        brand: t.brand || t.providerName || 'Masisa',
+        code: t.code || spec?.code || t.id,
+        profile: spec?.profile || 'ripado',
+        thicknessMm: t.thicknessMm || spec?.thicknessMm || 12,
+        finish: t.finish || spec?.finish || 'Revestimiento Ripado Vertical',
+        boxCoverageM2: spec?.boxCoverageM2 || (t.thicknessMm === 15 ? 1.56 : 2.16),
+        priceBoxClp: t.priceSheetClp || spec?.priceBoxClp || 59900,
+        url: t.url || t.previewUrl || (spec ? getRibbedPreviewUrl(spec.id) : ''),
+      };
+    });
+  }
+  return MASISA_RIBBED_CLADDING_SPECS.map((spec) => ({
+    id: spec.id,
+    name: `${spec.brand} ${spec.name}`,
+    brand: spec.brand,
+    code: spec.code,
+    profile: spec.profile,
+    thicknessMm: spec.thicknessMm,
+    finish: spec.finish,
+    boxCoverageM2: spec.boxCoverageM2,
+    priceBoxClp: spec.priceBoxClp,
+    url: getRibbedPreviewUrl(spec.id),
+  }));
+}
+
+export function resolveApprovedRibbedCladding(
+  idOrName?: string,
+  requireExplicitMatch = false
+): { cladding: AiRibbedCladdingEntry; wasFallback: boolean } | null {
+  const catalog = getApprovedRibbedCladdings();
+  if (catalog.length === 0) return null;
+  if (!idOrName || !idOrName.trim()) {
+    return requireExplicitMatch ? null : { cladding: catalog[0], wasFallback: false };
+  }
+
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+
+  const q = normalize(idOrName);
+  const exact = catalog.find(
+    (c) =>
+      normalize(c.id) === q ||
+      normalize(c.code) === q ||
+      normalize(c.name) === q
+  );
+  if (exact) return { cladding: exact, wasFallback: false };
+
+  // Puntuación por palabras clave (ej. "micro ripado bosco", "ripado carvalo", "verde glaciar", "pacifico", "gris grafito")
+  const tokens = q.split(/[\s,_\-\/]+/).filter((w) => w.length >= 2);
+  let best: { item: AiRibbedCladdingEntry; score: number } | null = null;
+  for (const item of catalog) {
+    const hay = normalize(`${item.id} ${item.code} ${item.name} ${item.finish} ${item.profile}`);
+    let score = 0;
+    if (hay.includes(q)) score += 10;
+    for (const tok of tokens) {
+      if (hay.includes(tok)) {
+        score += tok === 'micro' || tok === 'pintado' || tok === 'carvalo' || tok === 'bosco' || tok === 'glaciar' || tok === 'pacifico' || tok === 'grafito' || tok === 'blanco' ? 4 : 1;
+      }
+    }
+    if (q.includes('micro') && item.profile === 'micro_ripado') score += 5;
+    if (!q.includes('micro') && q.includes('ripado') && item.profile !== 'micro_ripado') score += 1;
+    if (q.includes('pintado') && item.profile === 'ripado_pintado') score += 4;
+    if (score > 0 && (!best || score > best.score)) {
+      best = { item, score };
+    }
+  }
+
+  if (best && (!requireExplicitMatch || best.score >= 4)) {
+    return { cladding: best.item, wasFallback: false };
+  }
+
+  if (requireExplicitMatch) return null;
+  return { cladding: catalog[0], wasFallback: true };
+}
+
 export function buildAiCatalogSnapshot(): AiCatalogSnapshot {
   const kitchenState = useKitchenStore.getState();
   const boardTextures = getApprovedBoardTextures();
+  const auxiliaryWoodCountertops = getApprovedAuxWoodCountertops();
+  const ribbedCladdings = getApprovedRibbedCladdings();
   const activeQstone = (kitchenState.qstoneCatalog?.length ? kitchenState.qstoneCatalog : DEFAULT_QSTONE_CATALOG).filter(
     (q) => q.active !== false
   );
@@ -232,6 +440,8 @@ export function buildAiCatalogSnapshot(): AiCatalogSnapshot {
       colorHex: q.colorHex,
       finish: q.finish,
     })),
+    auxiliaryWoodCountertops,
+    ribbedCladdings,
     sinks: Object.values(QSTONE_SINKS)
       .filter((s): s is NonNullable<typeof s> => Boolean(s))
       .map((s) => ({
@@ -538,6 +748,20 @@ export function buildCurrentKitchenStateSummary() {
   const activeZones = sessionDetectedZones.length > 0 ? sessionDetectedZones : [];
 
   const islandCabs = (s.cabinets || []).filter((c) => c.type === 'island');
+  const peninsulaWings = detectPeninsulaWings(s.cabinets || []);
+  const peninsulaWingIds = new Set<string>();
+  peninsulaWings.forEach((w) => w.wingCabinetIds.forEach((id) => peninsulaWingIds.add(id)));
+  const peninsulasSummary = peninsulaWings.map((w) => {
+    const wingCabs = (s.cabinets || []).filter((c) => w.wingCabinetIds.has(c.id));
+    const wingLengthCm = Math.round(wingCabs.reduce((sum, c) => sum + (Number(c.width) || 0), 0));
+    return {
+      connectorId: w.connector.id,
+      connectorMode: w.frame.mode,
+      backSide: w.frame.backSide,
+      wingCabinetIds: Array.from(w.wingCabinetIds),
+      wingLengthCm,
+    };
+  });
   const islandDepths = islandCabs.map((c) => Number(c.depth) || 60);
   const islandMinDepthCm = islandDepths.length > 0 ? Math.min(...islandDepths) : 60;
   const islandMaxCabDepthCm = islandDepths.length > 0 ? Math.max(...islandDepths) : 60;
@@ -555,9 +779,58 @@ export function buildCurrentKitchenStateSummary() {
     30;
   const islandMaxSideDepthCm = islandMaxCabDepthCm + islandOverhangCm;
   const approvedBoardTextures = getApprovedBoardTextures();
-  const islandBackTexMatch = approvedBoardTextures.find(
-    (t) => t.url.toLowerCase() === (s.islandBackConfig.decorativeColor || '').toLowerCase()
-  );
+  const approvedRibbedCladdings = getApprovedRibbedCladdings();
+  const islandBackTexMatch =
+    approvedBoardTextures.find(
+      (t) => t.url.toLowerCase() === (s.islandBackConfig.decorativeColor || '').toLowerCase()
+    ) ||
+    approvedRibbedCladdings.find(
+      (t) => t.url.toLowerCase() === (s.islandBackConfig.decorativeColor || '').toLowerCase()
+    );
+  const activeWallCladdings = (Object.entries(s.spaceDecoration?.wallDecorations || {}) as Array<[string, WallDecorationItem]>)
+    .map(([wallKey, deco]) => {
+      const spec = resolveRibbedCladdingSpec(
+        deco?.textureId || deco?.supplyId || deco?.imageUrl,
+        useAdminStore.getState().textures
+      );
+      if (!spec) return null;
+      const allWalls = s.walls || [];
+      const wallIdx = allWalls.findIndex((w) => w.id === wallKey);
+      const wallObj = wallIdx >= 0 ? allWalls[wallIdx] : undefined;
+      let perimCount = 0;
+      let intCount = 0;
+      for (let i = 0; i < wallIdx; i++) {
+        const w = allWalls[i];
+        const isInt = Boolean(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)));
+        if (isInt) intCount++;
+        else perimCount++;
+      }
+      const wallLabel = wallObj ? getWallLabelForAiWall(wallObj, perimCount, intCount) : wallKey;
+      return {
+        wallLabel,
+        textureId: spec.id,
+        name: `${spec.brand} ${spec.name}`,
+        coverageMode: deco.coverageMode || 'full',
+        ...(deco.sectionWidthCm !== undefined ? { widthCm: deco.sectionWidthCm } : {}),
+        ...(deco.sectionOffsetCm !== undefined ? { offsetCm: deco.sectionOffsetCm } : {}),
+      };
+    })
+    .filter(Boolean);
+  const availableAuxRuns = getAvailableRunsForAuxCountertop(
+    s.cabinets || [],
+    s.countertopConfig,
+    s.walls || [],
+    s.architecturalElements || [],
+    s.roomConfig,
+    s.islandBackConfig
+  ).map((run) => ({
+    id: run.id,
+    name: run.name,
+    type: run.type,
+    lengthCm: Math.round((run.totalLengthMm || 0) / 10),
+    depthCm: Math.round((run.depthMm || 0) / 10),
+    cabinetIds: (run.cabinets || []).map((c) => c.id),
+  }));
 
   return {
     room: {
@@ -620,6 +893,14 @@ export function buildCurrentKitchenStateSummary() {
         bottomElevationCm,
         topElevationCm,
         rotationDeg: Math.round(((c.rotation || 0) * 180) / Math.PI),
+        ...(c.isPeninsulaConnector
+          ? {
+              isPeninsulaConnector: true,
+              peninsulaConnectorMode: c.peninsulaConnectorMode || 'exterior_door',
+              peninsulaBackSide: c.peninsulaBackSide || 'right',
+            }
+          : {}),
+        ...(peninsulaWingIds.has(c.id) ? { isPeninsulaWing: true } : {}),
         doorColor: c.doorColor || c.color,
         structureColor: c.structureColor || c.color,
         leftCoverPanel: c.leftCoverPanel?.enabled
@@ -650,6 +931,7 @@ export function buildCurrentKitchenStateSummary() {
     }),
     finishes: {
       wallColorHex: s.wallColor,
+      wallCladdings: activeWallCladdings,
       floorTypeId: s.floorType,
       golaSystem: s.golaSystem,
       showSocle: s.showSocle,
@@ -660,9 +942,14 @@ export function buildCurrentKitchenStateSummary() {
         enabled: s.countertopConfig.enabled,
         selectedProductId: s.countertopConfig.selectedProductId,
         sinkModel: s.countertopConfig.sinkModel,
+        sinkCabinetId: s.countertopConfig.sinkCabinetId,
         cooktopModel: s.countertopConfig.cooktopModel,
+        cooktopCabinetId: s.countertopConfig.cooktopCabinetId,
         backsplashMode: s.countertopConfig.backsplashMode,
         regruesoCm: s.countertopConfig.regruesoCm,
+        baseRegruesoCm: s.countertopConfig.baseRegruesoCm ?? s.countertopConfig.regruesoCm,
+        islandRegruesoCm: s.countertopConfig.islandRegruesoCm ?? s.countertopConfig.regruesoCm,
+        regruesoOnOverhangSides: s.countertopConfig.regruesoOnOverhangSides !== false,
         waterfallLeft: s.countertopConfig.waterfallLeft,
         waterfallRight: s.countertopConfig.waterfallRight,
         baseWaterfallLeft: s.countertopConfig.baseWaterfallLeft ?? s.countertopConfig.waterfallLeft,
@@ -688,6 +975,28 @@ export function buildCurrentKitchenStateSummary() {
         sideHeightMode: s.islandBackConfig.sideHeightMode || s.islandBackConfig.heightMode,
       },
     },
+    auxiliaryCountertops: (s.auxiliaryCountertops || []).map((aux) => ({
+      id: aux.id,
+      name: aux.name,
+      targetRunId: aux.targetRunId,
+      shape: aux.shape,
+      attachSide: aux.attachSide,
+      wrapFace: aux.wrapFace,
+      alignMode: aux.alignMode,
+      offsetAlongFaceCm: aux.offsetAlongFaceCm ?? 0,
+      heightCm: aux.heightCm,
+      lengthCm: aux.lengthCm,
+      widthCm: aux.widthCm,
+      wingDepthCm: aux.wingDepthCm,
+      wingLengthCm: aux.wingLengthCm,
+      supportType: aux.supportType,
+      supportSetbackCm: aux.supportSetbackCm,
+      materialTextureId: aux.materialTextureId,
+      thicknessMm: aux.thicknessMm,
+      showBrackets: aux.showBrackets,
+    })),
+    availableAuxRuns,
+    ...(peninsulasSummary.length > 0 ? { peninsulas: peninsulasSummary } : {}),
   };
 }
 
@@ -745,6 +1054,17 @@ export function resolveApprovedModuleTool(toolOrVariant?: string): {
     const sink2Doors = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_base_sink_2_doors')!;
     return { entry: sink2Doors, specs: getCabinetSpecsFromTool(sink2Doors.tool), wasFallback: false };
   }
+  if (
+    normalized === 'place_base_peninsula_connector' ||
+    normalized === 'peninsula_connector' ||
+    normalized === 'base_peninsula_connector' ||
+    normalized === 'conexion_peninsula' ||
+    normalized === 'conexion_base_peninsula' ||
+    normalized === 'conector_peninsula'
+  ) {
+    const conn = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_base_peninsula_connector')!;
+    return { entry: conn, specs: getCabinetSpecsFromTool(conn.tool), wasFallback: false };
+  }
   const exactTool = AI_ALLOWED_MODULES.find((m) => m.tool.toLowerCase() === normalized);
   if (exactTool) {
     return { entry: exactTool, specs: getCabinetSpecsFromTool(exactTool.tool), wasFallback: false };
@@ -755,6 +1075,23 @@ export function resolveApprovedModuleTool(toolOrVariant?: string): {
   );
   if (byVariant) {
     return { entry: byVariant, specs: getCabinetSpecsFromTool(byVariant.tool), wasFallback: false };
+  }
+
+  if (
+    normalized === 'piso' ||
+    normalized.includes('barstool') ||
+    normalized.includes('piso_barra') ||
+    normalized.includes('piso_decorativo') ||
+    normalized.includes('taburete') ||
+    normalized.includes('banqueta') ||
+    normalized.includes('silla_barra')
+  ) {
+    const stool = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_deco_barstool')!;
+    return { entry: stool, specs: getCabinetSpecsFromTool(stool.tool), wasFallback: false };
+  }
+  if (normalized.includes('planta') || normalized.includes('plant') || normalized.includes('maceta')) {
+    const plant = AI_ALLOWED_MODULES.find((m) => m.tool === 'place_deco_plant')!;
+    return { entry: plant, specs: getCabinetSpecsFromTool(plant.tool), wasFallback: false };
   }
 
   if (normalized.includes('wall') || normalized.includes('aereo')) {

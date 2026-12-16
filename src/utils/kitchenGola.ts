@@ -1,4 +1,5 @@
 import { CabinetType } from '../store/kitchenStore';
+import { getCornerFillerDims } from './kitchenCollision';
 
 export type GolaSystem = 'none' | 'aluminum' | 'black';
 
@@ -70,8 +71,9 @@ export function calculateGolaSystem(
   baseCabinets.forEach((cab) => {
     // Each base/island module receives Gola L profile under the countertop
     const isCornerBlind = cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind';
+    const cornerReturnCm = isCornerBlind ? getCornerFillerDims(cab).returnCm : 0;
     const effectiveWidth = isCornerBlind 
-      ? Math.max(15, cab.width - (cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (cab.width >= 100 ? 65 : Math.round(cab.width / 2))))
+      ? Math.max(15, cab.width - (cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (cab.width >= 100 ? 65 : Math.round(cab.width / 2)))) + cornerReturnCm
       : cab.width;
     const widthMm = effectiveWidth * 10;
     totalGolaLLengthMm += widthMm;

@@ -342,7 +342,13 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
     // Inject data into the target module store
     if (proj.type === 'kitchen') {
       if (proj.data?.cabinets) {
-        useKitchenStore.setState({ cabinets: proj.data.cabinets });
+        useKitchenStore.setState({
+          cabinets: proj.data.cabinets,
+          auxiliaryCountertops: Array.isArray(proj.data.auxiliaryCountertops)
+            ? proj.data.auxiliaryCountertops
+            : [],
+          activeAuxCountertopId: null,
+        });
       }
       if (proj.data?.roomConfig) {
         useKitchenStore.getState().setRoomConfig(proj.data.roomConfig);

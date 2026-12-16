@@ -20,6 +20,7 @@ import { useKitchenStore, FloorZoneDecoration, WallDecorationItem } from '../../
 import { useAdminStore, SupplyItem } from '../../store/adminStore';
 import { calculatePolygonArea, getWallLabel } from '../../utils/roomGeometry';
 import { WALL_COLOR_OPTIONS } from '../../utils/kitchenMaterials';
+import { resolveRibbedCladdingSpec, getRibbedPreviewUrl } from '../../utils/ribbedCladdingTextures';
 
 interface DecorationSectionProps {
   theme?: 'dark' | 'light';
@@ -46,7 +47,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
     setIsWallDecoTabOpen,
   } = useKitchenStore();
 
-  const { supplies } = useAdminStore();
+  const { supplies, textures: adminTextures } = useAdminStore();
 
   // Total floor area in m2
   const totalFloorM2 = useMemo(() => {
@@ -214,6 +215,8 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
 
       if (
         combined.includes('revestimiento') ||
+        combined.includes('ripado') ||
+        combined.includes('tableado') ||
         combined.includes('siding') ||
         combined.includes('wpc') ||
         combined.includes('liston') ||
@@ -255,6 +258,30 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
     if (match) return match.hex;
 
     return '#94A3B8';
+  };
+
+  const getWallSupplyVisual = (s: SupplyItem) => {
+    const ribbed =
+      resolveRibbedCladdingSpec(s.id, adminTextures) ||
+      resolveRibbedCladdingSpec(s.imageUrl, adminTextures);
+    if (ribbed) {
+      const hasCustomImg =
+        Boolean(s.imageUrl) &&
+        !s.imageUrl!.startsWith('#') &&
+        !s.imageUrl!.startsWith('rgb') &&
+        s.imageUrl !== ribbed.id;
+      return {
+        ribbed,
+        previewSrc: hasCustomImg ? s.imageUrl! : getRibbedPreviewUrl(ribbed.id),
+        colorHex: ribbed.baseColor,
+      };
+    }
+    const hasImg = Boolean(s.imageUrl && !s.imageUrl.startsWith('#') && !s.imageUrl.startsWith('rgb'));
+    return {
+      ribbed: null,
+      previewSrc: hasImg ? s.imageUrl : undefined,
+      colorHex: getSupplyColorHex(s),
+    };
   };
 
   const menuItems = [
@@ -486,7 +513,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       }`}
                     >
                       <div className="flex items-center justify-center gap-1.5 mb-0.5">
-                        <span className="font-bold text-xs">Muro {index + 1}</span>
+                        <span className="font-bold text-xs">Muro</span>
                         <span className={`text-[10px] px-1.5 py-0.2 rounded font-black ${
                           isSelected ? 'bg-black text-white' : 'bg-orange-500/20 text-orange-400 border border-orange-500/30'
                         }`}>
@@ -519,7 +546,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       const curLabel = curIdx >= 0 ? getWallLabel(curIdx) : 'A';
                       return (
                         <h4 className="font-bold text-xs uppercase text-orange-400 flex items-center gap-1.5">
-                          <span>Muro Seleccionado: Muro {curIdx >= 0 ? curIdx + 1 : 1}</span>
+                          <span>Muro Seleccionado: Muro</span>
                           <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-400 border border-orange-500/30 text-[10px] font-black">
                             {curLabel}
                           </span>
@@ -628,25 +655,41 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                             : 'bg-slate-800/90 border-white/15 text-slate-100 hover:border-orange-500/50'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {selectedSupply ? (
-                            <>
-                              {selectedSupply.imageUrl && !selectedSupply.imageUrl.startsWith('#') && !selectedSupply.imageUrl.startsWith('rgb') ? (
-                                <img
-                                  src={selectedSupply.imageUrl}
-                                  alt={selectedSupply.name}
-                                  className="w-4.5 h-4.5 rounded-md object-cover shrink-0 border border-black/30 shadow-sm"
-                                />
-                              ) : (
-                                <span
-                                  className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/40 shadow-sm flex-none"
-                                  style={{ backgroundColor: getSupplyColorHex(selectedSupply) }}
-                                  title={`Color: ${getSupplyColorHex(selectedSupply)}`}
-                                />
-                              )}
-                              <span className="truncate font-bold text-xs">{selectedSupply.name}</span>
-                            </>
-                          ) : (
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          {selectedSupply ? (() => {
+                            const visual = getWallSupplyVisual(selectedSupply);
+                            const isRibbedSel = Boolean(visual.ribbed);
+                            return (
+                              <>
+                                {visual.previewSrc ? (
+                                  <img
+                                    src={visual.previewSrc}
+                                    alt={selectedSupply.name}
+                                    className={`${isRibbedSel ? 'w-7 h-7' : 'w-4.5 h-4.5'} rounded-md object-cover shrink-0 border border-black/30 shadow-sm`}
+                                  />
+                                ) : (
+                                  <span
+                                    className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/40 shadow-sm flex-none"
+                                    style={{ backgroundColor: visual.colorHex }}
+                                    title={`Color: ${visual.colorHex}`}
+                                  />
+                                )}
+                                <div className="min-w-0 flex-1 text-left">
+                                  <span
+                                    className={`font-bold text-xs block ${isRibbedSel ? 'leading-snug line-clamp-2' : 'truncate'}`}
+                                    title={selectedSupply.name}
+                                  >
+                                    {selectedSupply.name}
+                                  </span>
+                                  {visual.ribbed && (
+                                    <span className="text-[10px] font-medium text-slate-400 block truncate">
+                                      {visual.ribbed.finish} · {visual.ribbed.boxCoverageM2.toFixed(2)} m²/caja
+                                    </span>
+                                  )}
+                                </div>
+                              </>
+                            );
+                          })() : (
                             <span className="text-slate-400 text-xs italic">{placeholderLabel}</span>
                           )}
                         </div>
@@ -677,6 +720,10 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                   unitFormat: undefined,
                                   coveragePerUnitM2: undefined,
                                   imageUrl: undefined,
+                                  textureId: undefined,
+                                  coverageMode: undefined,
+                                  sectionWidthCm: undefined,
+                                  sectionOffsetCm: undefined,
                                 });
                                 setIsWallSupplyDropdownOpen(false);
                               }}
@@ -687,8 +734,8 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
 
                             {filteredWallSupplies.map((s) => {
                               const isSelected = spaceDecoration.wallDecorations[selectedWallId]?.supplyId === s.id;
-                              const colorHex = getSupplyColorHex(s);
-                              const hasImage = s.imageUrl && !s.imageUrl.startsWith('#') && !s.imageUrl.startsWith('rgb');
+                              const visual = getWallSupplyVisual(s);
+                              const isDetailedCladding = activeType === 'revestimiento' || Boolean(visual.ribbed);
 
                               return (
                                 <button
@@ -696,6 +743,10 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                   type="button"
                                   onClick={() => {
                                     const currentDeco = spaceDecoration.wallDecorations[selectedWallId] || { wallId: selectedWallId };
+                                    const matchedRibbed = visual.ribbed;
+                                    const wallLenCm = currentWall
+                                      ? Math.max(30, Math.round(Math.hypot(currentWall.end[0] - currentWall.start[0], currentWall.end[1] - currentWall.start[1])))
+                                      : 300;
                                     setWallDecoration(selectedWallId, {
                                       ...currentDeco,
                                       wallId: selectedWallId,
@@ -705,36 +756,62 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                       priceClp: s.priceClp,
                                       unitFormat: s.unitFormat || (activeType === 'pintura' ? 'galon' : activeType === 'papel_mural' ? 'rollo' : 'unidad'),
                                       coveragePerUnitM2: s.coveragePerUnitM2 || 10,
-                                      imageUrl: s.imageUrl,
+                                      imageUrl: visual.previewSrc || s.imageUrl,
+                                      textureId: matchedRibbed ? matchedRibbed.id : undefined,
+                                      coverageMode: matchedRibbed ? (currentDeco.coverageMode || 'full') : 'full',
+                                      sectionWidthCm: matchedRibbed ? Math.min(wallLenCm, currentDeco.sectionWidthCm || wallLenCm) : undefined,
+                                      sectionOffsetCm: matchedRibbed ? Math.max(0, Math.min(wallLenCm - Math.min(wallLenCm, currentDeco.sectionWidthCm || wallLenCm), currentDeco.sectionOffsetCm || 0)) : undefined,
                                     });
                                     setIsWallSupplyDropdownOpen(false);
                                   }}
-                                  className={`w-full flex items-center justify-between p-2 rounded-lg text-left text-xs transition-all cursor-pointer ${
+                                  className={`w-full flex ${isDetailedCladding ? 'items-start' : 'items-center'} justify-between p-2 rounded-lg text-left text-xs transition-all cursor-pointer ${
                                     isSelected
                                       ? 'bg-orange-500 text-black font-extrabold shadow-sm'
                                       : isLight
                                       ? 'hover:bg-slate-100 text-slate-800 font-semibold'
                                       : 'hover:bg-white/10 text-slate-200 font-semibold'
                                   }`}
+                                  title={s.name}
                                 >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    {/* Cuadradito de color al principio del nombre */}
-                                    {hasImage ? (
+                                  <div className={`flex ${isDetailedCladding ? 'items-start' : 'items-center'} gap-2.5 min-w-0 flex-1`}>
+                                    {/* Miniatura / Cuadradito de color al principio del nombre */}
+                                    {visual.previewSrc ? (
                                       <img
-                                        src={s.imageUrl}
+                                        src={visual.previewSrc}
                                         alt={s.name}
-                                        className="w-4.5 h-4.5 rounded-md object-cover shrink-0 border border-black/30 shadow-sm"
+                                        className={`${isDetailedCladding ? 'w-8 h-8 mt-0.5' : 'w-4.5 h-4.5'} rounded-md object-cover shrink-0 border border-black/30 shadow-sm`}
                                       />
                                     ) : (
                                       <span
                                         className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/40 shadow-sm flex-none"
-                                        style={{ backgroundColor: colorHex }}
-                                        title={`Color: ${colorHex}`}
+                                        style={{ backgroundColor: visual.colorHex }}
+                                        title={`Color: ${visual.colorHex}`}
                                       />
                                     )}
-                                    <span className="truncate font-bold">{s.name}</span>
+                                    {isDetailedCladding ? (
+                                      <div className="min-w-0 flex-1">
+                                        <span className="font-bold leading-snug block break-words">
+                                          {visual.ribbed ? `${visual.ribbed.brand} · ${visual.ribbed.name.replace(/^Tableado\s+/i, '')}` : s.name}
+                                        </span>
+                                        <span
+                                          className={`text-[10px] leading-tight block mt-0.5 ${
+                                            isSelected
+                                              ? 'text-black/75 font-semibold'
+                                              : isLight
+                                              ? 'text-slate-500 font-medium'
+                                              : 'text-slate-400 font-medium'
+                                          }`}
+                                        >
+                                          {visual.ribbed
+                                            ? `${visual.ribbed.finish} · Caja ${visual.ribbed.boxCoverageM2.toFixed(2)} m² (${visual.ribbed.unitsPerBox} unid.)`
+                                            : (s.spec || s.unit)}
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <span className="truncate font-bold">{s.name}</span>
+                                    )}
                                   </div>
-                                  <span className={`text-[10px] font-mono shrink-0 ml-2 ${isSelected ? 'text-black/80 font-black' : 'text-orange-400 font-extrabold'}`}>
+                                  <span className={`text-[10px] font-mono shrink-0 ml-2 ${isDetailedCladding ? 'mt-0.5' : ''} ${isSelected ? 'text-black/80 font-black' : 'text-orange-400 font-extrabold'}`}>
                                     ${s.priceClp.toLocaleString('es-CL')}/{s.unitFormat || 'unid'}
                                   </span>
                                 </button>
@@ -753,15 +830,233 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                   );
                 })()}
 
+                {/* Configuración de Cobertura y Posición para Revestimiento Ripado Vertical */}
+                {(() => {
+                  const deco = spaceDecoration.wallDecorations[selectedWallId];
+                  const ribbedSpec = resolveRibbedCladdingSpec(
+                    deco?.textureId || deco?.supplyId || deco?.imageUrl,
+                    adminTextures
+                  );
+                  if (!ribbedSpec || !currentWall) return null;
+
+                  const wallLenCm = Math.max(
+                    30,
+                    Math.round(Math.hypot(currentWall.end[0] - currentWall.start[0], currentWall.end[1] - currentWall.start[1]))
+                  );
+                  const mode = deco?.coverageMode || 'full';
+                  const minWidthCm = Math.min(30, wallLenCm);
+                  const rawWidthCm = mode === 'partial'
+                    ? Math.max(minWidthCm, Math.min(wallLenCm, Math.round(deco?.sectionWidthCm ?? Math.round(wallLenCm / 2))))
+                    : wallLenCm;
+                  const maxOffsetCm = Math.max(0, wallLenCm - rawWidthCm);
+                  const rawOffsetCm = mode === 'partial'
+                    ? Math.max(0, Math.min(maxOffsetCm, Math.round(deco?.sectionOffsetCm ?? Math.round(maxOffsetCm / 2))))
+                    : 0;
+
+                  const updatePartial = (nextMode: 'full' | 'partial', nextW: number, nextOff: number) => {
+                    const clampedW = Math.max(minWidthCm, Math.min(wallLenCm, Math.round(nextW)));
+                    const maxOff = Math.max(0, wallLenCm - clampedW);
+                    const clampedOff = Math.max(0, Math.min(maxOff, Math.round(nextOff)));
+                    setWallDecoration(selectedWallId, {
+                      ...deco,
+                      wallId: selectedWallId,
+                      textureId: ribbedSpec.id,
+                      coverageMode: nextMode,
+                      sectionWidthCm: nextMode === 'partial' ? clampedW : wallLenCm,
+                      sectionOffsetCm: nextMode === 'partial' ? clampedOff : 0,
+                    });
+                  };
+
+                  const leftPct = (rawOffsetCm / wallLenCm) * 100;
+                  const widthPct = (rawWidthCm / wallLenCm) * 100;
+
+                  return (
+                    <div className={`p-3 rounded-xl border space-y-3 ${
+                      isLight ? 'bg-white border-orange-200' : 'bg-black/35 border-orange-500/30'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-orange-400">
+                          Cobertura en Muro ({(wallLenCm / 100).toFixed(2)} m)
+                        </span>
+                        <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
+                          isLight
+                            ? 'bg-orange-50 text-orange-700 border-orange-200'
+                            : 'bg-orange-500/15 text-orange-300 border-orange-500/30'
+                        }`}>
+                          Vertical · {ribbedSpec.thicknessMm} mm
+                        </span>
+                      </div>
+
+                      {/* Segmented Control: Muro completo vs Tramo parcial */}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updatePartial('full', wallLenCm, 0)}
+                          className={`py-1.5 px-2 rounded-lg border text-[10px] font-bold transition-all cursor-pointer ${
+                            mode === 'full'
+                              ? 'bg-orange-500 text-black border-orange-400 font-extrabold shadow-xs'
+                              : isLight
+                              ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          Muro completo (100%)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const defaultW = deco?.sectionWidthCm && deco.sectionWidthCm < wallLenCm
+                              ? deco.sectionWidthCm
+                              : Math.max(minWidthCm, Math.round(wallLenCm / 2));
+                            const defaultOff = Math.round((wallLenCm - defaultW) / 2);
+                            updatePartial('partial', defaultW, deco?.coverageMode === 'partial' ? rawOffsetCm : defaultOff);
+                          }}
+                          className={`py-1.5 px-2 rounded-lg border text-[10px] font-bold transition-all cursor-pointer ${
+                            mode === 'partial'
+                              ? 'bg-orange-500 text-black border-orange-400 font-extrabold shadow-xs'
+                              : isLight
+                              ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          Tramo parcial
+                        </button>
+                      </div>
+
+                      {mode === 'partial' && (
+                        <div className="space-y-2.5 pt-1">
+                          {/* Mini esquema visual de la sección en el muro */}
+                          <div className="space-y-1">
+                            <div className={`relative h-3.5 w-full rounded-md overflow-hidden border ${
+                              isLight ? 'bg-slate-200 border-slate-300' : 'bg-zinc-800 border-white/10'
+                            }`}>
+                              <div
+                                className="absolute top-0 bottom-0 bg-orange-500/85 border-x border-orange-300 transition-all"
+                                style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                              />
+                            </div>
+                            <div className="flex justify-between text-[9px] font-mono text-slate-400">
+                              <span>Izq. 0.00 m</span>
+                              <span className="text-orange-400 font-bold">
+                                {(rawOffsetCm / 100).toFixed(2)} m → {((rawOffsetCm + rawWidthCm) / 100).toFixed(2)} m
+                              </span>
+                              <span>Der. {(wallLenCm / 100).toFixed(2)} m</span>
+                            </div>
+                          </div>
+
+                          {/* Control de Ancho del Tramo */}
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[10px] font-bold text-slate-400">
+                                Ancho a cubrir
+                              </label>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={Number((minWidthCm / 100).toFixed(2))}
+                                  max={Number((wallLenCm / 100).toFixed(2))}
+                                  step={0.05}
+                                  value={Number((rawWidthCm / 100).toFixed(2))}
+                                  onChange={(e) => {
+                                    const valM = parseFloat(e.target.value);
+                                    if (!Number.isFinite(valM)) return;
+                                    updatePartial('partial', Math.round(valM * 100), rawOffsetCm);
+                                  }}
+                                  className={`w-16 px-1.5 py-0.5 rounded border text-[11px] font-mono font-bold text-right ${
+                                    isLight
+                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                      : 'bg-zinc-900 border-white/15 text-orange-300'
+                                  }`}
+                                />
+                                <span className="text-[10px] font-mono text-slate-400">m</span>
+                              </div>
+                            </div>
+                            <input
+                              type="range"
+                              min={minWidthCm}
+                              max={wallLenCm}
+                              step={5}
+                              value={rawWidthCm}
+                              onChange={(e) => updatePartial('partial', Number(e.target.value), rawOffsetCm)}
+                              className="w-full accent-orange-500 cursor-pointer"
+                            />
+                          </div>
+
+                          {/* Control de Ubicación del Tramo en el Muro */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[10px] font-bold text-slate-400">
+                                Ubicación en el muro
+                              </label>
+                              <div className="flex items-center gap-1">
+                                {[
+                                  { id: 'left', label: 'Izq.', offset: 0 },
+                                  { id: 'center', label: 'Centro', offset: Math.round(maxOffsetCm / 2) },
+                                  { id: 'right', label: 'Der.', offset: maxOffsetCm },
+                                ].map((preset) => {
+                                  const isPresetActive = Math.abs(rawOffsetCm - preset.offset) <= 2;
+                                  return (
+                                    <button
+                                      key={preset.id}
+                                      type="button"
+                                      onClick={() => updatePartial('partial', rawWidthCm, preset.offset)}
+                                      className={`px-2 py-0.5 rounded text-[9px] font-bold border transition-colors cursor-pointer ${
+                                        isPresetActive
+                                          ? 'bg-orange-500 text-black border-orange-400'
+                                          : isLight
+                                          ? 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
+                                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                                      }`}
+                                    >
+                                      {preset.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={maxOffsetCm}
+                              step={5}
+                              disabled={maxOffsetCm <= 0}
+                              value={rawOffsetCm}
+                              onChange={(e) => updatePartial('partial', rawWidthCm, Number(e.target.value))}
+                              className="w-full accent-orange-500 cursor-pointer disabled:opacity-40"
+                            />
+                            <div className="flex items-center justify-between text-[10px] text-slate-400">
+                              <span>Desplazamiento desde izq.:</span>
+                              <span className="font-mono font-bold text-orange-400">
+                                {(rawOffsetCm / 100).toFixed(2)} m ({rawOffsetCm} cm)
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Resumen del Muro Actual */}
                 {(() => {
                   const deco = spaceDecoration.wallDecorations[selectedWallId];
                   const sup = supplies.find((s) => s.id === deco?.supplyId);
                   if (!sup) return null;
 
-                  const wallM2 = getWallAreaM2(selectedWallId);
+                  const fullWallM2 = getWallAreaM2(selectedWallId);
+                  const isPartialRibbed =
+                    deco?.coverageMode === 'partial' &&
+                    Boolean(resolveRibbedCladdingSpec(deco?.textureId || deco?.supplyId || deco?.imageUrl, adminTextures)) &&
+                    currentWall;
+                  const partialWidthM = isPartialRibbed
+                    ? Math.max(0.1, (deco?.sectionWidthCm ?? 100) / 100)
+                    : 0;
+                  const wallHeightM = (currentWall?.height || 240) / 100;
+                  const wallM2 = isPartialRibbed
+                    ? Math.min(fullWallM2, Math.round(partialWidthM * wallHeightM * 100) / 100)
+                    : fullWallM2;
                   const coverage = sup.coveragePerUnitM2 || 10;
-                  const reqQty = Math.ceil(wallM2 / coverage);
+                  const reqQty = Math.max(1, Math.ceil(wallM2 / coverage));
                   const totalWallPrice = reqQty * sup.priceClp;
 
                   return (
@@ -769,21 +1064,28 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       isLight ? 'bg-orange-100/70 border-orange-200 text-slate-900' : 'bg-orange-500/20 border-orange-500/40 text-orange-200'
                     }`}>
                       <div className="flex items-center gap-2.5">
-                        {sup.imageUrl && (
-                          sup.imageUrl.startsWith('#') ? (
-                            <div
-                              className="w-7 h-7 rounded-lg shrink-0 border border-white/20 shadow-sm"
-                              style={{ backgroundColor: sup.imageUrl }}
-                              title={`Color: ${sup.imageUrl}`}
-                            />
-                          ) : (
-                            <img
-                              src={sup.imageUrl}
-                              alt={sup.name}
-                              className="w-7 h-7 rounded-lg object-cover shrink-0 border border-white/20 shadow-sm"
-                            />
-                          )
-                        )}
+                        {(() => {
+                          const sumVisual = getWallSupplyVisual(sup);
+                          if (sumVisual.previewSrc) {
+                            return (
+                              <img
+                                src={sumVisual.previewSrc}
+                                alt={sup.name}
+                                className="w-7 h-7 rounded-lg object-cover shrink-0 border border-white/20 shadow-sm"
+                              />
+                            );
+                          }
+                          if (sup.imageUrl && sup.imageUrl.startsWith('#')) {
+                            return (
+                              <div
+                                className="w-7 h-7 rounded-lg shrink-0 border border-white/20 shadow-sm"
+                                style={{ backgroundColor: sumVisual.colorHex }}
+                                title={`Color: ${sumVisual.colorHex}`}
+                              />
+                            );
+                          }
+                          return null;
+                        })()}
                         <div>
                           <span className="font-bold block">{sup.name}</span>
                           <span className="text-[10px] opacity-80">
