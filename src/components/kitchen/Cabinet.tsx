@@ -20,7 +20,11 @@ import { GolaCornerJoint3D } from './GolaCornerJoint3D';
 import { PullOutTrashBin40L3D } from './PullOutTrashBin40L3D';
 import { CornerCarousel270_3D } from './CornerCarousel270_3D';
 import { BlindCornerKidney3D } from './BlindCornerKidney3D';
-import { hasCabinetAccessory } from '../../types/accessories';
+import {
+   hasCabinetAccessory,
+   hasBlindCornerKidneyAccessory,
+   getRequiredBlindCornerDoorHingeSide,
+} from '../../types/accessories';
 import { getResolvedCabinetShelfElevations, getDrawerBottomSpecs } from '../../utils/kitchenManufacturing';
 import { findPerpendicularCabinetForCorner, getCornerFillerDims, isCornerBlindVariant } from '../../utils/kitchenCollision';
 import { AssemblyCabinetIdProvider, useAssemblyHighlight, useAssemblyBoardStyle } from './AssemblyHighlightContext';
@@ -3658,6 +3662,14 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                : (-width / 2 + resolvedBlindW - thickness / 2);
 
             const doorX = isRight ? (-width / 2 + gap + doorW / 2) : (width / 2 - gap - doorW / 2);
+            const hasBlindCornerKidney = type === 'base' && hasBlindCornerKidneyAccessory({ accessories });
+            const isKidneyOpen =
+               hasBlindCornerKidney &&
+               (isElementOpen('acc-blind-corner-kidney-left') ||
+                  isElementOpen('acc-blind-corner-kidney-right'));
+            const isCornerDoorRightHinge = hasBlindCornerKidney
+               ? getRequiredBlindCornerDoorHingeSide(effectiveVariant) === 'right'
+               : getDoorHinge('door-0', !isRight ? 'right' : 'left');
             
             return (
                <>
@@ -3755,16 +3767,17 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      assemblyPartKey="corner_filler_return"
                   />
 
-                  {/* Puerta Frontal Batiente Abrible con Bisagras de Cazoleta en el lado exterior */}
+                  {/* Puerta Frontal Batiente Abrible con Bisagras de Cazoleta (lado ciego obligatorio si lleva Riñón Starax) */}
                   <AnimatedDoor
                      position={[doorX, doorY, frontZ]}
                      doorW={doorW}
                      doorH={doorH}
                      thickness={thickness}
-                     isRightHinge={getDoorHinge('door-0', !isRight ? 'right' : 'left')}
+                     isRightHinge={isCornerDoorRightHinge}
+                     maxAngle={hasBlindCornerKidney ? Math.PI * 0.52 : undefined}
                      isUpper={false}
                      colorProps={parseColor(cDoors, doorMaterial, 'door-0')}
-                     forceOpen={isElementOpen('door-0')}
+                     forceOpen={isElementOpen('door-0') || isKidneyOpen}
                      globalPosition={[position[0] + doorX, position[1] + doorY, position[2] + frontZ]}
                      handleConfig={handleConfig}
                      assemblyPartKey="door_0"
@@ -3782,9 +3795,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   })()}
 
                   {/* Accesorio Interior Esquinero Ciego (Riñón Extraíble Antracita Starax 45 cm Izq./Der.) */}
-                  {type === 'base' &&
-                     (hasCabinetAccessory({ accessories }, 'starax_blind_corner_kidney_left') ||
-                        hasCabinetAccessory({ accessories }, 'starax_blind_corner_kidney_right')) && (
+                  {hasBlindCornerKidney && (
                      <BlindCornerKidney3D
                         width={width}
                         depth={depth}
@@ -3794,10 +3805,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         floorTopY={legsHeight + thickness}
                         ceilingBottomY={isGolaActive ? (legsHeight + cabH - 5.6) : (legsHeight + cabH - thickness)}
                         direction={isRight ? 'left' : 'right'}
-                        isOpen={
-                           isElementOpen('acc-blind-corner-kidney-left') ||
-                           isElementOpen('acc-blind-corner-kidney-right')
-                        }
+                        isOpen={isKidneyOpen}
                      />
                   )}
                </>

@@ -385,10 +385,7 @@ export function getAccessoryDimensionBoundsMm(
     const spec = getAccessorySpecById(accId);
     if (!spec) return;
 
-    const reqMinWidthMm = Math.max(
-      spec.recommendedMinOuterWidthMm,
-      spec.minInnerWidthMm + thicknessMm * 2
-    );
+    const reqMinWidthMm = getRequiredMinOuterWidthMmForCabinet(spec, cab, thicknessMm);
     if (bounds.minWidthMm === undefined || reqMinWidthMm > bounds.minWidthMm) {
       bounds.minWidthMm = reqMinWidthMm;
       bounds.minWidthSpec = spec;
@@ -609,6 +606,55 @@ export function computeAccessoryFloorDrillsMm(
 
 export function isBlindCornerKidneyAccessoryId(id: string): boolean {
   return id === 'starax_blind_corner_kidney_left' || id === 'starax_blind_corner_kidney_right';
+}
+
+export function hasBlindCornerKidneyAccessory(cab: Partial<CabinetType> | undefined): boolean {
+  if (!cab || !Array.isArray(cab.accessories)) return false;
+  return cab.accessories.some((id) => isBlindCornerKidneyAccessoryId(id));
+}
+
+/**
+ * Lado obligatorio de bisagras para la puerta de un esquinero ciego con riñón extraíble Starax:
+ * las bisagras deben ir del lado del panel ciego/rincón (opuesto al barrido de extracción)
+ * para despejar el vano y evitar colisión con las bandejas:
+ * - `corner_blind_right` (ciego derecho, puerta izquierda) -> bisagras `'right'`
+ * - `corner_blind_left` (ciego izquierdo, puerta derecha) -> bisagras `'left'`
+ */
+export function getRequiredBlindCornerDoorHingeSide(variant?: string): 'left' | 'right' {
+  return variant === 'corner_blind_left' ? 'left' : 'right';
+}
+
+/**
+ * Calcula el ancho total exterior mínimo efectivo (mm) para instalar un accesorio en un módulo.
+ * En esquineros ciegos considera zona ciega + ala frontal de escuadra + puerta mínima exigida.
+ */
+export function getRequiredMinOuterWidthMmForCabinet(
+  spec: CabinetAccessorySpec,
+  cab: Partial<CabinetType> | undefined,
+  thicknessMm = 18
+): number {
+  let reqMinWidthMm = Math.max(
+    spec.recommendedMinOuterWidthMm,
+    spec.minInnerWidthMm + thicknessMm * 2
+  );
+  const isCornerBlind =
+    cab?.variant === 'corner_blind' ||
+    cab?.variant === 'corner_blind_right' ||
+    cab?.variant === 'corner_blind_left';
+  if (isCornerBlind && spec.minDoorWidthMm !== undefined) {
+    const blindW = cab?.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : 60;
+    const fillerFrontW =
+      typeof cab?.cornerFillerFront === 'number' &&
+      Number.isFinite(cab.cornerFillerFront) &&
+      cab.cornerFillerFront >= 2
+        ? Math.min(20, Math.round(cab.cornerFillerFront * 10) / 10)
+        : 5;
+    const reqMinFromDoorMm = Math.round((blindW + fillerFrontW) * 10) + spec.minDoorWidthMm;
+    if (reqMinFromDoorMm > reqMinWidthMm) {
+      reqMinWidthMm = reqMinFromDoorMm;
+    }
+  }
+  return reqMinWidthMm;
 }
 
 /**

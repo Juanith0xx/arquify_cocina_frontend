@@ -42,34 +42,36 @@ function buildKidneyContourPoints(
   const hd = Math.max(12, trayD / 2 - inset);
 
   // Puntos de control normalizados (nx in [-1..1], ny in [-1..1], donde +ny = hacia atrás -Z, -ny = hacia frente +Z)
-  // Silueta fiel al plano en planta Starax: lóbulo ciego redondeado (-nx), cintura trasera suave,
-  // lóbulo puerta más amplio (+nx) y escote frontal pronunciado para librar el riel B del panel ciego.
+  // Silueta orgánica en "S" fiel al plano en planta Starax (850 × 475 mm nominal):
+  // lóbulo ciego desplazado hacia atrás (+ny) y lóbulo puerta desplazado hacia adelante (-ny),
+  // de modo que la sección transversal en el ángulo óptimo de extracción (~75°) mide ~35,5 cm
+  // y libra con holgura el vano de puerta de 45 cm (41,1 cm libres entre Riel A y panel ciego).
   const controlNorm: Array<[number, number]> = [
-    [-0.98, 0.14],   // Extremo ciego izquierdo
-    [-0.84, 0.72],   // Curva trasera-ciega
-    [-0.46, 0.96],   // Cima lóbulo ciego trasero
-    [-0.08, 0.66],   // Cintura trasera cóncava
-    [0.34, 0.94],    // Cima lóbulo puerta trasero
-    [0.78, 0.72],    // Curva trasera-puerta
-    [0.99, 0.08],    // Extremo lado puerta
-    [0.94, -0.58],   // Curva frontal-puerta
-    [0.64, -0.96],   // Borde frontal extremo puerta
-    [0.24, -0.78],   // Transición hacia escote frontal
-    [-0.06, -0.34],  // Escote frontal cóncavo (zona riel B / brazo articulado)
-    [-0.46, -0.46],  // Base frontal lóbulo ciego
-    [-0.84, -0.32],  // Transición frontal-ciega
+    [-0.99, 0.28],   // Extremo ciego
+    [-0.84, 0.78],   // Curva trasera-ciega
+    [-0.46, 0.98],   // Cima lóbulo ciego trasero
+    [-0.08, 0.76],   // Transición cintura trasera
+    [0.24, 0.44],    // Espalda lóbulo puerta (despeja lateral y Riel A al pivotar)
+    [0.72, 0.36],    // Curva trasera-puerta
+    [0.99, -0.02],   // Extremo lado puerta
+    [0.92, -0.58],   // Curva frontal-puerta
+    [0.58, -0.98],   // Borde frontal extremo puerta
+    [0.18, -0.80],   // Transición hacia escote frontal
+    [-0.08, -0.32],  // Escote frontal cóncavo (zona riel B / pivote en esquina ciega)
+    [-0.48, -0.46],  // Base frontal lóbulo ciego
+    [-0.85, -0.22],  // Transición frontal-ciega
   ];
 
-  const rawPts = controlNorm.map(([nx, ny]) => new THREE.Vector2(nx * hw * dir, ny * hd));
-  // Mantener orientación antihoraria (CCW) al espejar para que las normales extruidas siempre apunten hacia afuera
-  if (dir === -1) {
-    rawPts.reverse();
-  }
-
-  const curve = new THREE.SplineCurve([...rawPts, rawPts[0]]);
+  // Construir primero el spline canónico (dir = +1) y luego espejar en X para garantizar simetría exacta
+  const canonPts = controlNorm.map(([nx, ny]) => new THREE.Vector2(nx * hw, ny * hd));
+  const curve = new THREE.SplineCurve([...canonPts, canonPts[0]]);
   const sampled = curve.getPoints(72);
   // Quitar último punto duplicado antes de construir Shape
   sampled.pop();
+  if (dir === -1) {
+    // Mantener orientación antihoraria (CCW) al espejar para que las normales extruidas siempre apunten hacia afuera
+    return sampled.map((p) => new THREE.Vector2(-p.x, p.y)).reverse();
+  }
   return sampled;
 }
 
@@ -137,9 +139,44 @@ export const BlindCornerKidney3D: React.FC<BlindCornerKidney3DProps> = ({
   const xRailB = Math.max(minInnerX, Math.min(maxInnerX, rawXRailB));
   const zRailB = zBlindInner - 1.1;
 
-  // Posición en reposo (cerrado) de las bandejas centradas dentro de la cavidad interior
-  const restCenterX = dir * Math.min(2.2, Math.max(0, (innerW - trayW) * 0.22));
-  const restCenterZ = zRearInner + 1.4 + trayD / 2;
+  // Contorno exterior 2D en plano XZ (usado para posicionamiento inicial y solver anti-colisión en tiempo real)
+  const contourXZ = useMemo(() => {
+    const pts2D = buildKidneyContourPoints(trayW, trayD, dir, 0);
+    return pts2D.map((p) => ({ x: p.x, z: -p.y }));
+  }, [trayW, trayD, dir]);
+
+  // Posición en reposo (cerrado) garantizando holgura con ambos laterales, trasera y panel ciego
+  const { restCenterX, restCenterZ } = useMemo(() => {
+    let minLx = Infinity;
+    let maxLx = -Infinity;
+    let minLz = Infinity;
+    let maxLz = -Infinity;
+    for (const p of contourXZ) {
+      if (p.x < minLx) minLx = p.x;
+      if (p.x > maxLx) maxLx = p.x;
+      if (p.z < minLz) minLz = p.z;
+      if (p.z > maxLz) maxLz = p.z;
+    }
+    const leftBound = -width / 2 + thickness + 2.2;
+    const rightBound = width / 2 - thickness - 2.2;
+    const restMinCenter = leftBound - minLx;
+    const restMaxCenter = rightBound - maxLx;
+    const desiredRestX = dir * Math.min(2.2, Math.max(0, (innerW - trayW) * 0.22));
+    const safeRestX =
+      restMinCenter <= restMaxCenter
+        ? Math.max(restMinCenter, Math.min(restMaxCenter, desiredRestX))
+        : (restMinCenter + restMaxCenter) / 2;
+
+    const minRestZ = zRearInner + 1.2 - minLz;
+    const maxRestZ = zBlindInner - 1.2 - maxLz;
+    const midZ = (zRearInner + zBlindInner) / 2;
+    const safeRestZ =
+      minRestZ <= maxRestZ
+        ? Math.max(minRestZ, Math.min(maxRestZ, midZ))
+        : (minRestZ + maxRestZ) / 2;
+
+    return { restCenterX: safeRestX, restCenterZ: safeRestZ };
+  }, [contourXZ, width, thickness, dir, innerW, trayW, zRearInner, zBlindInner]);
 
   // Elevaciones regulables de los 2 estantes sobre el perfil acanalado de 560 mm
   const lowerTrayY = Math.max(10.5, Math.min(16, railH * 0.22));
@@ -147,11 +184,11 @@ export const BlindCornerKidney3D: React.FC<BlindCornerKidney3DProps> = ({
 
   // Puntos de anclaje locales bajo cada bandeja donde se articulan los brazos A y B
   const localAnchorA = useMemo(
-    () => new THREE.Vector2(dir * (trayW * 0.31), trayD * 0.24),
+    () => new THREE.Vector2(dir * (trayW * 0.31), trayD * 0.16),
     [dir, trayW, trayD]
   );
   const localAnchorB = useMemo(
-    () => new THREE.Vector2(-dir * (trayW * 0.04), trayD * 0.08),
+    () => new THREE.Vector2(-dir * (trayW * 0.06), -trayD * 0.06),
     [dir, trayW, trayD]
   );
 
@@ -200,17 +237,23 @@ export const BlindCornerKidney3D: React.FC<BlindCornerKidney3DProps> = ({
     [railH]
   );
 
-  // Cinemática de extracción curva tipo Starax/LeMans + actualización en tiempo real de brazos articulados
+  // Cinemática de extracción curva en 2 fases tipo Starax/LeMans con restricción geométrica anti-colisión
   useFrame((_, delta) => {
     const target = isOpen ? 1 : 0;
     const speed = Math.min(1, delta * 3.8);
     animProgressRef.current = THREE.MathUtils.lerp(animProgressRef.current, target, speed);
     const p = animProgressRef.current;
 
-    const doorCenterTargetX =
-      dir === 1
-        ? (xOpeningEdge + (width / 2 - thickness)) / 2
-        : (( -width / 2 + thickness) + xOpeningEdge) / 2;
+    const zFrontOuter = depth / 2;
+    const uDoorWall = width / 2 - thickness;
+    const uOpeningEdge = xOpeningEdge * dir;
+    const xRailAInner = dir * (uDoorWall - 2.1);
+    const xCorridorCenter = (xRailAInner + xOpeningEdge) / 2;
+
+    const smoothstep = (u: number) => {
+      const c = Math.max(0, Math.min(1, u));
+      return c * c * (3 - 2 * c);
+    };
 
     const updateTrayAndArms = (
       trayObj: THREE.Group | null,
@@ -221,24 +264,79 @@ export const BlindCornerKidney3D: React.FC<BlindCornerKidney3DProps> = ({
     ) => {
       if (!trayObj) return;
       const t = Math.max(0, Math.min(1, p * tFactor));
-      // Curva suave (smoothstep) para movimiento natural con cierre suave
-      const s = t * t * (3 - 2 * t);
 
-      // Traslación hacia el vano de la puerta (+X si right, -X si left) y hacia afuera (+Z)
-      const shiftX = (doorCenterTargetX - restCenterX + dir * 10.5) * s;
-      const shiftZ = (depth * 0.82 + 12.0) * s;
-      // Rotación orgánica hacia afuera por la abertura de la puerta (ver diagrama planta Starax)
-      const rotY = -dir * 0.72 * s;
+      // Fase 1 -> 2: giro progresivo hasta ~75° (1.31 rad), donde la sección transversal de la silueta
+      // en "S" es mínima (~35,5 cm) y pasa limpia por el vano entre Riel A y panel ciego.
+      const rotProgress = smoothstep(t / 0.65) * 0.92 + smoothstep((t - 0.5) / 0.5) * 0.08;
+      const rotY = -dir * (1.31 * rotProgress);
 
-      const curX = restCenterX + shiftX;
-      const curZ = restCenterZ + shiftZ;
+      // Avance axial hacia afuera (+Z) por el vano de la puerta sin cruzar el plano lateral exterior
+      const targetZ = zFrontOuter + trayW * 0.44;
+      const zProgress = smoothstep(t) * 0.85 + smoothstep((t - 0.12) / 0.88) * 0.15;
+      let curZ = restCenterZ + (targetZ - restCenterZ) * zProgress;
+
+      // Centrado progresivo sobre el corredor libre del vano (nunca más allá del lateral)
+      const xProgress = smoothstep((t - 0.06) / 0.68);
+      let curX = restCenterX + (xCorridorCenter - restCenterX) * xProgress;
+
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+
+      // Verificación y proyección geométrica anti-colisión sobre los vértices reales de la bandeja:
+      // garantiza 0 colisión contra lateral puerta, Riel A, panel ciego, puerta abierta, trasera y módulo vecino
+      if (t > 0.001) {
+        const marginWall = 0.8;
+        const marginBlind = 1.0;
+
+        for (let iter = 0; iter < 8; iter++) {
+          let pushTowardBlind = 0;
+          let pushTowardDoor = 0;
+          let pushFrontZ = 0;
+          let pushBackZ = 0;
+
+          for (let i = 0; i < contourXZ.length; i++) {
+            const pt = contourXZ[i];
+            const wx = curX + pt.x * cosR + pt.z * sinR;
+            const wz = curZ - pt.x * sinR + pt.z * cosR;
+            const u = wx * dir;
+
+            // 1. Lateral lado puerta + Riel A + borde exterior hacia módulo adyacente
+            const uDoorLimit =
+              wz <= zFrontCarcass + 1.0
+                ? uDoorWall - (wz >= zFrontCarcass - 5.0 ? 2.6 : 1.0)
+                : uDoorWall - 0.6;
+            if (u > uDoorLimit) {
+              pushTowardBlind = Math.max(pushTowardBlind, u - uDoorLimit);
+            }
+
+            // 2. Lateral lado ciego
+            const uBlindWall = -uDoorWall + marginWall;
+            if (u < uBlindWall) {
+              pushTowardDoor = Math.max(pushTowardDoor, uBlindWall - u);
+            }
+
+            // 3. Trasera
+            if (wz < zRearInner + marginWall) {
+              pushFrontZ = Math.max(pushFrontZ, zRearInner + marginWall - wz);
+            }
+
+            // 4. Panel ciego interior, canto de abertura y puerta abierta del lado ciego
+            if (u < uOpeningEdge + marginBlind && wz > zBlindInner - 0.8 && wz < zFrontOuter + 45) {
+              if (u < uOpeningEdge - 5.5 && wz < zFrontCarcass) {
+                pushBackZ = Math.max(pushBackZ, wz - (zBlindInner - 0.8));
+              } else {
+                pushTowardDoor = Math.max(pushTowardDoor, uOpeningEdge + marginBlind - u);
+              }
+            }
+          }
+
+          curX += dir * (pushTowardDoor - pushTowardBlind) * 0.85;
+          curZ += (pushFrontZ - pushBackZ) * 0.85;
+        }
+      }
 
       trayObj.position.set(curX, trayY, curZ);
       trayObj.rotation.set(0, rotY, 0);
-
-      // Actualizar brazo A (desde Riel A hasta anclaje A bajo bandeja)
-      const cosR = Math.cos(rotY);
-      const sinR = Math.sin(rotY);
 
       if (armAObj) {
         const ax = curX + localAnchorA.x * cosR + localAnchorA.y * sinR;

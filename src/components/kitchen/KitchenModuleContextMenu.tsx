@@ -7,7 +7,11 @@ import {
   getAccessoryDimensionBoundsMm,
   getAccessorySpecById,
   getCompatibleAccessoriesForCabinet,
+  getRequiredBlindCornerDoorHingeSide,
+  getRequiredMinOuterWidthMmForCabinet,
+  hasBlindCornerKidneyAccessory,
   hasCabinetAccessory,
+  isBlindCornerKidneyAccessoryId,
   syncBlindCornerAccessoriesForVariant,
   validateAccessoryFitForCabinet,
 } from '../../types/accessories';
@@ -622,6 +626,13 @@ export function KitchenModuleContextMenu({
       : defaultBlindW;
     const { frontCm: currentFillerFront, returnCm: currentFillerReturn } = getCornerFillerDims(activeCabinet);
     const currentDoorW = Math.max(15, activeCabinet.width - currentBlindW - currentFillerFront);
+    const accessoryBoundsForDoor = getAccessoryDimensionBoundsMm(activeCabinet);
+    const minDoorCm = Math.max(
+      20,
+      accessoryBoundsForDoor.minDoorWidthMm !== undefined
+        ? accessoryBoundsForDoor.minDoorWidthMm / 10
+        : 20
+    );
 
     let nextBlindW = currentBlindW;
     let nextFillerFront = currentFillerFront;
@@ -639,19 +650,19 @@ export function KitchenModuleContextMenu({
       }
     } else if (updates.newFillerFront !== undefined) {
       nextFillerFront = Math.max(2, Math.min(20, Math.round(updates.newFillerFront * 10) / 10));
-      // Mantener ancho total si la puerta queda >= 20cm; si no, ampliar el ancho total para conservar puerta mínima
+      // Mantener ancho total si la puerta queda >= mínimo (20 cm estándar o 45 cm con Riñón Starax)
       const remainingDoor = activeCabinet.width - nextBlindW - nextFillerFront;
-      if (remainingDoor < 20) {
-        nextTotalW = Math.round((nextBlindW + nextFillerFront + 20) * 10) / 10;
+      if (remainingDoor < minDoorCm) {
+        nextTotalW = Math.round((nextBlindW + nextFillerFront + minDoorCm) * 10) / 10;
       }
     } else if (updates.newFillerReturn !== undefined) {
       nextFillerReturn = Math.max(2, Math.min(20, Math.round(updates.newFillerReturn * 10) / 10));
     } else if (updates.newDoorWidth !== undefined) {
-      nextDoorW = updates.newDoorWidth;
+      nextDoorW = Math.max(minDoorCm, updates.newDoorWidth);
       nextTotalW = Math.round((currentBlindW + nextFillerFront + nextDoorW) * 10) / 10;
     } else if (updates.newTotalWidth !== undefined) {
       nextTotalW = updates.newTotalWidth;
-      nextBlindW = Math.min(nextTotalW - nextFillerFront - 20, currentBlindW);
+      nextBlindW = Math.min(nextTotalW - nextFillerFront - minDoorCm, currentBlindW);
     }
 
     const patch: Partial<CabinetType> = {
@@ -1143,9 +1154,10 @@ export function KitchenModuleContextMenu({
         currentSocleHeightCm
       );
       if (!fit.fits) {
-        const requiredOuterMm = Math.max(
-          spec.recommendedMinOuterWidthMm,
-          spec.minInnerWidthMm + currentThicknessMm * 2
+        const requiredOuterMm = getRequiredMinOuterWidthMmForCabinet(
+          spec,
+          activeCabinet,
+          currentThicknessMm
         );
         const currentWidthMm = Math.round((activeCabinet.width || 0) * 10);
         setAccessoryWidthAlert({
@@ -1171,9 +1183,21 @@ export function KitchenModuleContextMenu({
           })
         : currentList;
       const nextList = [...filteredList, spec.id];
+      const requiredKidneyHinge = isBlindCornerKidneyAccessoryId(spec.id)
+        ? getRequiredBlindCornerDoorHingeSide(activeCabinet.variant)
+        : undefined;
       updateCabinet(activeCabinet.id, {
         accessories: nextList,
         ...(spec.clearsInteriorShelves ? { shelvesCount: 0 } : {}),
+        ...(requiredKidneyHinge
+          ? {
+              hingeSide: requiredKidneyHinge,
+              doorHingeSides: {
+                ...(activeCabinet.doorHingeSides || {}),
+                'door-0': requiredKidneyHinge,
+              },
+            }
+          : {}),
       });
     }
   };
@@ -1572,6 +1596,14 @@ export function KitchenModuleContextMenu({
                 if (syncAcc.changed) {
                   patch.accessories = syncAcc.nextAccessories;
                 }
+                if (hasBlindCornerKidneyAccessory({ accessories: syncAcc.nextAccessories })) {
+                  const reqHinge = getRequiredBlindCornerDoorHingeSide(nextBlindVariant);
+                  patch.hingeSide = reqHinge;
+                  patch.doorHingeSides = {
+                    ...(activeCabinet.doorHingeSides || {}),
+                    'door-0': reqHinge,
+                  };
+                }
                 patch.rotation = normalizeAngleRad(wallRot);
                 if (activeCabinet.width < 80) {
                   patch.width = 100;
@@ -1717,9 +1749,20 @@ export function KitchenModuleContextMenu({
                         setOpenElement(activeCabinet.id, nextSpec.openElementKey, true);
                       }
                     }
+                    const hasKidneyAcc = hasBlindCornerKidneyAccessory({ accessories: syncAcc.nextAccessories });
+                    const reqHinge = hasKidneyAcc ? getRequiredBlindCornerDoorHingeSide(nextVariant) : undefined;
                     updateCabinet(activeCabinet.id, {
                       variant: nextVariant,
                       ...(syncAcc.changed ? { accessories: syncAcc.nextAccessories } : {}),
+                      ...(reqHinge
+                        ? {
+                            hingeSide: reqHinge,
+                            doorHingeSides: {
+                              ...(activeCabinet.doorHingeSides || {}),
+                              'door-0': reqHinge,
+                            },
+                          }
+                        : {}),
                     });
                   }}
                   className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
@@ -1748,9 +1791,20 @@ export function KitchenModuleContextMenu({
                         setOpenElement(activeCabinet.id, nextSpec.openElementKey, true);
                       }
                     }
+                    const hasKidneyAcc = hasBlindCornerKidneyAccessory({ accessories: syncAcc.nextAccessories });
+                    const reqHinge = hasKidneyAcc ? getRequiredBlindCornerDoorHingeSide(nextVariant) : undefined;
                     updateCabinet(activeCabinet.id, {
                       variant: nextVariant,
                       ...(syncAcc.changed ? { accessories: syncAcc.nextAccessories } : {}),
+                      ...(reqHinge
+                        ? {
+                            hingeSide: reqHinge,
+                            doorHingeSides: {
+                              ...(activeCabinet.doorHingeSides || {}),
+                              'door-0': reqHinge,
+                            },
+                          }
+                        : {}),
                     });
                   }}
                   className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
@@ -2315,7 +2369,15 @@ export function KitchenModuleContextMenu({
 
             {swingDoors.length === 1 && (() => {
               const singleDoor = swingDoors[0];
-              const currentSide = activeCabinet.doorHingeSides?.[singleDoor.id] ?? activeCabinet.hingeSide;
+              const isKidneyHingeLocked =
+                singleDoor.id === 'door-0' && hasBlindCornerKidneyAccessory(activeCabinet);
+              const lockedHingeSide = isKidneyHingeLocked
+                ? getRequiredBlindCornerDoorHingeSide(activeCabinet.variant)
+                : undefined;
+              const currentSide =
+                lockedHingeSide ??
+                activeCabinet.doorHingeSides?.[singleDoor.id] ??
+                activeCabinet.hingeSide;
               return (
                 <div className={`mb-3 rounded-xl border p-3 ${
                   isLight
@@ -2329,49 +2391,69 @@ export function KitchenModuleContextMenu({
                   <p className={`mb-3 text-[11px] ${
                     isLight ? 'text-slate-500' : 'text-zinc-400'
                   }`}>
-                    Selecciona dónde se instalarán las bisagras.
+                    {isKidneyHingeLocked
+                      ? 'Fijado automáticamente hacia el lado ciego para despejar la extracción del Riñón Starax sin colisión.'
+                      : 'Selecciona dónde se instalarán las bisagras.'}
                   </p>
 
                   <div className="grid grid-cols-2 gap-2">
-                    {(['left', 'right'] as const).map(side => (
-                      <button
-                        key={side}
-                        type="button"
-                        aria-pressed={currentSide === side}
-                        onClick={() => updateCabinet(
-                          activeCabinet.id,
-                          {
-                            hingeSide: side,
-                            doorHingeSides: {
-                              ...(activeCabinet.doorHingeSides || {}),
-                              [singleDoor.id]: side,
-                            },
+                    {(['left', 'right'] as const).map(side => {
+                      const isDisabledSide = isKidneyHingeLocked && side !== lockedHingeSide;
+                      return (
+                        <button
+                          key={side}
+                          type="button"
+                          disabled={isDisabledSide}
+                          aria-pressed={currentSide === side}
+                          title={
+                            isDisabledSide
+                              ? 'Incompatible con Riñón Extraíble Starax: colisionaría con las bandejas al extraerlas.'
+                              : undefined
                           }
-                        )}
-                        className={`rounded-lg border p-2 text-xs font-medium transition-colors ${
-                          currentSide === side
-                            ? 'border-emerald-500 bg-emerald-600 text-white'
-                            : isLight
-                              ? 'border-slate-300 bg-white text-slate-700'
-                              : 'border-white/20 bg-zinc-800 text-zinc-200'
-                        }`}
-                      >
-                        {side === 'left'
-                          ? 'Bisagras izquierda'
-                          : 'Bisagras derecha'}
-                      </button>
-                    ))}
+                          onClick={() => {
+                            if (isDisabledSide) return;
+                            updateCabinet(
+                              activeCabinet.id,
+                              {
+                                hingeSide: side,
+                                doorHingeSides: {
+                                  ...(activeCabinet.doorHingeSides || {}),
+                                  [singleDoor.id]: side,
+                                },
+                              }
+                            );
+                          }}
+                          className={`rounded-lg border p-2 text-xs font-medium transition-colors ${
+                            isDisabledSide
+                              ? isLight
+                                ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed opacity-60'
+                                : 'border-white/10 bg-zinc-900 text-zinc-600 cursor-not-allowed opacity-60'
+                              : currentSide === side
+                                ? 'border-emerald-500 bg-emerald-600 text-white'
+                                : isLight
+                                  ? 'border-slate-300 bg-white text-slate-700'
+                                  : 'border-white/20 bg-zinc-800 text-zinc-200'
+                          }`}
+                        >
+                          {side === 'left'
+                            ? 'Bisagras izquierda'
+                            : 'Bisagras derecha'}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <p className={`mt-2 text-[11px] ${
                     isLight ? 'text-slate-500' : 'text-zinc-400'
                   }`}>
-                    {currentSide
-                      ? 'Apertura configurada para este gabinete.'
-                      : 'Orientación aún no confirmada para CNC.'}
+                    {isKidneyHingeLocked
+                      ? `Bisagras bloqueadas a la ${lockedHingeSide === 'right' ? 'derecha' : 'izquierda'} (lado ciego · apertura ≥ 90°).`
+                      : currentSide
+                        ? 'Apertura configurada para este gabinete.'
+                        : 'Orientación aún no confirmada para CNC.'}
                   </p>
 
-                  {currentSide && (
+                  {currentSide && !isKidneyHingeLocked && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2978,7 +3060,12 @@ export function KitchenModuleContextMenu({
                       {isInstalled && acc.openElementKey && (
                         <button
                           type="button"
-                          onClick={() => toggleElementOpen(acc.openElementKey!)}
+                          onClick={() => {
+                            if (isBlindCornerKidneyAccessoryId(acc.id) && !isAccOpen && !isElementOpen('door-0')) {
+                              setOpenElement(activeCabinet.id, 'door-0', true);
+                            }
+                            toggleElementOpen(acc.openElementKey!);
+                          }}
                           className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
                             isAccOpen
                               ? isLight
