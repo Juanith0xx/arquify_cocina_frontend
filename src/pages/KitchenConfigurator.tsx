@@ -4134,6 +4134,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
        structureColor: globalState.structureColor,
        doorColor: globalState.doorColor,
        thickness: globalState.thickness,
+       auxiliaryCountertops,
      }}
      onSaved={(id) => {
        console.log('Proyecto de cocina guardado con ID:', id);

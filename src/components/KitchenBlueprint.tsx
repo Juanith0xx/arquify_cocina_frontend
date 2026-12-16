@@ -29,6 +29,7 @@ import {
   getAvailableRunsForAuxCountertop,
   resolveAuxiliaryCountertopGeometry,
 } from '../utils/auxiliaryCountertopGeometry';
+import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
 import { calculateCncMachiningForPart } from '../utils/kitchenCncMachining';
 import { downloadPartDxfFile, downloadAllPartsDxf, downloadKitchenDxfZip } from '../utils/kitchenCncDxf';
 import {
@@ -59,7 +60,7 @@ export function KitchenBlueprint({
 }: KitchenBlueprintProps = {}) {
   const state = useStore();
   const kState = useKitchenStore();
-  const { currentUser } = useAdminStore();
+  const { currentUser, textures: adminTextures } = useAdminStore();
   const supabaseUser = useSupabaseAuthStore((state) => state.user);
   const effectiveRole = currentUser?.role || supabaseUser?.role || 'designer';
   const canAccessIndustrialOutputs = Boolean(
@@ -303,12 +304,13 @@ export function KitchenBlueprint({
   interface BoardGroupDef {
     key: string;
     label: string;
-    materialCategory: 'doors' | 'structure' | 'backs' | 'hpl';
+    materialCategory: 'doors' | 'structure' | 'backs' | 'hpl' | 'aux_wood';
     materialName: string;
     color: string;
     thicknessMm: number;
     w: number;
     h: number;
+    marginMm?: number;
     parts: NestingPart[];
   }
 
@@ -434,21 +436,97 @@ export function KitchenBlueprint({
     }
   });
 
-  const boardResults: (BoardResult & { label: string; materialName: string; materialCategory: string; thicknessMm: number })[] = [];
-  const groupOrder = ['hpl', 'doors', 'structure', 'backs'];
+  // Cubiertas / Mesas Auxiliares de Madera (Panel Lenga 32mm Ignis Terra 2400 x 1000 mm)
+  const auxCountertopsForNesting = kState.auxiliaryCountertops || [];
+  if (auxCountertopsForNesting.length > 0) {
+    const auxRunsForNesting = getAvailableRunsForAuxCountertop(
+      kState.cabinets,
+      kState.countertopConfig,
+      kState.walls,
+      kState.architecturalElements,
+      kState.roomConfig,
+      kState.islandBackConfig
+    );
+    const activeStoneProd =
+      kState.qstoneCatalog?.find((p) => p.id === kState.countertopConfig?.selectedProductId) ||
+      kState.qstoneCatalog?.[0];
+    const stoneThickCm = (activeStoneProd?.thicknessMm || 20) / 10;
+
+    auxCountertopsForNesting.forEach((aux, aIdx) => {
+      const res = resolveAuxiliaryCountertopGeometry(
+        aux,
+        auxRunsForNesting,
+        kState.islandBackConfig,
+        kState.countertopConfig,
+        stoneThickCm
+      );
+      if (!res || res.woodPiecesMm.length === 0) return;
+
+      const texMatch = (adminTextures || []).find((t) => t.id === aux.materialTextureId);
+      const sheetLenMm = texMatch?.sheetHeightM
+        ? Math.round(texMatch.sheetHeightM * 1000)
+        : IGNIS_TERRA_LENGA_SPECS.panelLengthMm;
+      const sheetWidMm = texMatch?.sheetWidthM
+        ? Math.round(texMatch.sheetWidthM * 1000)
+        : IGNIS_TERRA_LENGA_SPECS.panelWidthMm;
+      const panelW = Math.max(sheetLenMm, sheetWidMm);
+      const panelH = Math.min(sheetLenMm, sheetWidMm);
+      const panelThickMm = aux.thicknessMm || texMatch?.thicknessMm || IGNIS_TERRA_LENGA_SPECS.thicknessMm;
+      const matLabel = texMatch
+        ? `${texMatch.name} (${texMatch.brand || texMatch.providerName || IGNIS_TERRA_LENGA_SPECS.providerName})`
+        : `${IGNIS_TERRA_LENGA_SPECS.name} (${IGNIS_TERRA_LENGA_SPECS.providerName})`;
+
+      const groupKey = `AUX_WOOD_${aux.materialTextureId || IGNIS_TERRA_LENGA_SPECS.textureId}_${panelThickMm}MM`;
+      if (!boardGroups[groupKey]) {
+        boardGroups[groupKey] = {
+          key: groupKey,
+          label: `PANEL MADERA CUBIERTA AUXILIAR ${panelThickMm}MM - ${matLabel.toUpperCase()}`,
+          materialCategory: 'aux_wood',
+          materialName: matLabel,
+          color: '#C89D6C',
+          thicknessMm: panelThickMm,
+          w: panelW,
+          h: panelH,
+          marginMm: 0,
+          parts: [],
+        };
+      }
+
+      res.woodPiecesMm.forEach((wp, wpIdx) => {
+        boardGroups[groupKey].parts.push({
+          id: `p-aux-${aIdx}-${wpIdx}-${wp.name}`,
+          name: `${aux.name} - ${wp.name}`,
+          width: Math.round(wp.widthMm),
+          length: Math.round(wp.lengthMm),
+          color: '#C89D6C',
+          qty: 1,
+          edgeL1: false,
+          edgeL2: false,
+          edgeW1: false,
+          edgeW2: false,
+          allowRotation: false,
+        });
+      });
+    });
+  }
+
+  const boardResults: (BoardResult & { label: string; materialName: string; materialCategory: string; thicknessMm: number; marginMm: number })[] = [];
+  const groupOrder = ['hpl', 'doors', 'structure', 'backs', 'aux_wood'];
   const sortedGroups = Object.values(boardGroups).sort((a, b) => {
     return groupOrder.indexOf(a.materialCategory) - groupOrder.indexOf(b.materialCategory);
   });
 
   sortedGroups.forEach(group => {
-    const res = optimizeNesting(group.parts, group.w, group.h, 3.2, 15);
+    const groupMargin = group.marginMm ?? 15;
+    const res = optimizeNesting(group.parts, group.w, group.h, 3.2, groupMargin);
     res.forEach(b => {
       boardResults.push({
         ...b,
         label: group.label,
         materialName: group.materialName,
         materialCategory: group.materialCategory,
-        thicknessMm: group.thicknessMm
+        thicknessMm: group.thicknessMm,
+        marginMm: groupMargin
       });
     });
   });
@@ -6719,7 +6797,7 @@ export function KitchenBlueprint({
               <div className="flex gap-8">
                 <p><span className="font-bold text-black">Formato Plancha:</span> {board.w} x {board.h} mm</p>
                 <p><span className="font-bold text-black">Espesor Hoja Sierra:</span> 3.2 mm</p>
-                <p><span className="font-bold text-black">Margen Refilado:</span> 15 mm</p>
+                <p><span className="font-bold text-black">Margen Refilado:</span> {board.marginMm === 0 ? '0 mm (Escuadrado fábrica)' : `${board.marginMm} mm`}</p>
               </div>
               <div>
                 <span className="font-bold text-black">Total Piezas Plancha:</span> {board.placedParts.length} un.
