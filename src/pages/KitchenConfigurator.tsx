@@ -382,7 +382,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const [leftTab, setLeftTab] = useState<'modules' | 'placed'>('modules');
   const [moduleSearchQuery, setModuleSearchQuery] = useState('');
   const [hoveredModulePreview, setHoveredModulePreview] = useState<HoveredModulePreview | null>(null);
-  const [rightTab, setRightTab] = useState<'module' | 'materials' | 'engineering' | 'mep' | 'decoration'>('module');
+  const [rightTab, setRightTab] = useState<'module' | 'materials' | 'engineering' | 'mep' | 'decoration'>('materials');
   const [activeMobileTab, setActiveMobileTab] = useState<'catalog' | 'module' | 'materials' | 'engineering' | 'mep' | 'scene' | 'decoration'>('catalog');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isLeftSidebarCollapsed, setIsLeftSidebarCollapsed] = useState(false);
@@ -1009,13 +1009,19 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     return { applied, warnings };
   };
 
-  // Auto-switch right tab to 'module' and mobile tab when an item is selected
+  const hasSelectedModuleTarget = Boolean(
+    activeCabinetId || activeArchElementId || activeWallId || activeAuxCountertopId
+  );
+
+  // Auto-switch right tab to 'module' when an item is selected, and fall back to 'materials' when deselected
   useEffect(() => {
-    if (activeCabinetId || activeArchElementId || activeWallId) {
+    if (hasSelectedModuleTarget) {
       setRightTab((prev) => (prev !== 'module' ? 'module' : prev));
       setActiveMobileTab('module');
+    } else {
+      setRightTab((prev) => (prev === 'module' ? 'materials' : prev));
     }
-  }, [activeCabinetId, activeArchElementId, activeWallId]);
+  }, [hasSelectedModuleTarget]);
 
   // Keyboard shortcut listener: Delete or Backspace to delete individual active cabinet, arch element, or wall
   useEffect(() => {
@@ -2926,34 +2932,35 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         <nav className={`flex-1 min-w-0 p-0.5 2xl:p-1 rounded-xl border ${
           isLight ? 'bg-slate-100/90 border-slate-200/60' : 'bg-white/[0.04] border-white/10'
         }`}>
-          <div className="grid grid-cols-5 gap-0.5">
-            <button
-              onClick={() => setRightTab('module')}
-              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
-                rightTab === 'module'
-                  ? isLight
-                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
-                  : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
-                    : 'text-slate-400 hover:text-white'
-              }`}
-              title="Propiedades del Módulo / Configuración General"
-            >
-              <span className="truncate">Módulo</span>
-              {(activeCabinetId || activeArchElementId || activeWallId) && (
+          <div className={`grid ${hasSelectedModuleTarget ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5`}>
+            {hasSelectedModuleTarget && (
+              <button
+                onClick={() => setRightTab('module')}
+                className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
+                  rightTab === 'module'
+                    ? isLight
+                      ? 'bg-white text-orange-600 font-semibold shadow-xs'
+                      : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                    : isLight
+                      ? 'text-slate-500 hover:text-slate-800'
+                      : 'text-slate-400 hover:text-white'
+                }`}
+                title="Propiedades del elemento seleccionado"
+              >
+                <span className="truncate">Módulo</span>
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
-              )}
-              {rightTab === 'module' && (
-                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
-              )}
-            </button>
+                {rightTab === 'module' && (
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+                )}
+              </button>
+            )}
 
             <button
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
                 if (activeWallId) setActiveWall(null);
+                if (activeAuxCountertopId) setActiveAuxCountertopId(null);
                 setRightTab('materials');
               }}
               className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
@@ -2978,6 +2985,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
                 if (activeWallId) setActiveWall(null);
+                if (activeAuxCountertopId) setActiveAuxCountertopId(null);
                 setRightTab('engineering');
               }}
               className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
@@ -3002,6 +3010,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
                 if (activeWallId) setActiveWall(null);
+                if (activeAuxCountertopId) setActiveAuxCountertopId(null);
                 setRightTab('mep');
               }}
               className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
@@ -3031,6 +3040,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
                 if (activeWallId) setActiveWall(null);
+                if (activeAuxCountertopId) setActiveAuxCountertopId(null);
                 setRightTab('decoration');
               }}
               className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
@@ -3649,7 +3659,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   onOpenIslandBack={() => setRightTab('materials')}
                 />
               </div>
-            ) : (
+            ) : !activeAuxCountertopId ? (
               <div className="flex flex-col gap-3">
                 <div className={`p-3.5 rounded-xl flex items-start gap-2.5 border ${
                   isLight ? 'bg-slate-50/90 border-slate-200/80' : 'bg-white/[0.04] border-white/10'
@@ -3731,107 +3741,35 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   </div>
                 </div>
 
-                {/* ACCESOS RÁPIDOS A CONFIGURACIÓN GLOBAL (Sin duplicar Cubiertas en Desktop) */}
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between px-0.5">
-                    <h3 className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                      Configuración Global
-                    </h3>
-                    <span className="text-[10px] font-medium text-slate-400">Toda la cocina</span>
+                {/* Acceso a Cubiertas solo en Móvil (en Desktop vive en el Dock inferior) */}
+                <button
+                  type="button"
+                  onClick={() => setIsCountertopModalOpen(true)}
+                  className={`lg:hidden w-full px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 text-left ${
+                    isLight 
+                      ? 'bg-white/95 border-slate-200/85 hover:border-slate-300' 
+                      : 'bg-white/[0.03] border-white/10 hover:border-white/20'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ModuleMenuIcon kind="dock_countertop" size={15} className="text-slate-400 shrink-0" />
+                    <span className={`text-xs font-medium truncate ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                      Cubiertas
+                    </span>
                   </div>
-
-                  {/* Fila Zócalo Continuo */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRightTab('engineering');
-                      setOpenAccordions(prev => ({ ...prev, socle: true }));
-                    }}
-                    className={`w-full px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 text-left ${
-                      isLight 
-                        ? 'bg-white/95 border-slate-200/85 hover:border-slate-300 hover:bg-slate-50/70' 
-                        : 'bg-white/[0.03] border-white/10 hover:border-white/20 hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <ModuleMenuIcon kind="eng_socle" size={15} className="text-slate-400 shrink-0" />
-                      <span className={`text-xs font-medium truncate ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
-                        Zócalo Continuo
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                        showSocle
-                          ? isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                          : isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
-                      }`}>
-                        {!showSocle ? 'Oculto' : `${socleHeight ?? 10} cm`}
-                      </span>
-                      <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                    </div>
-                  </button>
-
-                  {/* Fila Sistema Riel Gola */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRightTab('engineering');
-                      setOpenAccordions(prev => ({ ...prev, gola: true }));
-                    }}
-                    className={`w-full px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 text-left ${
-                      isLight 
-                        ? 'bg-white/95 border-slate-200/85 hover:border-slate-300 hover:bg-slate-50/70' 
-                        : 'bg-white/[0.03] border-white/10 hover:border-white/20 hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <ModuleMenuIcon kind="eng_gola" size={15} className="text-slate-400 shrink-0" />
-                      <span className={`text-xs font-medium truncate ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
-                        Sistema Riel Gola
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                        golaSystem !== 'none'
-                          ? isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                          : isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
-                      }`}>
-                        {golaSystem === 'none' ? 'Sin Gola' : golaSystem === 'black' ? 'Negro' : 'Gris'}
-                      </span>
-                      <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                    </div>
-                  </button>
-
-                  {/* Acceso a Cubiertas solo en Móvil (en Desktop vive en el Dock inferior) */}
-                  <button
-                    type="button"
-                    onClick={() => setIsCountertopModalOpen(true)}
-                    className={`lg:hidden w-full px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 text-left ${
-                      isLight 
-                        ? 'bg-white/95 border-slate-200/85 hover:border-slate-300' 
-                        : 'bg-white/[0.03] border-white/10 hover:border-white/20'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <ModuleMenuIcon kind="dock_countertop" size={15} className="text-slate-400 shrink-0" />
-                      <span className={`text-xs font-medium truncate ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
-                        Cubiertas
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                        countertopConfig.enabled
-                          ? isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                          : isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
-                      }`}>
-                        {countertopConfig.enabled ? 'Activa' : 'Inactiva'}
-                      </span>
-                      <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                    </div>
-                  </button>
-                </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
+                      countertopConfig.enabled
+                        ? isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                        : isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
+                    }`}>
+                      {countertopConfig.enabled ? 'Activa' : 'Inactiva'}
+                    </span>
+                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                  </div>
+                </button>
               </div>
-            )}
+            ) : null}
           </div>
         )}
 
