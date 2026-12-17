@@ -16,7 +16,7 @@ import {
   validateAccessoryFitForCabinet,
 } from '../../types/accessories';
 import { isCabinetWithDoors, getDefaultShelvesCount, isCabinetWithSplitDoors, getSplitCabinetShelvesCounts, isWhiteMelamine } from '../../utils/kitchenManufacturing';
-import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw, Move3D, DoorOpen, DoorClosed, Layers, Trash2, Palette, Sparkles, Box, Info, Check, ShieldAlert, Sliders, ChevronDown, ChevronRight, Ruler, Maximize2, AlertTriangle, Flame, PlusCircle, Copy, PackagePlus, Lock } from 'lucide-react';
+import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw, Move3D, DoorOpen, DoorClosed, Layers, Trash2, Palette, Sparkles, Box, Info, Check, ShieldAlert, Sliders, ChevronDown, ChevronRight, Ruler, Maximize2, AlertTriangle, Flame, PlusCircle, Copy, PackagePlus, Lock, Calendar } from 'lucide-react';
 import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish, KitchenHandleConfig } from '../../types/handle';
 import { IslandBackPanelConfigSection } from './IslandBackPanelConfigSection';
 import { DottedDepthSlider } from './DottedDepthSlider';
@@ -3194,23 +3194,39 @@ export function KitchenModuleContextMenu({
         )}
 
         {/* ACORDEÓN 4B: ACCESORIOS INTERIORES DEL MÓDULO (ESCALABLE POR TIPO DE GABINETE) */}
-        {!isDecoration && compatibleAccessories.length > 0 && (
+        {!isDecoration && compatibleAccessories.length > 0 && (() => {
+          const hasCompatibleAccessoryOffer = compatibleAccessories.some((acc) => {
+            const match = adminSupplies.find(
+              (s) => s.id === acc.supplyId || s.code.toUpperCase() === acc.sku.toUpperCase()
+            );
+            return Boolean(match && isSupplyOfferValid(match) && getEffectiveSupplyPrice(match) < match.priceClp);
+          });
+
+          return (
           <AccordionSection
             id="accessories"
             title="Accesorios"
             icon={PackagePlus}
             badge={
-              activeCompatibleAccessoriesCount > 0 ? (
-                <span className={`font-mono font-bold text-[10px] px-1.5 py-0.5 rounded ${
-                  isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-400'
-                }`}>
-                  {activeCompatibleAccessoriesCount} activo{activeCompatibleAccessoriesCount > 1 ? 's' : ''}
-                </span>
-              ) : (
-                <span className="font-mono text-orange-500 font-bold text-[10px]">
-                  {compatibleAccessories.length} disp.
-                </span>
-              )
+              <div className="flex items-center gap-1">
+                {hasCompatibleAccessoryOffer && (
+                  <span className="inline-flex items-center gap-0.5 font-mono font-black uppercase text-[9px] px-1.5 py-0.5 rounded bg-rose-500 text-white shadow-2xs">
+                    <Flame size={9} className="fill-white shrink-0" />
+                    OFERTA
+                  </span>
+                )}
+                {activeCompatibleAccessoriesCount > 0 ? (
+                  <span className={`font-mono font-bold text-[10px] px-1.5 py-0.5 rounded ${
+                    isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-400'
+                  }`}>
+                    {activeCompatibleAccessoriesCount} activo{activeCompatibleAccessoriesCount > 1 ? 's' : ''}
+                  </span>
+                ) : (
+                  <span className="font-mono text-orange-500 font-bold text-[10px]">
+                    {compatibleAccessories.length} disp.
+                  </span>
+                )}
+              </div>
             }
             isOpen={openSections.accessories}
             onToggle={() => toggleSection('accessories')}
@@ -3226,7 +3242,31 @@ export function KitchenModuleContextMenu({
                 const supplyMatch = adminSupplies.find(
                   (s) => s.id === acc.supplyId || s.code.toUpperCase() === acc.sku.toUpperCase()
                 );
+                const listPrice = supplyMatch?.priceClp ?? acc.priceClp;
                 const effectivePrice = supplyMatch ? getEffectiveSupplyPrice(supplyMatch) : acc.priceClp;
+                const hasActiveOffer = Boolean(
+                  supplyMatch && isSupplyOfferValid(supplyMatch) && effectivePrice < listPrice
+                );
+                const computedDiscountPercent =
+                  listPrice > 0 ? Math.max(1, Math.round((1 - effectivePrice / listPrice) * 100)) : 0;
+                const discountPercent =
+                  supplyMatch?.offerDiscountPercent && supplyMatch.offerDiscountPercent > 0
+                    ? supplyMatch.offerDiscountPercent
+                    : computedDiscountPercent;
+                const rawExpDate = supplyMatch?.offerExpirationDate?.trim() || '';
+                const formattedExpDate = /^\d{4}-\d{2}-\d{2}$/.test(rawExpDate)
+                  ? rawExpDate.split('-').reverse().join('/')
+                  : rawExpDate;
+                const offerExpirationLabel = formattedExpDate
+                  ? `Válido hasta ${formattedExpDate}`
+                  : 'Hasta agotar stock';
+                const offerStockLimit =
+                  typeof supplyMatch?.offerStockLimit === 'number' && supplyMatch.offerStockLimit > 0
+                    ? supplyMatch.offerStockLimit
+                    : null;
+                const offerStockLabel = offerStockLimit
+                  ? (formattedExpDate ? `Stock: ${offerStockLimit} unid.` : `${offerStockLimit} unid. en oferta`)
+                  : null;
                 const isAccOpen = acc.openElementKey ? isElementOpen(acc.openElementKey) : false;
 
                 return (
@@ -3267,23 +3307,48 @@ export function KitchenModuleContextMenu({
                       </div>
 
                       <div className="min-w-0 flex-1 flex flex-col gap-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
-                              isLight
-                                ? 'bg-orange-100 text-orange-700'
-                                : 'bg-orange-500/20 text-orange-300'
-                            }`}
-                          >
-                            {acc.supplier}
-                          </span>
-                          <span
-                            className={`font-mono text-xs font-extrabold shrink-0 ${
-                              isLight ? 'text-slate-900' : 'text-orange-400'
-                            }`}
-                          >
-                            ${effectivePrice.toLocaleString('es-CL')}
-                          </span>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-1 flex-wrap min-w-0">
+                            <span
+                              className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                                isLight
+                                  ? 'bg-orange-100 text-orange-700'
+                                  : 'bg-orange-500/20 text-orange-300'
+                              }`}
+                            >
+                              {acc.supplier}
+                            </span>
+                            {hasActiveOffer && (
+                              <span className="inline-flex items-center gap-0.5 text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-rose-500 text-white shrink-0">
+                                <Flame size={9} className="fill-white shrink-0" />
+                                OFERTA -{discountPercent}%
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-col items-end shrink-0">
+                            {hasActiveOffer && (
+                              <span
+                                className={`font-mono text-[10px] line-through leading-none ${
+                                  isLight ? 'text-slate-400' : 'text-zinc-500'
+                                }`}
+                              >
+                                ${listPrice.toLocaleString('es-CL')}
+                              </span>
+                            )}
+                            <span
+                              className={`font-mono text-xs font-extrabold leading-tight ${
+                                hasActiveOffer
+                                  ? isLight
+                                    ? 'text-emerald-700'
+                                    : 'text-emerald-400'
+                                  : isLight
+                                    ? 'text-slate-900'
+                                    : 'text-orange-400'
+                              }`}
+                            >
+                              ${effectivePrice.toLocaleString('es-CL')}
+                            </span>
+                          </div>
                         </div>
 
                         <div
@@ -3321,6 +3386,26 @@ export function KitchenModuleContextMenu({
                       </div>
                     </div>
 
+                    {hasActiveOffer && (
+                      <div
+                        className={`flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 rounded-lg border text-[10px] leading-tight ${
+                          isLight
+                            ? 'bg-rose-50/90 border-rose-200/80 text-rose-700'
+                            : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <Calendar size={11} className="shrink-0" />
+                          {offerExpirationLabel}
+                        </span>
+                        {offerStockLabel && (
+                          <span className="font-mono font-bold shrink-0">
+                            {offerStockLabel}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {isInstalled && acc.openElementKey && (
                       <button
                         type="button"
@@ -3351,7 +3436,8 @@ export function KitchenModuleContextMenu({
               })}
             </div>
           </AccordionSection>
-        )}
+          );
+        })()}
 
         {/* ACORDEÓN ESPECIAL: CONFIGURACIÓN INTERIOR CLÓSET */}
         {(activeCabinet.type === 'closet' || activeCabinet.variant?.startsWith('closet_')) && (
