@@ -137,268 +137,167 @@ function FlatDimensionPill2D({
   );
 }
 
-function NorthCompass2D({ position }: { position: [number, number, number] }) {
-  const { northArrowGeom, southArrowGeom, circleBorderPts, innerRingPts, labelPillGeom, labelBorderPts } =
-    useMemo(() => {
-      const northShape = new THREE.Shape();
-      northShape.moveTo(0, 15.5);
-      northShape.lineTo(-5.8, 0);
-      northShape.lineTo(5.8, 0);
-      northShape.closePath();
-
-      const southShape = new THREE.Shape();
-      southShape.moveTo(0, -14);
-      southShape.lineTo(-4.8, 0);
-      southShape.lineTo(4.8, 0);
-      southShape.closePath();
-
-      const outerPts: Array<[number, number, number]> = [];
-      const innerPts: Array<[number, number, number]> = [];
-      const segs = 48;
-      for (let i = 0; i <= segs; i++) {
-        const theta = (i / segs) * Math.PI * 2;
-        outerPts.push([Math.cos(theta) * 22, Math.sin(theta) * 22, 0.04]);
-        innerPts.push([Math.cos(theta) * 17.5, Math.sin(theta) * 17.5, 0.04]);
-      }
-
-      const pill = createRoundedRectGeometry(52, 17, 7.5);
-
-      return {
-        northArrowGeom: new THREE.ShapeGeometry(northShape),
-        southArrowGeom: new THREE.ShapeGeometry(southShape),
-        circleBorderPts: outerPts,
-        innerRingPts: innerPts,
-        labelPillGeom: pill.geometry,
-        labelBorderPts: pill.borderPoints,
-      };
-    }, []);
-
-  useEffect(() => {
-    return () => {
-      northArrowGeom.dispose();
-      southArrowGeom.dispose();
-      labelPillGeom.dispose();
-    };
-  }, [northArrowGeom, southArrowGeom, labelPillGeom]);
-
-  return (
-    <group position={position} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1000}>
-      {/* Disco base claro con jerarquía de trazo técnica */}
-      <mesh position={[0, 0, 0]} renderOrder={1000}>
-        <circleGeometry args={[22, 48]} />
-        <meshBasicMaterial color="#ffffff" transparent opacity={0.96} depthTest={false} toneMapped={false} />
-      </mesh>
-      <Line
-        points={circleBorderPts}
-        color="#cbd5e1"
-        lineWidth={1.5}
-        depthTest={false}
-        renderOrder={1001}
-        material-toneMapped={false}
-      />
-      <Line
-        points={innerRingPts}
-        color="#e2e8f0"
-        lineWidth={1}
-        depthTest={false}
-        renderOrder={1001}
-        material-toneMapped={false}
-      />
-
-      {/* Ejes cardinales finos */}
-      <Line
-        points={[
-          [-22, 0, 0.05],
-          [22, 0, 0.05],
-        ]}
-        color="#cbd5e1"
-        lineWidth={1}
-        depthTest={false}
-        renderOrder={1001}
-        material-toneMapped={false}
-      />
-      <Line
-        points={[
-          [0, -22, 0.05],
-          [0, 22, 0.05],
-        ]}
-        color="#cbd5e1"
-        lineWidth={1}
-        depthTest={false}
-        renderOrder={1001}
-        material-toneMapped={false}
-      />
-
-      {/* Aguja bicolor arquitectónica (Norte naranja técnico / Sur gris) */}
-      <mesh geometry={southArrowGeom} position={[0, 0, 0.08]} renderOrder={1002}>
-        <meshBasicMaterial color="#cbd5e1" depthTest={false} toneMapped={false} />
-      </mesh>
-      <mesh geometry={northArrowGeom} position={[0, 0, 0.09]} renderOrder={1002}>
-        <meshBasicMaterial color="#ea580c" depthTest={false} toneMapped={false} />
-      </mesh>
-      <mesh position={[0, 0, 0.11]} renderOrder={1003}>
-        <circleGeometry args={[2.2, 16]} />
-        <meshBasicMaterial color="#0f172a" depthTest={false} toneMapped={false} />
-      </mesh>
-
-      {/* Etiqueta NORTE despejada y proporcionada sobre el círculo */}
-      <group position={[0, 33, 0.06]} renderOrder={1002}>
-        <mesh geometry={labelPillGeom} position={[0, 0, 0]} renderOrder={1002}>
-          <meshBasicMaterial color="#ffffff" transparent opacity={0.96} depthTest={false} toneMapped={false} />
-        </mesh>
-        <Line
-          points={labelBorderPts}
-          color="#fdba74"
-          lineWidth={1.3}
-          depthTest={false}
-          renderOrder={1003}
-          material-toneMapped={false}
-        />
-        <Text
-          position={[0, 0, 0.12]}
-          fontSize={9.5}
-          color="#0f172a"
-          anchorX="center"
-          anchorY="middle"
-          fontWeight="bold"
-          material-toneMapped={false}
-          material-depthTest={false}
-          renderOrder={1004}
-        >
-          NORTE
-        </Text>
-      </group>
-    </group>
-  );
+interface CentralPlanCard2DProps {
+  position: [number, number, number];
+  areaM2: number;
+  perimeterCm: number;
+  wallHeightCm: number;
+  roomType?: string;
 }
 
-function GraphicScaleBar2D({
+function CentralPlanCard2D({
   position,
-  roomWidthCm,
-}: {
-  position: [number, number, number];
-  roomWidthCm: number;
-}) {
-  // Escala real 1:1 en unidades del plano (1 unidad = 1 cm)
-  const useTwoMeters = roomWidthCm >= 240;
-  const totalCm = useTwoMeters ? 200 : 100;
-  const segmentCm = 50;
-  const segmentCount = totalCm / segmentCm;
-  const barHeight = 7;
-  const padX = 24;
-  const cardW = totalCm + padX * 2;
-  const cardH = 46;
+  areaM2,
+  perimeterCm,
+  wallHeightCm,
+  roomType,
+}: CentralPlanCard2DProps) {
+  const cardW = 236;
+  const cardH = 108;
+  const accentW = 208;
+  const accentH = 3.5;
+  const badgeW = 196;
+  const badgeH = 20;
 
-  const { cardGeom, cardBorderPts } = useMemo(() => {
-    const res = createRoundedRectGeometry(cardW, cardH, 8);
-    return { cardGeom: res.geometry, cardBorderPts: res.borderPoints };
-  }, [cardW, cardH]);
+  const {
+    shadowGeom,
+    cardGeom,
+    cardBorderPts,
+    accentGeom,
+    badgeGeom,
+    badgeBorderPts,
+  } = useMemo(() => {
+    const card = createRoundedRectGeometry(cardW, cardH, 10);
+    const accent = createRoundedRectGeometry(accentW, accentH, 1.75);
+    const badge = createRoundedRectGeometry(badgeW, badgeH, 8);
+    return {
+      shadowGeom: card.geometry.clone(),
+      cardGeom: card.geometry,
+      cardBorderPts: card.borderPoints,
+      accentGeom: accent.geometry,
+      badgeGeom: badge.geometry,
+      badgeBorderPts: badge.borderPoints,
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
+      shadowGeom.dispose();
       cardGeom.dispose();
+      accentGeom.dispose();
+      badgeGeom.dispose();
     };
-  }, [cardGeom]);
+  }, [shadowGeom, cardGeom, accentGeom, badgeGeom]);
 
-  const ticks = useMemo(() => {
-    const arr: Array<{ x: number; label: string }> = [];
-    for (let i = 0; i <= segmentCount; i++) {
-      const cm = i * segmentCm;
-      const meters = cm / 100;
-      arr.push({
-        x: cm,
-        label: cm === 0 ? '0' : `${meters.toFixed(1)} m`,
-      });
-    }
-    return arr;
-  }, [segmentCount, segmentCm]);
+  const distributionLabel =
+    roomType === 'l_shape'
+      ? 'FORMA L'
+      : roomType === 'u_shape'
+        ? 'FORMA U'
+        : roomType === 'five_corners'
+          ? '5 ESQUINAS'
+          : 'RECTANGULAR';
 
   return (
-    <group position={position} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1000}>
-      {/* Tarjeta clara alineada al nuevo sistema de cotas */}
-      <mesh geometry={cardGeom} position={[totalCm / 2, 0, 0]} renderOrder={1000}>
-        <meshBasicMaterial color="#ffffff" transparent opacity={0.96} depthTest={false} toneMapped={false} />
+    <group position={position} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Sombra técnica suave para despegar la tarjeta del piso claro (#f8fafc) */}
+      <mesh geometry={shadowGeom} position={[2.5, -2.5, 0]} renderOrder={1000}>
+        <meshBasicMaterial
+          color="#94a3b8"
+          transparent
+          opacity={0.22}
+          depthTest={false}
+          depthWrite={false}
+          toneMapped={false}
+        />
       </mesh>
-      <group position={[totalCm / 2, 0, 0]}>
+
+      {/* Fondo principal claro alineado al sistema visual de cotas */}
+      <mesh geometry={cardGeom} position={[0, 0, 0.02]} renderOrder={1001}>
+        <meshBasicMaterial
+          color="#ffffff"
+          transparent
+          opacity={0.98}
+          depthTest={false}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Barra superior de acento en naranja técnico */}
+      <mesh geometry={accentGeom} position={[0, 47.5, 0.05]} renderOrder={1002}>
+        <meshBasicMaterial
+          color="#ea580c"
+          transparent
+          opacity={1}
+          depthTest={false}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Cápsula sutil para la etiqueta de distribución */}
+      <mesh geometry={badgeGeom} position={[0, -37.5, 0.05]} renderOrder={1002}>
+        <meshBasicMaterial
+          color="#fff7ed"
+          transparent
+          opacity={1}
+          depthTest={false}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Borde exterior de la tarjeta */}
+      <group position={[0, 0, 0.02]}>
         <Line
           points={cardBorderPts}
-          color="#cbd5e1"
-          lineWidth={1.3}
+          color="#fdba74"
+          lineWidth={1.8}
+          transparent
+          opacity={1}
           depthTest={false}
-          renderOrder={1001}
-          material-toneMapped={false}
+          depthWrite={false}
+          toneMapped={false}
+          renderOrder={1003}
         />
       </group>
 
-      {/* Segmentos alternados a escala métrica real (cada bloque = 50 cm reales) */}
-      {Array.from({ length: segmentCount }).map((_, idx) => {
-        const isDark = idx % 2 === 0;
-        return (
-          <mesh
-            key={`scale-seg-${idx}`}
-            position={[idx * segmentCm + segmentCm / 2, -1, 0.06]}
-            renderOrder={1002}
-          >
-            <planeGeometry args={[segmentCm, barHeight]} />
-            <meshBasicMaterial
-              color={isDark ? '#0f172a' : '#f8fafc'}
-              depthTest={false}
-              toneMapped={false}
-            />
-          </mesh>
-        );
-      })}
-
-      {/* Marco nítido de la barra métrica */}
+      {/* Línea divisoria sutil */}
       <Line
         points={[
-          [0, -1 - barHeight / 2, 0.08],
-          [totalCm, -1 - barHeight / 2, 0.08],
-          [totalCm, -1 + barHeight / 2, 0.08],
-          [0, -1 + barHeight / 2, 0.08],
-          [0, -1 - barHeight / 2, 0.08],
+          [-104, -6.5, 0.06],
+          [104, -6.5, 0.06],
         ]}
-        color="#0f172a"
-        lineWidth={1.5}
+        color="#e2e8f0"
+        lineWidth={1.2}
+        transparent
+        opacity={1}
         depthTest={false}
+        depthWrite={false}
+        toneMapped={false}
         renderOrder={1003}
-        material-toneMapped={false}
       />
 
-      {/* Marcas verticales (ticks) y rótulos en metros */}
-      {ticks.map((tick) => (
-        <group key={`scale-tick-${tick.x}`}>
-          <Line
-            points={[
-              [tick.x, -1 + barHeight / 2, 0.09],
-              [tick.x, -1 + barHeight / 2 + 4, 0.09],
-            ]}
-            color="#334155"
-            lineWidth={1.3}
-            depthTest={false}
-            renderOrder={1003}
-            material-toneMapped={false}
-          />
-          <Text
-            position={[tick.x, 12.5, 0.12]}
-            fontSize={8.5}
-            color="#0f172a"
-            anchorX="center"
-            anchorY="middle"
-            fontWeight="bold"
-            material-toneMapped={false}
-            material-depthTest={false}
-            renderOrder={1004}
-          >
-            {tick.label}
-          </Text>
-        </group>
-      ))}
+      {/* Borde de la cápsula de distribución */}
+      <group position={[0, -37.5, 0.02]}>
+        <Line
+          points={badgeBorderPts}
+          color="#fed7aa"
+          lineWidth={1.2}
+          transparent
+          opacity={1}
+          depthTest={false}
+          depthWrite={false}
+          toneMapped={false}
+          renderOrder={1003}
+        />
+      </group>
 
-      {/* Título consistente con la unidad mostrada */}
+      {/* Cabecera / Subtítulo */}
       <Text
-        position={[totalCm / 2, -13.5, 0.12]}
-        fontSize={7.2}
+        position={[0, 35.5, 0.14]}
+        fontSize={9.5}
         color="#475569"
         anchorX="center"
         anchorY="middle"
@@ -407,7 +306,52 @@ function GraphicScaleBar2D({
         material-depthTest={false}
         renderOrder={1004}
       >
-        ESCALA GRÁFICA (m)
+        PLANO ARQUITECTÓNICO 2D • VB
+      </Text>
+
+      {/* Área principal destacada */}
+      <Text
+        position={[0, 12.5, 0.14]}
+        fontSize={26}
+        color="#0f172a"
+        anchorX="center"
+        anchorY="middle"
+        fontWeight="bold"
+        material-toneMapped={false}
+        material-depthTest={false}
+        renderOrder={1004}
+      >
+        {`${areaM2.toFixed(2)} m²`}
+      </Text>
+
+      {/* Datos complementarios: Perímetro y Altura */}
+      <Text
+        position={[0, -18.5, 0.14]}
+        fontSize={10}
+        color="#1e293b"
+        anchorX="center"
+        anchorY="middle"
+        fontWeight="bold"
+        material-toneMapped={false}
+        material-depthTest={false}
+        renderOrder={1004}
+      >
+        {`PERÍMETRO: ${(perimeterCm / 100).toFixed(2)} m  |  H: ${(wallHeightCm / 100).toFixed(2)} m`}
+      </Text>
+
+      {/* Distribución con alto contraste en naranja técnico oscuro */}
+      <Text
+        position={[0, -37.5, 0.14]}
+        fontSize={9.5}
+        color="#c2410c"
+        anchorX="center"
+        anchorY="middle"
+        fontWeight="bold"
+        material-toneMapped={false}
+        material-depthTest={false}
+        renderOrder={1004}
+      >
+        {`DISTRIBUCIÓN: ${distributionLabel}`}
       </Text>
     </group>
   );
@@ -525,19 +469,6 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
     return [sumX / vertices.length, sumY / vertices.length];
   }, [vertices]);
 
-  // Bounding box para ubicar norte y escala
-  const bounds = useMemo(() => {
-    if (!vertices || vertices.length === 0) return { minX: -250, maxX: 250, minY: -200, maxY: 200 };
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    vertices.forEach((v) => {
-      if (v.x < minX) minX = v.x;
-      if (v.x > maxX) maxX = v.x;
-      if (v.y < minY) minY = v.y;
-      if (v.y > maxY) maxY = v.y;
-    });
-    return { minX, maxX, minY, maxY };
-  }, [vertices]);
-
   // Puntos del contorno perimetral para el trazado interior de alta definición
   const contourPoints = useMemo(() => {
     if (!vertices || vertices.length < 3) return [];
@@ -626,85 +557,17 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
           );
         })}
 
-      {/* 2. Visualización 2D: Cotas perimetrales de alto contraste, Cajetín de Visto Bueno, Norte y Escala */}
+      {/* 2. Visualización 2D: Cotas perimetrales de alto contraste y Cajetín de Visto Bueno */}
       {is2D && (
         <group position={[0, 1, 0]}>
           {/* Cajetín Central Técnico Arquitectónico (Visto Bueno / VB) */}
-          <group position={[center[0], 2, center[1]]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1000}>
-            {/* Fondo del cajetín */}
-            <mesh position={[0, 0, 0]}>
-              <planeGeometry args={[160, 68]} />
-              <meshBasicMaterial color="#0f172a" transparent opacity={0.92} />
-            </mesh>
-            {/* Borde sutil del cajetín */}
-            <Line
-              points={[
-                [-80, -34, 0.1],
-                [80, -34, 0.1],
-                [80, 34, 0.1],
-                [-80, 34, 0.1],
-                [-80, -34, 0.1],
-              ]}
-              color="#38bdf8"
-              lineWidth={1.5}
-              depthTest={false}
-            />
-
-            {/* Cabecera / Subtítulo */}
-            <Text
-              position={[0, 20, 0.2]}
-              fontSize={7}
-              color="#94a3b8"
-              anchorX="center"
-              anchorY="middle"
-              material-toneMapped={false}
-              material-depthTest={false}
-              renderOrder={1001}
-            >
-              PLANO ARQUITECTÓNICO 2D • VB
-            </Text>
-
-            {/* Área principal destacada */}
-            <Text
-              position={[0, 4, 0.2]}
-              fontSize={20}
-              color="#38bdf8"
-              anchorX="center"
-              anchorY="middle"
-              material-toneMapped={false}
-              material-depthTest={false}
-              renderOrder={1001}
-            >
-              {`${areaM2.toFixed(2)} m²`}
-            </Text>
-
-            {/* Datos complementarios: Perímetro y Altura */}
-            <Text
-              position={[0, -14, 0.2]}
-              fontSize={7.5}
-              color="#f8fafc"
-              anchorX="center"
-              anchorY="middle"
-              material-toneMapped={false}
-              material-depthTest={false}
-              renderOrder={1001}
-            >
-              {`PERÍMETRO: ${(perimeterCm / 100).toFixed(2)} m  |  H: ${((roomConfig?.wallHeight || 250) / 100).toFixed(2)} m`}
-            </Text>
-
-            <Text
-              position={[0, -25, 0.2]}
-              fontSize={6}
-              color="#f59e0b"
-              anchorX="center"
-              anchorY="middle"
-              material-toneMapped={false}
-              material-depthTest={false}
-              renderOrder={1001}
-            >
-              {`DISTRIBUCIÓN: ${roomConfig?.type === 'l_shape' ? 'FORMA L' : roomConfig?.type === 'u_shape' ? 'FORMA U' : roomConfig?.type === 'five_corners' ? '5 ESQUINAS' : 'RECTANGULAR'}`}
-            </Text>
-          </group>
+          <CentralPlanCard2D
+            position={[center[0], 2, center[1]]}
+            areaM2={areaM2}
+            perimeterCm={perimeterCm}
+            wallHeightCm={roomConfig?.wallHeight || 250}
+            roomType={roomConfig?.type}
+          />
 
           {/* Cotas exteriores y etiquetas de muro con el nuevo sistema visual técnico */}
           {wallSegments.map((seg) => {
@@ -866,15 +729,6 @@ export function RoomFloorAndDimensions({ onPointerDown }: { onPointerDown?: (e: 
               </group>
             );
           })}
-
-          {/* Rosa de los Vientos / Indicador de Norte en esquina superior izquierda */}
-          <NorthCompass2D position={[bounds.minX - 92, 2, bounds.minY - 82]} />
-
-          {/* Escala Gráfica Arquitectónica Real (1:1 en unidades del plano) */}
-          <GraphicScaleBar2D
-            position={[bounds.minX, 2, bounds.maxY + 122]}
-            roomWidthCm={bounds.maxX - bounds.minX}
-          />
         </group>
       )}
     </group>
