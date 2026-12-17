@@ -3,14 +3,12 @@ import {
   Layers, 
   X, 
   Check, 
-  AlertTriangle, 
   Building2, 
   Home, 
   ShieldCheck, 
   Sparkles, 
   Scissors, 
   Flame, 
-  Droplet, 
   Info,
   Maximize2,
   Search,
@@ -19,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useAdminStore, mapAdminTexturesToCountertopCatalog } from '../../store/adminStore';
-import { QSTONE_SINKS, FDV_COOKTOPS, SinkModelId, CooktopModelId, CountertopRunOverride } from '../../types/countertop';
+import { CountertopRunOverride } from '../../types/countertop';
 import { generateCountertopPieces, detectContinuousCabinetRuns } from '../../utils/countertopNesting';
 
 interface CountertopConfigModalProps {
@@ -35,11 +33,6 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
     countertopConfig,
     setCountertopConfig,
     cabinets,
-    activeCabinetId,
-    setCountertopSink,
-    setCountertopCooktop,
-    validateCabinetForSink,
-    validateCabinetForCooktop,
     golaSystem,
     setGolaIncompatibilityAlert,
     islandBackConfig,
@@ -56,10 +49,9 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
     return mapAdminTexturesToCountertopCatalog(adminTextures || []);
   }, [adminTextures]);
 
-  const [activeTab, setActiveTab] = useState<'material' | 'dimensions' | 'appliances' | 'nesting'>('material');
+  const [activeTab, setActiveTab] = useState<'material' | 'dimensions' | 'nesting'>('material');
   const [furnitureTypeTab, setFurnitureTypeTab] = useState<'base' | 'island'>('base');
   const [selectedRunTab, setSelectedRunTab] = useState<string>('all');
-  const [applianceError, setApplianceError] = useState<string | null>(null);
   const [materialFilter, setMaterialFilter] = useState<'all' | 'quarzo' | 'sinterizado' | 'hpl_abet'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -110,12 +102,6 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
   const continuousRuns = useMemo(() => {
     return detectContinuousCabinetRuns(cabinets, countertopConfig, walls, architecturalElements, roomConfig);
   }, [cabinets, countertopConfig, walls, architecturalElements, roomConfig]);
-
-  const baseAndIslandCabs = useMemo(() => {
-    return cabinets.filter(
-      (c) => (c.type === 'base' || c.type === 'island') && !c.variant?.startsWith('deco_')
-    );
-  }, [cabinets]);
 
   const canAnyWaterfallLeft = useMemo(() => {
     if (!nestingBOM?.runs || nestingBOM.runs.length === 0) return true;
@@ -188,41 +174,6 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
     }
   };
 
-  const handleSinkChange = (sinkId: SinkModelId) => {
-    setApplianceError(null);
-    if (sinkId === 'none') {
-      setCountertopSink('none');
-      return;
-    }
-    // Try to install on currently active cabinet if valid, else first valid cabinet, else auto-create
-    const activeCab = cabinets.find((c) => c.id === activeCabinetId);
-    const cabIdToUse = (activeCab && validateCabinetForSink(activeCab, sinkId).valid)
-      ? activeCab.id
-      : (baseAndIslandCabs.find((c) => validateCabinetForSink(c, sinkId).valid)?.id || null);
-
-    const res = setCountertopSink(sinkId, cabIdToUse);
-    if (!res.success) {
-      setApplianceError(res.error || 'Error de validación');
-    }
-  };
-
-  const handleCooktopChange = (cooktopId: CooktopModelId) => {
-    setApplianceError(null);
-    if (cooktopId === 'none') {
-      setCountertopCooktop('none');
-      return;
-    }
-    const activeCab = cabinets.find((c) => c.id === activeCabinetId);
-    const cabIdToUse = (activeCab && activeCab.id !== countertopConfig.sinkCabinetId && validateCabinetForCooktop(activeCab, cooktopId).valid)
-      ? activeCab.id
-      : (baseAndIslandCabs.find((c) => c.id !== countertopConfig.sinkCabinetId && validateCabinetForCooktop(c, cooktopId).valid)?.id || null);
-
-    const res = setCountertopCooktop(cooktopId, cabIdToUse);
-    if (!res.success) {
-      setApplianceError(res.error || 'Error de validación');
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-2 sm:p-4 animate-in fade-in duration-200">
       <div className={`w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[96dvh] sm:max-h-[90vh] border transition-colors ${
@@ -245,7 +196,7 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
             <div>
               <div className="flex items-center gap-2">
                 <h2 className={`text-lg font-semibold tracking-wide ${isLight ? 'text-slate-900 font-bold' : 'text-white'}`}>
-                  Configurador de Cubiertas Qstone
+                  Configurador de Cubiertas
                 </h2>
                 <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium border ${
                   isLight
@@ -256,7 +207,7 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
                 </span>
               </div>
               <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                Marmolería técnica, regruesos, respaldos, cubetas bajo cubierta y optimización de corte
+                Marmolería técnica, regruesos, respaldos y optimización de corte
               </p>
             </div>
           </div>
@@ -305,7 +256,7 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Catálogo Qstone ({fullCatalog.length})
+            Catálogo ({fullCatalog.length})
           </button>
           <button
             onClick={() => setActiveTab('dimensions')}
@@ -321,21 +272,6 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
           >
             <Maximize2 className="w-3.5 h-3.5" />
             Regrueso, Respaldo & Cascada
-          </button>
-          <button
-            onClick={() => setActiveTab('appliances')}
-            className={`py-3 px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'appliances'
-                ? isLight
-                  ? 'border-orange-500 text-orange-600 font-bold'
-                  : 'border-amber-400 text-amber-300 font-semibold'
-                : isLight
-                  ? 'border-transparent text-slate-600 hover:text-slate-900'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Droplet className="w-3.5 h-3.5" />
-            Cubetas & Encimeras
           </button>
           <button
             onClick={() => setActiveTab('nesting')}
@@ -1744,7 +1680,7 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
                     </div>
                   </div>
 
-                  {/* Placa Trasera Exterior de Isla en Piedra Qstone */}
+                  {/* Placa Trasera Exterior de Isla en Piedra */}
                   <div className={`rounded-xl p-4 border transition-colors ${
                     isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-800/40 border-slate-700'
                   }`}>
@@ -1752,7 +1688,7 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
                       <div>
                         <div className="flex items-center gap-2">
                           <span className={`text-sm font-semibold block ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                            Placa Trasera Exterior en Piedra Qstone (Solo Muebles Isla)
+                            Placa Trasera Exterior en Piedra (Solo Muebles Isla)
                           </span>
                           <span className="text-[10px] bg-amber-500/20 text-amber-500 font-bold px-2 py-0.5 rounded border border-amber-500/30">
                             Exclusivo Isla
@@ -2002,171 +1938,7 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
             </div>
           )}
 
-          {/* TAB 3: SINKS & COOKTOPS */}
-          {activeTab === 'appliances' && (
-            <div className="space-y-6">
-              {applianceError && (
-                <div className={`rounded-xl p-3 flex items-start gap-3 text-xs border ${
-                  isLight
-                    ? 'bg-red-50 border-red-200 text-red-800'
-                    : 'bg-rose-950/40 border-rose-700/60 text-rose-300'
-                }`}>
-                  <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${isLight ? 'text-red-600' : 'text-rose-400'}`} />
-                  <div>{applianceError}</div>
-                </div>
-              )}
-
-              {/* Cubetas Bajo Cubierta (Sysprotec / Qstone) */}
-              <div className={`rounded-xl p-4 border transition-colors ${
-                isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-800/40 border-slate-700'
-              }`}>
-                <div className="flex items-center gap-2 mb-2">
-                  <Droplet className={`w-4 h-4 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-                  <span className={`text-sm font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>Cubeta Lavaplatos Bajo Cubierta</span>
-                </div>
-                <p className={`text-xs mb-4 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                  Instalación bajo cubierta con pulido perimetral de piedra y perforación con disco.
-                </p>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {/* None */}
-                  <div
-                    onClick={() => handleSinkChange('none')}
-                    className={`p-3 rounded-xl border cursor-pointer transition ${
-                      countertopConfig.sinkModel === 'none'
-                        ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                        : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/40 text-slate-400 hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Sin Cubeta</div>
-                    <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Solo mesón ciego</div>
-                  </div>
-
-                  {/* ALFA ONEC 3018 */}
-                  <div
-                    onClick={() => handleSinkChange('alfa_onec_3018')}
-                    className={`p-3 rounded-xl border cursor-pointer transition ${
-                      countertopConfig.sinkModel === 'alfa_onec_3018'
-                        ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                        : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/40 text-slate-400 hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>ALFA ONEC 3018</div>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded font-medium ${
-                        isLight ? 'bg-cyan-100 text-cyan-800' : 'bg-cyan-900/60 text-cyan-300'
-                      }`}>1 Cubeta</span>
-                    </div>
-                    <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
-                      77.5 x 48 cm (Prof. 23 cm)
-                    </div>
-                    <div className={`text-[10px] font-medium mt-1 ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
-                      Encastre: 69.5 x 40 cm • Mueble mín: 80 cm
-                    </div>
-                  </div>
-
-                  {/* ALFA TWOC F5858A */}
-                  <div
-                    onClick={() => handleSinkChange('alfa_twoc_f5858a')}
-                    className={`p-3 rounded-xl border cursor-pointer transition ${
-                      countertopConfig.sinkModel === 'alfa_twoc_f5858a'
-                        ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                        : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/40 text-slate-400 hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>ALFA TWOC F5858A</div>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded font-medium ${
-                        isLight ? 'bg-cyan-100 text-cyan-800' : 'bg-cyan-900/60 text-cyan-300'
-                      }`}>2 Cubetas</span>
-                    </div>
-                    <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
-                      81.0 x 48 cm (Prof. 21 cm)
-                    </div>
-                    <div className={`text-[10px] font-medium mt-1 ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
-                      Encastre: 73.0 x 40 cm • Mueble mín: 90 cm
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Encimeras FDV */}
-              <div className={`rounded-xl p-4 border transition-colors ${
-                isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-800/40 border-slate-700'
-              }`}>
-                <div className="flex items-center gap-2 mb-2">
-                  <Flame className={`w-4 h-4 ${isLight ? 'text-orange-600' : 'text-orange-400'}`} />
-                  <span className={`text-sm font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>Encimera Sobre Cubierta (FDV)</span>
-                </div>
-                <p className={`text-xs mb-4 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                  Perforación de encastre rectangular para artefacto de cocción.
-                </p>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {/* None */}
-                  <div
-                    onClick={() => handleCooktopChange('none')}
-                    className={`p-3 rounded-xl border cursor-pointer transition ${
-                      countertopConfig.cooktopModel === 'none'
-                        ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                        : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/40 text-slate-400 hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Sin Encimera</div>
-                    <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Sin perforación de gas</div>
-                  </div>
-
-                  {/* FDV DESIGN 60 2.0 */}
-                  <div
-                    onClick={() => handleCooktopChange('fdv_design_60')}
-                    className={`p-3 rounded-xl border cursor-pointer transition ${
-                      countertopConfig.cooktopModel === 'fdv_design_60'
-                        ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                        : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/40 text-slate-400 hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>FDV DESIGN 60 2.0</div>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded font-medium ${
-                        isLight ? 'bg-orange-100 text-orange-800' : 'bg-orange-900/60 text-orange-300'
-                      }`}>4 Platos</span>
-                    </div>
-                    <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
-                      58 x 50 cm • Triple Corona
-                    </div>
-                    <div className={`text-[10px] font-medium mt-1 ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
-                      Encastre: 55 x 47 cm • Mueble mín: 60 cm
-                    </div>
-                  </div>
-
-                  {/* FDV DESIGN 90 */}
-                  <div
-                    onClick={() => handleCooktopChange('fdv_design_90')}
-                    className={`p-3 rounded-xl border cursor-pointer transition ${
-                      countertopConfig.cooktopModel === 'fdv_design_90'
-                        ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                        : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/40 text-slate-400 hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>FDV DESIGN 90</div>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded font-medium ${
-                        isLight ? 'bg-orange-100 text-orange-800' : 'bg-orange-900/60 text-orange-300'
-                      }`}>5 Platos Wok</span>
-                    </div>
-                    <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
-                      86 x 50 cm • Acero Inoxidable
-                    </div>
-                    <div className={`text-[10px] font-medium mt-1 ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
-                      Encastre: 84 x 47 cm • Mueble mín: 90 cm
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: NESTING & BOM */}
+          {/* TAB 3: NESTING & BOM */}
           {activeTab === 'nesting' && (
             <div className="space-y-6">
               {!nestingBOM ? (
@@ -2292,7 +2064,7 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
                     }`}>
                       <div className="flex items-center gap-2">
                         <Scissors className={`w-3.5 h-3.5 ${isLight ? 'text-orange-600' : 'text-amber-400'}`} />
-                        <span>Optimización de Corte en Plancha Qstone (Formato 3200 x 1600 mm)</span>
+                        <span>Optimización de Corte en Plancha (Formato 3200 x 1600 mm)</span>
                       </div>
                       <span className={`text-[11px] font-mono font-medium ${isLight ? 'text-orange-700' : 'text-amber-400'}`}>
                         {nestingBOM.slabsLayout.length} Plancha(s) • Kerf 3.5 mm
@@ -2463,7 +2235,7 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
                     <div className={`px-4 py-2.5 border-b text-xs font-semibold flex justify-between items-center ${
                       isLight ? 'bg-slate-100 border-slate-200 text-slate-800' : 'bg-slate-950/40 border-slate-800 text-white'
                     }`}>
-                      <span>Despiece Técnico de Marmolería (Piedra Qstone)</span>
+                      <span>Despiece Técnico de Marmolería</span>
                       <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>{nestingBOM.pieces.length} piezas</span>
                     </div>
                     <div className="overflow-x-auto max-h-60">
