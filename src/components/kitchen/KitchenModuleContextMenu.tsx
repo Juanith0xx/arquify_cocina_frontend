@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useKitchenStore, CabinetType } from '../../store/kitchenStore';
+import { useKitchenStore, CabinetType, getCabinetLabel } from '../../store/kitchenStore';
 import { useStore, PartType } from '../../store';
 import { useAdminStore, isSupplyOfferValid, getEffectiveSupplyPrice } from '../../store/adminStore';
 import {
@@ -1445,31 +1445,7 @@ export function KitchenModuleContextMenu({
   };
 
   const getModuleTitle = () => {
-    if (activeCabinet.isPeninsulaConnector) return 'Conexión Base Península';
-    if (activeCabinet.variant?.startsWith('corner_blind')) return 'Esquinero Ciego';
-    if (activeCabinet.variant === 'tall_1_door') return 'Despensa 1 Puerta Larga';
-    if (activeCabinet.variant === 'tall_split_2_doors') return 'Despensa 2 Puertas (Línea Base)';
-    if (activeCabinet.variant === 'tall_oven_micro') return 'Torre Horno + Micro Empotrado';
-    if (activeCabinet.variant === 'tall_microwave_niche') return 'Torre Nicho Micro Portátil';
-    if (activeCabinet.variant === 'tall_open') return 'Despensa Abierta (Repisas)';
-    if (activeCabinet.variant === 'tall_2_doors') return 'Despensa 2 Puertas Batientes';
-    if (activeCabinet.variant === 'wall_1_door') return 'Mueble Aéreo 1 Puerta';
-    if (activeCabinet.variant === 'wall_2_doors') return 'Mueble Aéreo 2 Puertas';
-    if (activeCabinet.variant === 'wall_lift_up') return 'Aéreo Puerta Elevable Aventos';
-    if (activeCabinet.variant === 'wall_lift_up_double') return 'Aéreo Doble Puerta Elevable';
-    if (activeCabinet.variant === 'wall_microwave_niche') return 'Aéreo Nicho Micro + Puerta';
-    if (activeCabinet.variant === 'wall_door_shelf') return 'Aéreo Puerta + Repisa Inferior';
-    if (activeCabinet.variant === 'wall_open') return 'Aéreo Repisas a la Vista';
-    if (activeCabinet.variant === 'wall_hood_new_flow') return 'New Flow 60';
-    if (activeCabinet.variant === 'closet_hanger') return 'Clóset Barra + Maletero';
-    if (activeCabinet.variant === 'closet_mixed') return 'Clóset Mixto (Barra + Cajones)';
-    if (activeCabinet.variant === 'closet_shelves') return 'Clóset Lencero (Repisas)';
-    if (activeCabinet.variant === 'closet_drawers') return 'Clóset Cajonera';
-    if (activeCabinet.variant === 'closet_2_doors') return 'Clóset 2 Puertas Batientes';
-    if (activeCabinet.variant === 'closet_walkin') return 'Walk-in Closet Abierto';
-    if (activeCabinet.variant === 'closet_inner_drawers') return 'Clóset 2 Ptas + Cajones Ocultos';
-    if (activeCabinet.type === 'closet') return 'Clóset Modular';
-    return activeCabinet.variant || activeCabinet.type;
+    return getCabinetLabel(activeCabinet, cabinetIndex >= 0 ? cabinetIndex : 0);
   };
 
   return (
@@ -1483,24 +1459,20 @@ export function KitchenModuleContextMenu({
           : 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] rounded-2xl border backdrop-blur-xl bg-[#141416]/95 border-white/10 shadow-2xl shadow-black/80 text-white z-50 p-3'
     }`}>
       {/* Header contextual de Mueble Activo Individual */}
-      <div className={`px-3 py-2.5 rounded-xl border flex flex-col gap-1.5 shrink-0 ${
-        isLight ? 'border-slate-200/85 bg-white/95' : 'border-white/10 bg-white/[0.04]'
+      <div className={`p-3 rounded-xl border flex flex-col gap-2.5 shrink-0 ${
+        isLight
+          ? 'border-slate-200/90 bg-white shadow-xs'
+          : 'border-white/10 bg-white/[0.04]'
       }`}>
+        {/* Fila superior: Identificador + Acciones rápidas */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className={`px-2 py-0.5 rounded-md font-semibold text-[10px] tracking-wide shrink-0 ${
-              isLight
-                ? 'bg-orange-500/12 text-orange-700'
-                : 'bg-orange-500/20 text-orange-300'
-            }`}>
-              MOD {cabinetIndex >= 0 ? cabinetIndex + 1 : '1'}
-            </span>
-            <span className={`truncate font-semibold text-xs tracking-wide ${
-              isLight ? 'text-slate-900' : 'text-white'
-            }`}>
-              {getModuleTitle()}
-            </span>
-          </div>
+          <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] tracking-wider uppercase shrink-0 border ${
+            isLight
+              ? 'bg-orange-500/10 text-orange-700 border-orange-500/20'
+              : 'bg-orange-500/20 text-orange-300 border-orange-500/25'
+          }`}>
+            MOD {cabinetIndex >= 0 ? cabinetIndex + 1 : '1'}
+          </span>
 
           <div className="flex items-center gap-0.5 shrink-0">
             <button 
@@ -1555,15 +1527,32 @@ export function KitchenModuleContextMenu({
           </div>
         </div>
 
-        {/* Subtítulo aclaratorio sobre el alcance individual */}
-        <div className="flex items-center gap-1.5 text-[10px]">
-          <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
-          <span className={`font-semibold uppercase tracking-wider shrink-0 ${isLight ? 'text-orange-600' : 'text-orange-400'}`}>
-            Modo Individual
-          </span>
-          <span className={`text-[10px] truncate ${isLight ? 'text-slate-400' : 'text-zinc-400'}`}>
-            — Los cambios aplican solo a este mueble
-          </span>
+        {/* Título principal del mueble en castellano (ancho completo, sin truncar) */}
+        <h3 className={`text-sm font-bold leading-snug tracking-tight break-words ${
+          isLight ? 'text-slate-900' : 'text-white'
+        }`}>
+          {getModuleTitle()}
+        </h3>
+
+        {/* Franja aclaratoria de Modo Individual (legible por completo) */}
+        <div className={`px-2.5 py-2 rounded-lg border flex flex-col gap-0.5 ${
+          isLight
+            ? 'bg-orange-50/75 border-orange-200/75'
+            : 'bg-orange-500/[0.08] border-orange-500/20'
+        }`}>
+          <div className="flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
+            <span className={`text-[10px] font-bold uppercase tracking-wider leading-none ${
+              isLight ? 'text-orange-700' : 'text-orange-400'
+            }`}>
+              Modo Individual
+            </span>
+          </div>
+          <p className={`text-[11px] leading-snug pl-3 ${
+            isLight ? 'text-slate-600' : 'text-zinc-300'
+          }`}>
+            Los cambios aplican solo a este mueble
+          </p>
         </div>
       </div>
 
