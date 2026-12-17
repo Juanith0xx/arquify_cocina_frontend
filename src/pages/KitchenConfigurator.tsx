@@ -64,13 +64,13 @@ const labelClass = "text-xs uppercase tracking-wider text-slate-300 font-semibol
 const btnClass = "w-full py-2 px-3 bg-white/5 border border-white/10 rounded-lg text-center cursor-pointer hover:border-orange-500/50 hover:bg-white/10 transition-colors text-xs font-medium text-slate-300";
 const activeBtnClass = "w-full py-2 px-3 bg-orange-500/20 border border-orange-500 rounded-lg text-center cursor-pointer text-orange-400 transition-colors text-xs font-bold shadow-[0_0_10px_rgba(249,115,22,0.15)]";
 
-export const DIMENSION_LEVEL_DATA: Record<number, { title: string; desc: string }> = {
-  1: { title: '1. Cotas Generales', desc: 'Largo total de corrida, alto, prof. y dist. Cubierta-Aéreo' },
-  2: { title: '2. Módulos', desc: 'Ancho individual de cada cuerpo' },
-  3: { title: '3. Frentes', desc: 'Puertas y frentes ciegos' },
-  4: { title: '4. Cajoneras e Interiores', desc: 'Alturas de frentes de cajón y repisas' },
-  5: { title: '5. Identificación Módulos', desc: 'N° y nombre de muebles (MOD • Nombre)' },
-  6: { title: '6. Medidas Espaciales', desc: 'Muros, vanos, pilares, distancia Cubierta-Aéreo y paso Isla-Base' },
+export const DIMENSION_LEVEL_DATA: Record<number, { title: string; shortLabel: string; desc: string }> = {
+  1: { title: '1. Totales por Grupo', shortLabel: 'Totales', desc: 'Largo total por volumen (Base, Aéreos, Isla, Torres, Nave) y muros' },
+  2: { title: '2. Módulos y Totales', shortLabel: 'Módulos', desc: 'Ancho de cada módulo (1ª línea) y largo total por grupo escalonado (2ª línea)' },
+  3: { title: '3. Espacios y Muros', shortLabel: 'Espacios', desc: 'Distancias a muros, pasillo Isla-Base, altura Cubierta-Aéreo y vanos' },
+  4: { title: '4. Identificación Módulos', shortLabel: 'ID MOD', desc: 'Etiquetas escalonadas por mueble (MOD N° · Nombre y ancho)' },
+  5: { title: '5. Frentes y Cajones', shortLabel: 'Frentes', desc: 'Ancho/alto de puertas, zonas ciegas y altura de frentes de cajón' },
+  6: { title: '6. Vista Completa', shortLabel: 'Completo', desc: 'Resumen técnico ordenado: muros, totales por grupo, módulos y espacios' },
 };
 
 const ToggleBtn = ({ active, onClick, label, isLight }: { active: boolean, onClick: () => void, label: string, isLight?: boolean }) => (
@@ -2690,7 +2690,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   </div>
 
                   {globalState.showDimensions && isCotasPopoverOpen && (
-                    <div className={`absolute bottom-full mb-3 left-1/2 -translate-x-1/2 w-64 p-3.5 rounded-2xl border backdrop-blur-xl shadow-[0_12px_32px_rgba(15,23,42,0.14)] animate-in fade-in duration-150 ${
+                    <div className={`absolute bottom-full mb-3 left-1/2 -translate-x-1/2 w-72 p-3.5 rounded-2xl border backdrop-blur-xl shadow-[0_12px_32px_rgba(15,23,42,0.14)] animate-in fade-in duration-150 ${
                       isLight
                         ? 'bg-white/95 border-slate-200/90 text-slate-800'
                         : 'bg-zinc-900/95 border-white/15 text-slate-200'
@@ -2716,9 +2716,33 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                           background: `linear-gradient(to right, #f97316 0%, #f97316 ${((globalState.dimensionLevel - 1) / 5) * 100}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} ${((globalState.dimensionLevel - 1) / 5) * 100}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} 100%)`
                         }}
                         className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
-                        title="Nivel de Detalle de Cotas"
+                        title="Criterio de Cotas Técnicas"
                       />
-                      <p className={`text-[11px] leading-relaxed mt-2 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      <div className="grid grid-cols-3 gap-1 mt-2.5">
+                        {([1, 2, 3, 4, 5, 6] as const).map((lvl) => {
+                          const active = globalState.dimensionLevel === lvl;
+                          return (
+                            <button
+                              key={lvl}
+                              type="button"
+                              onClick={() => globalState.setDimensionLevel(lvl)}
+                              className={`px-1.5 py-1 rounded-lg text-[10px] font-medium transition-all cursor-pointer truncate ${
+                                active
+                                  ? isLight
+                                    ? 'bg-orange-500/12 text-orange-700 border border-orange-300/80 font-semibold'
+                                    : 'bg-orange-500/25 text-orange-300 border border-orange-500/50 font-semibold'
+                                  : isLight
+                                    ? 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:bg-slate-100 hover:text-slate-900'
+                                    : 'bg-white/[0.04] text-slate-400 border border-white/10 hover:bg-white/10 hover:text-slate-200'
+                              }`}
+                              title={DIMENSION_LEVEL_DATA[lvl]?.title}
+                            >
+                              {lvl}. {DIMENSION_LEVEL_DATA[lvl]?.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className={`text-[11px] leading-relaxed mt-2.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                         {DIMENSION_LEVEL_DATA[globalState.dimensionLevel]?.desc}
                       </p>
                     </div>
@@ -3670,8 +3694,31 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                               background: `linear-gradient(to right, #f97316 0%, #f97316 ${((globalState.dimensionLevel - 1) / 5) * 100}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} ${((globalState.dimensionLevel - 1) / 5) * 100}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} 100%)`
                             }}
                             className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
-                            title="Nivel de Detalle de Cotas"
+                            title="Criterio de Cotas Técnicas"
                           />
+                          <div className="grid grid-cols-3 gap-1 mt-1">
+                            {([1, 2, 3, 4, 5, 6] as const).map((lvl) => {
+                              const active = globalState.dimensionLevel === lvl;
+                              return (
+                                <button
+                                  key={lvl}
+                                  type="button"
+                                  onClick={() => globalState.setDimensionLevel(lvl)}
+                                  className={`px-1.5 py-1 rounded-lg text-[10px] font-medium transition-all cursor-pointer truncate ${
+                                    active
+                                      ? isLight
+                                        ? 'bg-orange-500/12 text-orange-700 border border-orange-300/80 font-semibold'
+                                        : 'bg-orange-500/25 text-orange-300 border border-orange-500/50 font-semibold'
+                                      : isLight
+                                        ? 'bg-white text-slate-600 border border-slate-200/80'
+                                        : 'bg-white/[0.04] text-slate-400 border border-white/10'
+                                  }`}
+                                >
+                                  {lvl}. {DIMENSION_LEVEL_DATA[lvl]?.shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
                           <p className={`text-[11px] leading-relaxed ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                             {DIMENSION_LEVEL_DATA[globalState.dimensionLevel]?.desc}
                           </p>

@@ -34,6 +34,7 @@ import {
   getRunEffectiveRegruesoCm,
   computeLateralRegruesoDropCm,
 } from '../../utils/countertopNesting';
+import { KitchenDimensionPill, formatDimCm } from './KitchenRunDimensions';
 
 /**
  * Lateral continuo con rebaje CNC para paso continuo del Riel Gola (pieza única extruida sin costuras).
@@ -5571,12 +5572,25 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
       );
    };
 
-   // Renderizado de cotas con el mismo criterio exacto de Closets
+   // Renderizado de cotas 3D por criterio técnico (arquitectura limpia Arquify · ISO/DIN)
    const renderDimensions = () => {
       if (!showDimensions) return null;
 
+      // Niveles 1 (Totales por Grupo) y 3 (Espacios y Muros) mantienen los módulos limpios
+      const showModuleDims = dimensionLevel === 2 || dimensionLevel === 6;
+      const showIdentification = dimensionLevel === 4;
+      const showFrontDims = dimensionLevel === 5;
+
+      if (!showModuleDims && !showIdentification && !showFrontDims) return null;
+
+      const isDecoOrAppliance =
+         type === 'decoration' ||
+         variant === 'deco_stove' ||
+         variant === 'deco_fridge' ||
+         variant === 'deco_plant' ||
+         variant === 'deco_dishwasher';
+
       const isCornerBlind = isCornerBlindVariant(variant);
-      const isWineRack = variant?.includes('wine_rack');
       const doorCount = (variant === '2_doors' || variant === 'base_sink_2_doors' || variant === 'sink_2_doors') ? 2 : (variant === '1_door' || variant === 'spice_rack' || isCornerBlind ? 1 : 0);
       const perpCab = findPerpendicularCabinetForCorner(
          { id, type, variant, width, height, depth, position, rotation, cornerFillerFront, cornerFillerReturn } as CabinetType,
@@ -5602,413 +5616,373 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
 
       return (
          <group renderOrder={999}>
-            {/* --- NIVEL 1 / GLOBAL: Ancho, Alto, Profundidad y Rótulo de Piso --- */}
-            {/* Ancho Total (Top Tier) */}
-            <group position={[0, height / 2 + 7, depth / 2]}>
-               <Line points={[[-width / 2, 0, 0], [width / 2, 0, 0]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-               <Line points={[[-width / 2, -2.5, 0], [-width / 2, 2.5, 0]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-               <Line points={[[width / 2, -2.5, 0], [width / 2, 2.5, 0]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-               <Billboard follow={true}>
-                 <mesh position={[0, 4, -0.05]} renderOrder={999}>
-                   <planeGeometry args={[Math.max(22, `${Number(width.toFixed(1))} cm`.length * 4.2), 11]} />
-                   <meshBasicMaterial color="#090d16" transparent opacity={0.92} depthTest={false} />
-                 </mesh>
-                 <Text position={[0, 4, 0]} fontSize={7} color="#f97316" anchorX="center" anchorY="middle" fontWeight="bold" outlineWidth={0.5} outlineColor="#000000" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{Number(width.toFixed(1))} cm</Text>
-               </Billboard>
-            </group>
-            {/* Alto Total (Left Tier) - Solo en extremo libre izquierdo o cuando está seleccionado */}
-            {showHeightDimension && (
-               <group position={[-width / 2 - 10, 0, depth / 2]}>
-                  <Line points={[[0, -height / 2, 0], [0, height / 2, 0]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-                  <Line points={[[-2.5, -height / 2, 0], [2.5, -height / 2, 0]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-                  <Line points={[[-2.5, height / 2, 0], [2.5, height / 2, 0]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-                  <Billboard follow={true}>
-                    <mesh position={[-4, 0, -0.05]} renderOrder={999}>
-                      <planeGeometry args={[Math.max(22, `${Number(height.toFixed(1))} cm`.length * 4.2), 11]} />
-                      <meshBasicMaterial color="#090d16" transparent opacity={0.92} depthTest={false} />
-                    </mesh>
-                    <Text position={[-4, 0, 0]} fontSize={7} color="#f97316" anchorX="center" anchorY="middle" fontWeight="bold" outlineWidth={0.5} outlineColor="#000000" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{Number(height.toFixed(1))} cm</Text>
-                  </Billboard>
-               </group>
-            )}
-            {/* Profundidad Total (Right Tier) - Solo en extremo libre derecho o cuando está seleccionado */}
-            {showDepthDimension && (
-               <group position={[width / 2 + 10, -height / 2 + 2, 0]}>
-                  <Line points={[[0, 0, -depth / 2], [0, 0, depth / 2]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-                  <Line points={[[-2.5, 0, -depth / 2], [2.5, 0, -depth / 2]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-                  <Line points={[[-2.5, 0, depth / 2], [2.5, 0, depth / 2]]} color="#f97316" lineWidth={2} depthTest={false} renderOrder={999} />
-                  <Billboard follow={true}>
-                    <mesh position={[3, 4, -0.05]} renderOrder={999}>
-                      <planeGeometry args={[Math.max(22, `${Number(depth.toFixed(1))} cm`.length * 4.2), 11]} />
-                      <meshBasicMaterial color="#090d16" transparent opacity={0.92} depthTest={false} />
-                    </mesh>
-                    <Text position={[3, 4, 0]} fontSize={7} color="#f97316" anchorX="center" anchorY="middle" fontWeight="bold" outlineWidth={0.5} outlineColor="#000000" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{Number(depth.toFixed(1))} cm</Text>
-                  </Billboard>
-               </group>
-            )}
-
-            {/* Rótulo en el piso - Se muestra cuando está seleccionado o en vista 2D o si es módulo aislado */}
-            {(isActive || is2D || (!leftNeighbor && !rightNeighbor)) && (
-               <Text 
-                  position={[0, -height / 2 + 0.1, depth / 2 + 16]} 
-                  rotation={[-Math.PI / 2, 0, 0]}
-                  fontSize={6.5} 
-                  color="#f97316" 
-                  anchorX="center" 
-                  anchorY="bottom"
-                  outlineWidth={0.5}
-                  outlineColor="#000000"
-                  material-depthTest={false}
-                  material-toneMapped={false}
-                  renderOrder={1000}
-               >
-                  {variant === 'deco_stove' ? 'COCINA FDV 90' :
-                   variant === 'deco_fridge' ? 'REFRIGERADOR SBS' :
-                   variant === 'deco_plant' ? 'PLANTA INTERIOR' :
-                   variant === 'deco_dishwasher' ? 'LAVAVAJILLAS 12C' :
-                   variant === 'deco_barstool' ? 'PISO BARRA' :
-                   variant === 'closet_hanger' ? 'CLÓSET BARRA + MALETERO' :
-                   variant === 'closet_mixed' ? 'CLÓSET MIXTO' :
-                   variant === 'closet_shelves' ? 'CLÓSET LENCERO' :
-                   variant === 'closet_drawers' ? 'CLÓSET CAJONERA' :
-                   variant === 'closet_2_doors' ? 'CLÓSET 2 PUERTAS' :
-                   variant === 'closet_walkin' ? 'WALK-IN CLOSET' :
-                   variant === 'closet_inner_drawers' ? 'CLÓSET CAJONES OCULTOS' :
-                   type === 'closet' ? 'CLÓSET MODULAR' :
-                   (variant === 'base_sink_2_doors' || variant === 'sink_2_doors') ? (type === 'island' ? 'ISLA LAVAPLATOS (2 PTAS)' : 'BASE LAVAPLATOS (2 PTAS)') :
-                   (variant === 'base_cooktop_3_drawers' || variant === 'cooktop_3_drawers') ? (type === 'island' ? 'ISLA ENCIMERA (3 CAJONES)' : 'BASE ENCIMERA (3 CAJONES)') :
-                   variant?.startsWith('wall_corner_blind') ? 'AÉREO ESQUINERO' :
-                   variant?.includes('wine_rack') ? 'BOTELLERO' :
-                   (variant ? variant.replace(/_/g, ' ').toUpperCase() : type.toUpperCase())}
-               </Text>
-            )}
-
-            {/* Si es elemento de decoración o electrodoméstico fijo, omitir cotas de carpintería interna */}
-            {type === 'decoration' || variant === 'deco_stove' || variant === 'deco_fridge' || variant === 'deco_plant' || variant === 'deco_dishwasher' ? null : (
+            {/* --- NIVEL 2 y 6: Cotas de Módulo Individual (1ª Línea limpia, sin duplicados) --- */}
+            {showModuleDims && (
                <>
-                  {/* --- NIVEL >= 2: Cotas de Módulo (Azul) --- */}
-                  {dimensionLevel >= 2 && (
-               <group position={[0, -height / 2 + (legsHeight > 0 ? legsHeight / 2 : 1.5), depth / 2 + 8]}>
-                  <Line points={[[-width / 2, 0, 0], [width / 2, 0, 0]]} color="#3b82f6" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                  <Line points={[[-width / 2, -1.5, 0], [-width / 2, 1.5, 0]]} color="#3b82f6" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                  <Line points={[[width / 2, -1.5, 0], [width / 2, 1.5, 0]]} color="#3b82f6" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                  <Billboard follow={true}>
-                    <mesh position={[0, 2, -0.05]} renderOrder={999}>
-                      <planeGeometry args={[Math.max(18, `${Number(width.toFixed(1))} cm`.length * 3.8), 9]} />
-                      <meshBasicMaterial color="#090d16" transparent opacity={0.92} depthTest={false} />
-                    </mesh>
-                    <Text position={[0, 2, 0]} fontSize={5} color="#3b82f6" anchorX="center" anchorY="middle" fontWeight="bold" outlineWidth={0.4} outlineColor="#000000" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{Number(width.toFixed(1))} cm</Text>
-                  </Billboard>
-               </group>
-            )}
+                  {/* Ancho Individual del Módulo (1ª línea sobre el borde frontal superior) */}
+                  <group position={[0, height / 2 + 5, depth / 2]}>
+                     <Line points={[[-width / 2, 0, 0], [width / 2, 0, 0]]} color="#475569" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                     <Line points={[[-width / 2 - 1.2, -1.6, 0], [-width / 2 + 1.2, 1.6, 0]]} color="#475569" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                     <Line points={[[width / 2 - 1.2, -1.6, 0], [width / 2 + 1.2, 1.6, 0]]} color="#475569" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                     <Line points={[[-width / 2, -4.2, 0], [-width / 2, 0, 0]]} color="#94a3b8" lineWidth={0.85} transparent opacity={0.45} dashed dashScale={1.5} depthTest={false} renderOrder={998} />
+                     <Line points={[[width / 2, -4.2, 0], [width / 2, 0, 0]]} color="#94a3b8" lineWidth={0.85} transparent opacity={0.45} dashed dashScale={1.5} depthTest={false} renderOrder={998} />
+                     <KitchenDimensionPill
+                        position={[0, 2.8, 0]}
+                        text={formatDimCm(width)}
+                        textColor="#0f172a"
+                        borderColor="#cbd5e1"
+                        accentDotColor={isActive ? '#f97316' : '#0369a1'}
+                        fontSize={3.9}
+                        paddingX={3.4}
+                        paddingY={1.7}
+                        renderOrder={1000}
+                     />
+                  </group>
 
-            {/* --- NIVEL >= 3: Cotas de Puertas (Rosado) --- */}
-            {dimensionLevel >= 3 && (doorCount > 0 || variant === '1_door_1_drawer') && (
-               <>
-                  {isCornerBlind ? (
-                     (() => {
-                        const isRight = variant !== 'corner_blind_left' && variant !== 'wall_corner_blind_left';
-                        const cDoorW = Math.max(15, width - resolvedBlindFaceW - gap * 2);
-                        const blindX = isRight ? (width / 2 - resolvedBlindFaceW / 2) : (-width / 2 + resolvedBlindFaceW / 2);
-                        const doorX = isRight ? (-width / 2 + gap + cDoorW / 2) : (width / 2 - gap - cDoorW / 2);
-                        return (
-                           <>
-                              {/* Cota Puerta */}
-                              <group position={[doorX, -height/2 + legsHeight + cabH/2 + doorH/2 + 5, frontZ + 2]}>
-                                 <Line points={[[-cDoorW / 2, 0, 0], [cDoorW / 2, 0, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Line points={[[-cDoorW / 2, -2, 0], [-cDoorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Line points={[[cDoorW / 2, -2, 0], [cDoorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Text position={[0, 3, 0]} fontSize={4.5} color="#ec4899" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>Pta {cDoorW.toFixed(1)}</Text>
-                              </group>
-                              {/* Cota Zona Ciega + Escuadra */}
-                              <group position={[blindX, -height/2 + legsHeight + cabH/2 + doorH/2 + 5, frontZ + 2]}>
-                                 <Line points={[[-resolvedBlindFaceW / 2, 0, 0], [resolvedBlindFaceW / 2, 0, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Line points={[[-resolvedBlindFaceW / 2, -2, 0], [-resolvedBlindFaceW / 2, 2, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Line points={[[resolvedBlindFaceW / 2, -2, 0], [resolvedBlindFaceW / 2, 2, 0]]} color="#94a3b8" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                                 <Text position={[0, 3, 0]} fontSize={4.5} color="#94a3b8" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>Ciego {resolvedBlindW.toFixed(0)}+{fillerFrontW.toFixed(0)}</Text>
-                              </group>
-                           </>
-                        );
-                     })()
-                  ) : doorCount === 2 ? (
-                     <>
-                        {/* Puerta Izquierda */}
-                        <group position={[-width/4, -height/2 + legsHeight + cabH/2 + doorH/2 + 5, frontZ + 2]}>
-                           <Line points={[[-doorW / 2, 0, 0], [doorW / 2, 0, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Line points={[[-doorW / 2, -2, 0], [-doorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Line points={[[doorW / 2, -2, 0], [doorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Text position={[0, 3, 0]} fontSize={4.5} color="#ec4899" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{doorW.toFixed(1)}</Text>
-                        </group>
-                        {/* Puerta Derecha */}
-                        <group position={[width/4, -height/2 + legsHeight + cabH/2 + doorH/2 + 5, frontZ + 2]}>
-                           <Line points={[[-doorW / 2, 0, 0], [doorW / 2, 0, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Line points={[[-doorW / 2, -2, 0], [-doorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Line points={[[doorW / 2, -2, 0], [doorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Text position={[0, 3, 0]} fontSize={4.5} color="#ec4899" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{doorW.toFixed(1)}</Text>
-                        </group>
-                        {/* Alto de Puerta */}
-                        {(!leftNeighbor || isActive) && (
-                           <group position={[-width / 2 - 5, -height / 2 + legsHeight + cabH/2, frontZ + 2]}>
-                              <Line points={[[0, -doorH / 2, 0], [0, doorH / 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                              <Line points={[[-2, -doorH / 2, 0], [2, -doorH / 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                              <Line points={[[-2, doorH / 2, 0], [2, doorH / 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                              <Text position={[-3, 0, 0]} rotation={[0, 0, Math.PI/2]} fontSize={4.5} color="#ec4899" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{doorH.toFixed(1)}</Text>
-                           </group>
-                        )}
-                     </>
-                  ) : (
-                     <>
-                        {/* Ancho Puerta Simple */}
-                        <group position={[0, -height/2 + legsHeight + (variant === '1_door_1_drawer' ? gap + doorH/2 : cabH/2) + doorH/2 + 5, frontZ + 2]}>
-                           <Line points={[[-doorW / 2, 0, 0], [doorW / 2, 0, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Line points={[[-doorW / 2, -2, 0], [-doorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Line points={[[doorW / 2, -2, 0], [doorW / 2, 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                           <Text position={[0, 3, 0]} fontSize={4.5} color="#ec4899" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{doorW.toFixed(1)}</Text>
-                        </group>
-                        {/* Alto Puerta Simple */}
-                        {(!leftNeighbor || isActive) && (
-                           <group position={[-width / 2 - 5, -height / 2 + legsHeight + (variant === '1_door_1_drawer' ? gap + doorH/2 : cabH/2), frontZ + 2]}>
-                              <Line points={[[0, -doorH / 2, 0], [0, doorH / 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                              <Line points={[[-2, -doorH / 2, 0], [2, -doorH / 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                              <Line points={[[-2, doorH / 2, 0], [2, doorH / 2, 0]]} color="#ec4899" lineWidth={1.5} depthTest={false} renderOrder={999} />
-                              <Text position={[-3, 0, 0]} rotation={[0, 0, Math.PI/2]} fontSize={4.5} color="#ec4899" anchorX="center" anchorY="bottom" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{doorH.toFixed(1)}</Text>
-                           </group>
-                        )}
-                     </>
+                  {/* Alto del Módulo - Solo en extremo libre izquierdo o cuando está seleccionado */}
+                  {showHeightDimension && (
+                     <group position={[-width / 2 - 9, 0, depth / 2]}>
+                        <Line points={[[0, -height / 2, 0], [0, height / 2, 0]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                        <Line points={[[-1.5, -height / 2 - 1.2, 0], [1.5, -height / 2 + 1.2, 0]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                        <Line points={[[-1.5, height / 2 - 1.2, 0], [1.5, height / 2 + 1.2, 0]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                        <KitchenDimensionPill
+                           position={[-3.2, 0, 0]}
+                           text={formatDimCm(height)}
+                           textColor="#334155"
+                           borderColor="#cbd5e1"
+                           accentDotColor="#64748b"
+                           fontSize={3.8}
+                           paddingX={3.2}
+                           paddingY={1.6}
+                           renderOrder={1000}
+                        />
+                     </group>
+                  )}
+
+                  {/* Profundidad del Módulo - Solo en extremo libre derecho o cuando está seleccionado */}
+                  {showDepthDimension && (
+                     <group position={[width / 2 + 9, -height / 2 + 2, 0]}>
+                        <Line points={[[0, 0, -depth / 2], [0, 0, depth / 2]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                        <Line points={[[-1.4, 0, -depth / 2 - 1.2], [1.4, 0, -depth / 2 + 1.2]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                        <Line points={[[-1.4, 0, depth / 2 - 1.2], [1.4, 0, depth / 2 + 1.2]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                        <KitchenDimensionPill
+                           position={[2.5, 3.0, 0]}
+                           text={formatDimCm(depth)}
+                           textColor="#334155"
+                           borderColor="#cbd5e1"
+                           accentDotColor="#64748b"
+                           fontSize={3.8}
+                           paddingX={3.2}
+                           paddingY={1.6}
+                           renderOrder={1000}
+                        />
+                     </group>
+                  )}
+
+                  {/* Rótulo discreto en el piso únicamente en vista 2D o módulo seleccionado */}
+                  {(isActive || is2D) && (
+                     <Text
+                        position={[0, -height / 2 + 0.1, depth / 2 + 14]}
+                        rotation={[-Math.PI / 2, 0, 0]}
+                        fontSize={5.2}
+                        color="#475569"
+                        anchorX="center"
+                        anchorY="bottom"
+                        fontWeight="bold"
+                        material-depthTest={false}
+                        material-toneMapped={false}
+                        renderOrder={1000}
+                     >
+                        {variant === 'deco_stove' ? 'COCINA FDV 90' :
+                         variant === 'deco_fridge' ? 'REFRIGERADOR SBS' :
+                         variant === 'deco_plant' ? 'PLANTA INTERIOR' :
+                         variant === 'deco_dishwasher' ? 'LAVAVAJILLAS 12C' :
+                         variant === 'deco_barstool' ? 'PISO BARRA' :
+                         variant === 'closet_hanger' ? 'CLÓSET BARRA + MALETERO' :
+                         variant === 'closet_mixed' ? 'CLÓSET MIXTO' :
+                         variant === 'closet_shelves' ? 'CLÓSET LENCERO' :
+                         variant === 'closet_drawers' ? 'CLÓSET CAJONERA' :
+                         variant === 'closet_2_doors' ? 'CLÓSET 2 PUERTAS' :
+                         variant === 'closet_walkin' ? 'WALK-IN CLOSET' :
+                         variant === 'closet_inner_drawers' ? 'CLÓSET CAJONES OCULTOS' :
+                         type === 'closet' ? 'CLÓSET MODULAR' :
+                         (variant === 'base_sink_2_doors' || variant === 'sink_2_doors') ? (type === 'island' ? 'ISLA LAVAPLATOS' : 'BASE LAVAPLATOS') :
+                         (variant === 'base_cooktop_3_drawers' || variant === 'cooktop_3_drawers') ? (type === 'island' ? 'ISLA ENCIMERA' : 'BASE ENCIMERA') :
+                         variant?.startsWith('wall_corner_blind') ? 'AÉREO ESQUINERO' :
+                         variant?.includes('wine_rack') ? 'BOTELLERO' :
+                         (variant ? variant.replace(/_/g, ' ').toUpperCase() : type.toUpperCase())}
+                     </Text>
                   )}
                </>
             )}
 
-            {/* --- NIVEL >= 4: Cotas de Frentes de Cajón (Verde Esmeralda) --- */}
-            {dimensionLevel >= 4 && (() => {
-               const drawerFronts: Array<{ yCenter: number; frontH: number }> = [];
-               const effVar = effectiveVariant;
-
-               if (effVar === '1_door_1_drawer') {
-                  if (isGolaActive) {
-                     const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
-                     const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 5 - golaRegruesoDeduct);
-                     const drawerH = availH / 4;
-                     const yTopFront = legsHeight + cabH - 3.5 - gap - golaRegruesoDeduct;
-                     const yBoxCenter = yTopFront - drawerH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yBoxCenter, frontH: drawerH });
-                  } else {
-                     const deduct = isBaseOrIsland ? regruesoDeduct : 0;
-                     const baseDrawerH = (cabH - gap * 5) / 4;
-                     const topDrawerH = Math.max(8, baseDrawerH - deduct);
-                     const drawerH = topDrawerH;
-                     const yBoxCenter = legsHeight + gap + 3 * (baseDrawerH + gap) + drawerH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yBoxCenter, frontH: drawerH });
-                  }
-               } else if (effVar === '4_drawers') {
-                  if (isGolaActive) {
-                     const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
-                     const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 5 - golaRegruesoDeduct);
-                     const drawerH = availH / 4;
-                     for (let i = 0; i < 4; i++) {
-                        const yBoxCenter = legsHeight + gap + drawerH / 2 + i * (drawerH + gap) + (i >= 2 ? 4.0 : 0);
-                        drawerFronts.push({ yCenter: -height / 2 + yBoxCenter, frontH: drawerH });
-                     }
-                  } else {
-                     const deduct = isBaseOrIsland ? regruesoDeduct : 0;
-                     const baseDrawerH = (cabH - gap * 5) / 4;
-                     const topDrawerH = Math.max(8, baseDrawerH - deduct);
-                     for (let i = 0; i < 4; i++) {
-                        const currentH = i === 3 ? topDrawerH : baseDrawerH;
-                        const yBoxCenter = i === 3
-                           ? legsHeight + gap + 3 * (baseDrawerH + gap) + topDrawerH / 2
-                           : legsHeight + gap + baseDrawerH / 2 + i * (baseDrawerH + gap);
-                        drawerFronts.push({ yCenter: -height / 2 + yBoxCenter, frontH: currentH });
-                     }
-                  }
-               } else if (effVar === '2_pot_drawers') {
-                  if (isGolaActive) {
-                     const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
-                     const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 3 - golaRegruesoDeduct);
-                     const drawerH = availH / 2;
-                     const yLower = legsHeight + gap + drawerH / 2;
-                     const yUpper = legsHeight + gap + drawerH + 4.0 + gap + drawerH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: drawerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yUpper, frontH: drawerH });
-                  } else {
-                     const deduct = isBaseOrIsland ? regruesoDeduct : 0;
-                     const baseH = (cabH - gap * 3) / 2;
-                     const lowerH = baseH;
-                     const upperH = Math.max(10, baseH - deduct);
-                     const yLower = legsHeight + gap + lowerH / 2;
-                     const yUpper = legsHeight + gap + lowerH + gap + upperH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yUpper, frontH: upperH });
-                  }
-               } else if (effVar === '2_drawers_1_pot' || effVar === 'base_cooktop_3_drawers' || effVar === 'cooktop_3_drawers') {
-                  if (isGolaActive) {
-                     const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
-                     const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 4 - golaRegruesoDeduct);
-                     const lowerH = availH * 0.5;
-                     const upperH = availH * 0.25;
-                     const yLower = legsHeight + gap + lowerH / 2;
-                     const yMid = legsHeight + gap + lowerH + 4.0 + gap + upperH / 2;
-                     const yTop = legsHeight + gap + lowerH + 4.0 + gap + upperH + gap + upperH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yMid, frontH: upperH });
-                     drawerFronts.push({ yCenter: -height / 2 + yTop, frontH: upperH });
-                  } else {
-                     const deduct = isBaseOrIsland ? regruesoDeduct : 0;
-                     const availableH = cabH - gap * 4;
-                     const lowerH = Math.round(availableH * 0.5 * 10) / 10;
-                     const upperBaseH = (availableH - lowerH) / 2;
-                     const topDrawerH = Math.max(8, upperBaseH - deduct);
-                     const midDrawerH = upperBaseH;
-                     const yLower = legsHeight + gap + lowerH / 2;
-                     const yMid = legsHeight + gap + lowerH + gap + midDrawerH / 2;
-                     const yTop = legsHeight + gap + lowerH + gap + midDrawerH + gap + topDrawerH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yMid, frontH: midDrawerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yTop, frontH: topDrawerH });
-                  }
-               } else if (effVar === '3_drawers_veggie' || effVar === 'base_3_drawers_veggie') {
-                  if (isGolaActive) {
-                     const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
-                     const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 4 - golaRegruesoDeduct);
-                     const lowerH = Math.round(availH * 0.43 * 10) / 10;
-                     const midH = Math.round(availH * 0.33 * 10) / 10;
-                     const topH = Math.round((availH - lowerH - midH) * 10) / 10;
-                     const yLower = legsHeight + gap + lowerH / 2;
-                     const yMid = legsHeight + gap + lowerH + 4.0 + gap + midH / 2;
-                     const yTop = legsHeight + gap + lowerH + 4.0 + gap + midH + gap + topH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yMid, frontH: midH });
-                     drawerFronts.push({ yCenter: -height / 2 + yTop, frontH: topH });
-                  } else {
-                     const deduct = isBaseOrIsland ? regruesoDeduct : 0;
-                     const availableH = cabH - gap * 4;
-                     const lowerH = Math.round(availableH * 0.43 * 10) / 10;
-                     const midH = Math.round(availableH * 0.33 * 10) / 10;
-                     const topDrawerH = Math.max(8, Math.round((availableH - lowerH - midH - deduct) * 10) / 10);
-                     const yLower = legsHeight + gap + lowerH / 2;
-                     const yMid = legsHeight + gap + lowerH + gap + midH / 2;
-                     const yTop = legsHeight + gap + lowerH + gap + midH + gap + topDrawerH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yMid, frontH: midH });
-                     drawerFronts.push({ yCenter: -height / 2 + yTop, frontH: topDrawerH });
-                  }
-               } else if (effVar === 'sink_u_drawer') {
-                  if (isGolaActive) {
-                     const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
-                     const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 3 - golaRegruesoDeduct);
-                     const drawerH = availH / 2;
-                     const yLower = legsHeight + gap + drawerH / 2;
-                     const yUpper = legsHeight + gap + drawerH + 4.0 + gap + drawerH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: drawerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yUpper, frontH: drawerH });
-                  } else {
-                     const deduct = isBaseOrIsland ? regruesoDeduct : 0;
-                     const baseH = (cabH - gap * 3) / 2;
-                     const lowerH = baseH;
-                     const upperH = Math.max(10, baseH - deduct);
-                     const yLower = legsHeight + gap + lowerH / 2;
-                     const yUpper = legsHeight + gap + lowerH + gap + upperH / 2;
-                     drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
-                     drawerFronts.push({ yCenter: -height / 2 + yUpper, frontH: upperH });
-                  }
-               }
-
-               if (drawerFronts.length === 0) return null;
-
-               const isEndCabinet = !rightNeighbor || isActive;
-               const posX = isEndCabinet ? (width / 2 + 5) : (width / 2 - 3.5);
-               const textOffset = isEndCabinet ? 3.5 : -3.5;
-               const textAnchor = isEndCabinet ? 'left' : 'right';
-
+            {/* --- NIVEL 4: Identificación BIM de Módulos (Escalonado vertical para cero solapamientos) --- */}
+            {showIdentification && cabinetIndex >= 0 && (() => {
+               const cabLabel = getCabinetLabel({ type, variant, width, height, depth }, cabinetIndex);
+               const fullText = `MOD ${cabinetIndex + 1} · ${cabLabel} (${formatDimCm(width)})`;
+               const staggerY = cabinetIndex % 2 === 0 ? 11 : 23;
                return (
-                  <>
-                     {drawerFronts.map((df, idx) => (
-                        <group key={`dim-drawer-front-${idx}`} position={[posX, df.yCenter, frontZ + 2]}>
-                           <Line points={[[0, -df.frontH / 2, 0], [0, df.frontH / 2, 0]]} color="#10b981" lineWidth={1.6} depthTest={false} renderOrder={999} />
-                           <Line points={[[-1.5, -df.frontH / 2, 0], [1.5, -df.frontH / 2, 0]]} color="#10b981" lineWidth={1.6} depthTest={false} renderOrder={999} />
-                           <Line points={[[-1.5, df.frontH / 2, 0], [1.5, df.frontH / 2, 0]]} color="#10b981" lineWidth={1.6} depthTest={false} renderOrder={999} />
-                           <Text
-                              position={[textOffset, 0, 0]}
-                              fontSize={4.6}
-                              color="#10b981"
-                              anchorX={textAnchor}
-                              anchorY="middle"
-                              material-depthTest={false}
-                              material-toneMapped={false}
-                              renderOrder={1000}
-                           >
-                              {df.frontH.toFixed(1)} cm
-                           </Text>
-                        </group>
-                     ))}
-                  </>
+                  <group position={[0, height / 2 + staggerY, 0]} renderOrder={1002}>
+                     <Line
+                        points={[[0, 0, 0], [0, -(staggerY - 1), 0]]}
+                        color={isActive ? '#f97316' : '#94a3b8'}
+                        lineWidth={1.15}
+                        dashed
+                        dashScale={1.4}
+                        depthTest={false}
+                        renderOrder={1000}
+                     />
+                     <KitchenDimensionPill
+                        position={[0, 0, 0]}
+                        text={fullText}
+                        textColor={isActive ? '#c2410c' : '#0f172a'}
+                        borderColor={isActive ? '#fdba74' : '#cbd5e1'}
+                        accentDotColor={isActive ? '#f97316' : '#0284c7'}
+                        fontSize={3.9}
+                        paddingX={4.0}
+                        paddingY={1.9}
+                        renderOrder={1003}
+                     />
+                  </group>
                );
             })()}
 
-            {/* --- NIVEL >= 4: Cotas de Interiores / Repisas (Morado) --- */}
-            {dimensionLevel >= 4 && (
-               <group position={[0, -height / 2 + legsHeight + cabH / 2, frontZ + 2]}>
-                  <Line points={[[0, -cabH / 4, 0], [0, cabH / 4, 0]]} color="#8b5cf6" lineWidth={1} depthTest={false} renderOrder={999} />
-                  <Text position={[3, 0, 0]} fontSize={4} color="#8b5cf6" anchorX="left" anchorY="middle" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>{(cabH / 2).toFixed(1)}</Text>
-               </group>
-            )}
+            {/* --- NIVEL 5: Detalle de Frentes (Puertas, Zonas Ciegas y Frentes de Cajón) --- */}
+            {showFrontDims && !isDecoOrAppliance && (
+               <>
+                  {(doorCount > 0 || variant === '1_door_1_drawer') && (
+                     <>
+                        {isCornerBlind ? (
+                           (() => {
+                              const isRight = variant !== 'corner_blind_left' && variant !== 'wall_corner_blind_left';
+                              const cDoorW = Math.max(15, width - resolvedBlindFaceW - gap * 2);
+                              const blindX = isRight ? (width / 2 - resolvedBlindFaceW / 2) : (-width / 2 + resolvedBlindFaceW / 2);
+                              const doorX = isRight ? (-width / 2 + gap + cDoorW / 2) : (width / 2 - gap - cDoorW / 2);
+                              return (
+                                 <>
+                                    <group position={[doorX, -height / 2 + legsHeight + cabH / 2 + doorH / 2 + 5, frontZ + 2]}>
+                                       <Line points={[[-cDoorW / 2, 0, 0], [cDoorW / 2, 0, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                       <Line points={[[-cDoorW / 2 - 1, -1.4, 0], [-cDoorW / 2 + 1, 1.4, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                       <Line points={[[cDoorW / 2 - 1, -1.4, 0], [cDoorW / 2 + 1, 1.4, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                       <KitchenDimensionPill position={[0, 2.6, 0]} text={`Pta ${formatDimCm(cDoorW)}`} textColor="#9f1239" borderColor="#fecdd3" accentDotColor="#e11d48" fontSize={3.6} paddingX={3.0} paddingY={1.5} renderOrder={1001} />
+                                    </group>
+                                    <group position={[blindX, -height / 2 + legsHeight + cabH / 2 + doorH / 2 + 5, frontZ + 2]}>
+                                       <Line points={[[-resolvedBlindFaceW / 2, 0, 0], [resolvedBlindFaceW / 2, 0, 0]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                                       <Line points={[[-resolvedBlindFaceW / 2 - 1, -1.4, 0], [-resolvedBlindFaceW / 2 + 1, 1.4, 0]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                                       <Line points={[[resolvedBlindFaceW / 2 - 1, -1.4, 0], [resolvedBlindFaceW / 2 + 1, 1.4, 0]]} color="#64748b" lineWidth={1.25} depthTest={false} renderOrder={999} />
+                                       <KitchenDimensionPill position={[0, 2.6, 0]} text={`Ciego ${resolvedBlindW.toFixed(0)}+${fillerFrontW.toFixed(0)}`} textColor="#334155" borderColor="#cbd5e1" accentDotColor="#64748b" fontSize={3.5} paddingX={3.0} paddingY={1.5} renderOrder={1001} />
+                                    </group>
+                                 </>
+                              );
+                           })()
+                        ) : doorCount === 2 ? (
+                           <>
+                              <group position={[-width / 4, -height / 2 + legsHeight + cabH / 2 + doorH / 2 + 5, frontZ + 2]}>
+                                 <Line points={[[-doorW / 2, 0, 0], [doorW / 2, 0, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <Line points={[[-doorW / 2 - 1, -1.4, 0], [-doorW / 2 + 1, 1.4, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <Line points={[[doorW / 2 - 1, -1.4, 0], [doorW / 2 + 1, 1.4, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <KitchenDimensionPill position={[0, 2.6, 0]} text={formatDimCm(doorW)} textColor="#9f1239" borderColor="#fecdd3" accentDotColor="#e11d48" fontSize={3.6} paddingX={2.8} paddingY={1.4} renderOrder={1001} />
+                              </group>
+                              <group position={[width / 4, -height / 2 + legsHeight + cabH / 2 + doorH / 2 + 5, frontZ + 2]}>
+                                 <Line points={[[-doorW / 2, 0, 0], [doorW / 2, 0, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <Line points={[[-doorW / 2 - 1, -1.4, 0], [-doorW / 2 + 1, 1.4, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <Line points={[[doorW / 2 - 1, -1.4, 0], [doorW / 2 + 1, 1.4, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <KitchenDimensionPill position={[0, 2.6, 0]} text={formatDimCm(doorW)} textColor="#9f1239" borderColor="#fecdd3" accentDotColor="#e11d48" fontSize={3.6} paddingX={2.8} paddingY={1.4} renderOrder={1001} />
+                              </group>
+                              {(!leftNeighbor || isActive) && (
+                                 <group position={[-width / 2 - 5, -height / 2 + legsHeight + cabH / 2, frontZ + 2]}>
+                                    <Line points={[[0, -doorH / 2, 0], [0, doorH / 2, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                    <Line points={[[-1.3, -doorH / 2 - 1, 0], [1.3, -doorH / 2 + 1, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                    <Line points={[[-1.3, doorH / 2 - 1, 0], [1.3, doorH / 2 + 1, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                    <KitchenDimensionPill position={[-3.2, 0, 0]} text={formatDimCm(doorH)} textColor="#9f1239" borderColor="#fecdd3" accentDotColor="#e11d48" fontSize={3.6} paddingX={2.8} paddingY={1.4} renderOrder={1001} />
+                                 </group>
+                              )}
+                           </>
+                        ) : (
+                           <>
+                              <group position={[0, -height / 2 + legsHeight + (variant === '1_door_1_drawer' ? gap + doorH / 2 : cabH / 2) + doorH / 2 + 5, frontZ + 2]}>
+                                 <Line points={[[-doorW / 2, 0, 0], [doorW / 2, 0, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <Line points={[[-doorW / 2 - 1, -1.4, 0], [-doorW / 2 + 1, 1.4, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <Line points={[[doorW / 2 - 1, -1.4, 0], [doorW / 2 + 1, 1.4, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <KitchenDimensionPill position={[0, 2.6, 0]} text={formatDimCm(doorW)} textColor="#9f1239" borderColor="#fecdd3" accentDotColor="#e11d48" fontSize={3.6} paddingX={2.8} paddingY={1.4} renderOrder={1001} />
+                              </group>
+                              {(!leftNeighbor || isActive) && (
+                                 <group position={[-width / 2 - 5, -height / 2 + legsHeight + (variant === '1_door_1_drawer' ? gap + doorH / 2 : cabH / 2), frontZ + 2]}>
+                                    <Line points={[[0, -doorH / 2, 0], [0, doorH / 2, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                    <Line points={[[-1.3, -doorH / 2 - 1, 0], [1.3, -doorH / 2 + 1, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                    <Line points={[[-1.3, doorH / 2 - 1, 0], [1.3, doorH / 2 + 1, 0]]} color="#e11d48" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                    <KitchenDimensionPill position={[-3.2, 0, 0]} text={formatDimCm(doorH)} textColor="#9f1239" borderColor="#fecdd3" accentDotColor="#e11d48" fontSize={3.6} paddingX={2.8} paddingY={1.4} renderOrder={1001} />
+                                 </group>
+                              )}
+                           </>
+                        )}
+                     </>
+                  )}
 
-            {/* --- NIVEL >= 5: Identificación BIM de Módulos (N° y Nombre idéntico al Menú de Escena) --- */}
-            {dimensionLevel >= 5 && cabinetIndex >= 0 && !isActive && (
-               <group position={[0, height / 2 + 10, 0]} renderOrder={1000}>
-                  {/* Línea conectora hacia la cubierta / cuerpo del mueble */}
-                  <Line points={[[0, 0, 0], [0, -8, 0]]} color="#38bdf8" lineWidth={1.6} dashed dashScale={1} depthTest={false} renderOrder={999} />
+                  {/* Cotas de Frentes de Cajón (Verde Técnico Esmeralda) */}
+                  {(() => {
+                     const drawerFronts: Array<{ yCenter: number; frontH: number }> = [];
+                     const effVar = effectiveVariant;
 
-                  {/* Badge Flotante con Orientación Billboard hacia la Cámara */}
-                  <Billboard follow={true} lockX={false} lockY={false} lockZ={false}>
-                     {(() => {
-                        const cabLabel = getCabinetLabel({ type, variant, width, height, depth }, cabinetIndex);
-                        const fullText = `MOD ${cabinetIndex + 1} • ${cabLabel}`;
-                        const badgeW = Math.max(30, fullText.length * 2.3 + 8);
-                        return (
-                           <group>
-                              {/* Placa de fondo de alto contraste */}
-                              <mesh position={[0, 0, -0.05]} renderOrder={999}>
-                                 <planeGeometry args={[badgeW, 9]} />
-                                 <meshBasicMaterial color="#1e293b" transparent opacity={0.92} depthTest={false} />
-                              </mesh>
+                     if (effVar === '1_door_1_drawer') {
+                        if (isGolaActive) {
+                           const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
+                           const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 5 - golaRegruesoDeduct);
+                           const drawerH = availH / 4;
+                           const yTopFront = legsHeight + cabH - 3.5 - gap - golaRegruesoDeduct;
+                           const yBoxCenter = yTopFront - drawerH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yBoxCenter, frontH: drawerH });
+                        } else {
+                           const deduct = isBaseOrIsland ? regruesoDeduct : 0;
+                           const baseDrawerH = (cabH - gap * 5) / 4;
+                           const topDrawerH = Math.max(8, baseDrawerH - deduct);
+                           const drawerH = topDrawerH;
+                           const yBoxCenter = legsHeight + gap + 3 * (baseDrawerH + gap) + drawerH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yBoxCenter, frontH: drawerH });
+                        }
+                     } else if (effVar === '4_drawers') {
+                        if (isGolaActive) {
+                           const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
+                           const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 5 - golaRegruesoDeduct);
+                           const drawerH = availH / 4;
+                           for (let i = 0; i < 4; i++) {
+                              const yBoxCenter = legsHeight + gap + drawerH / 2 + i * (drawerH + gap) + (i >= 2 ? 4.0 : 0);
+                              drawerFronts.push({ yCenter: -height / 2 + yBoxCenter, frontH: drawerH });
+                           }
+                        } else {
+                           const deduct = isBaseOrIsland ? regruesoDeduct : 0;
+                           const baseDrawerH = (cabH - gap * 5) / 4;
+                           const topDrawerH = Math.max(8, baseDrawerH - deduct);
+                           for (let i = 0; i < 4; i++) {
+                              const currentH = i === 3 ? topDrawerH : baseDrawerH;
+                              const yBoxCenter = i === 3
+                                 ? legsHeight + gap + 3 * (baseDrawerH + gap) + topDrawerH / 2
+                                 : legsHeight + gap + baseDrawerH / 2 + i * (baseDrawerH + gap);
+                              drawerFronts.push({ yCenter: -height / 2 + yBoxCenter, frontH: currentH });
+                           }
+                        }
+                     } else if (effVar === '2_pot_drawers') {
+                        if (isGolaActive) {
+                           const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
+                           const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 3 - golaRegruesoDeduct);
+                           const drawerH = availH / 2;
+                           const yLower = legsHeight + gap + drawerH / 2;
+                           const yUpper = legsHeight + gap + drawerH + 4.0 + gap + drawerH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: drawerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yUpper, frontH: drawerH });
+                        } else {
+                           const deduct = isBaseOrIsland ? regruesoDeduct : 0;
+                           const baseH = (cabH - gap * 3) / 2;
+                           const lowerH = baseH;
+                           const upperH = Math.max(10, baseH - deduct);
+                           const yLower = legsHeight + gap + lowerH / 2;
+                           const yUpper = legsHeight + gap + lowerH + gap + upperH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yUpper, frontH: upperH });
+                        }
+                     } else if (effVar === '2_drawers_1_pot' || effVar === 'base_cooktop_3_drawers' || effVar === 'cooktop_3_drawers') {
+                        if (isGolaActive) {
+                           const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
+                           const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 4 - golaRegruesoDeduct);
+                           const lowerH = availH * 0.5;
+                           const upperH = availH * 0.25;
+                           const yLower = legsHeight + gap + lowerH / 2;
+                           const yMid = legsHeight + gap + lowerH + 4.0 + gap + upperH / 2;
+                           const yTop = legsHeight + gap + lowerH + 4.0 + gap + upperH + gap + upperH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yMid, frontH: upperH });
+                           drawerFronts.push({ yCenter: -height / 2 + yTop, frontH: upperH });
+                        } else {
+                           const deduct = isBaseOrIsland ? regruesoDeduct : 0;
+                           const availableH = cabH - gap * 4;
+                           const lowerH = Math.round(availableH * 0.5 * 10) / 10;
+                           const upperBaseH = (availableH - lowerH) / 2;
+                           const topDrawerH = Math.max(8, upperBaseH - deduct);
+                           const midDrawerH = upperBaseH;
+                           const yLower = legsHeight + gap + lowerH / 2;
+                           const yMid = legsHeight + gap + lowerH + gap + midDrawerH / 2;
+                           const yTop = legsHeight + gap + lowerH + gap + midDrawerH + gap + topDrawerH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yMid, frontH: midDrawerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yTop, frontH: topDrawerH });
+                        }
+                     } else if (effVar === '3_drawers_veggie' || effVar === 'base_3_drawers_veggie') {
+                        if (isGolaActive) {
+                           const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
+                           const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 4 - golaRegruesoDeduct);
+                           const lowerH = Math.round(availH * 0.43 * 10) / 10;
+                           const midH = Math.round(availH * 0.33 * 10) / 10;
+                           const topH = Math.round((availH - lowerH - midH) * 10) / 10;
+                           const yLower = legsHeight + gap + lowerH / 2;
+                           const yMid = legsHeight + gap + lowerH + 4.0 + gap + midH / 2;
+                           const yTop = legsHeight + gap + lowerH + 4.0 + gap + midH + gap + topH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yMid, frontH: midH });
+                           drawerFronts.push({ yCenter: -height / 2 + yTop, frontH: topH });
+                        } else {
+                           const deduct = isBaseOrIsland ? regruesoDeduct : 0;
+                           const availableH = cabH - gap * 4;
+                           const lowerH = Math.round(availableH * 0.43 * 10) / 10;
+                           const midH = Math.round(availableH * 0.33 * 10) / 10;
+                           const topDrawerH = Math.max(8, Math.round((availableH - lowerH - midH - deduct) * 10) / 10);
+                           const yLower = legsHeight + gap + lowerH / 2;
+                           const yMid = legsHeight + gap + lowerH + gap + midH / 2;
+                           const yTop = legsHeight + gap + lowerH + gap + midH + gap + topDrawerH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yMid, frontH: midH });
+                           drawerFronts.push({ yCenter: -height / 2 + yTop, frontH: topDrawerH });
+                        }
+                     } else if (effVar === 'sink_u_drawer') {
+                        if (isGolaActive) {
+                           const golaRegruesoDeduct = Math.max(0, rawRegruesoCm - 3.5);
+                           const availH = Math.max(20, cabH - 3.5 - 4.0 - gap * 3 - golaRegruesoDeduct);
+                           const drawerH = availH / 2;
+                           const yLower = legsHeight + gap + drawerH / 2;
+                           const yUpper = legsHeight + gap + drawerH + 4.0 + gap + drawerH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: drawerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yUpper, frontH: drawerH });
+                        } else {
+                           const deduct = isBaseOrIsland ? regruesoDeduct : 0;
+                           const baseH = (cabH - gap * 3) / 2;
+                           const lowerH = baseH;
+                           const upperH = Math.max(10, baseH - deduct);
+                           const yLower = legsHeight + gap + lowerH / 2;
+                           const yUpper = legsHeight + gap + lowerH + gap + upperH / 2;
+                           drawerFronts.push({ yCenter: -height / 2 + yLower, frontH: lowerH });
+                           drawerFronts.push({ yCenter: -height / 2 + yUpper, frontH: upperH });
+                        }
+                     }
 
-                              {/* Borde perimetral técnico */}
-                              <Line
-                                 points={[
-                                    [-badgeW / 2, -4.5, 0], [badgeW / 2, -4.5, 0],
-                                    [badgeW / 2, 4.5, 0], [-badgeW / 2, 4.5, 0],
-                                    [-badgeW / 2, -4.5, 0]
-                                 ]}
-                                 color="#0284c7"
-                                 lineWidth={1.8}
-                                 depthTest={false}
-                                 renderOrder={1000}
-                              />
+                     if (drawerFronts.length === 0) return null;
 
-                              {/* Texto Identificador Exacto del Menú de Escena */}
-                              <Text
-                                 position={[0, 0, 0.05]}
-                                 fontSize={4.6}
-                                 color="#f8fafc"
-                                 anchorX="center"
-                                 anchorY="middle"
-                                 fontWeight="bold"
-                                 outlineWidth={0.4}
-                                 outlineColor="#000000"
-                                 material-depthTest={false}
-                                 material-toneMapped={false}
-                                 renderOrder={1001}
-                              >
-                                 {fullText}
-                              </Text>
-                           </group>
-                        );
-                     })()}
-                  </Billboard>
-               </group>
-            )}
-            </>
+                     const isEndCabinet = !rightNeighbor || isActive;
+                     const posX = isEndCabinet ? (width / 2 + 4.5) : 0;
+                     const pillOffsetX = isEndCabinet ? 4.2 : 0;
+
+                     return (
+                        <>
+                           {drawerFronts.map((df, idx) => (
+                              <group key={`dim-drawer-front-${idx}`} position={[posX, df.yCenter, frontZ + 2]}>
+                                 <Line points={[[0, -df.frontH / 2, 0], [0, df.frontH / 2, 0]]} color="#059669" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <Line points={[[-1.2, -df.frontH / 2, 0], [1.2, -df.frontH / 2, 0]]} color="#059669" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <Line points={[[-1.2, df.frontH / 2, 0], [1.2, df.frontH / 2, 0]]} color="#059669" lineWidth={1.3} depthTest={false} renderOrder={999} />
+                                 <KitchenDimensionPill
+                                    position={[pillOffsetX, 0, 0]}
+                                    text={formatDimCm(df.frontH)}
+                                    textColor="#065f46"
+                                    borderColor="#a7f3d0"
+                                    accentDotColor="#10b981"
+                                    fontSize={3.5}
+                                    paddingX={2.6}
+                                    paddingY={1.3}
+                                    renderOrder={1001}
+                                 />
+                              </group>
+                           ))}
+                        </>
+                     );
+                  })()}
+               </>
             )}
          </group>
       );
