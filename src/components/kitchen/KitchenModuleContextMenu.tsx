@@ -3223,89 +3223,11 @@ export function KitchenModuleContextMenu({
 
               {compatibleAccessories.map((acc) => {
                 const isInstalled = hasCabinetAccessory(activeCabinet, acc.id);
-                const fit = validateAccessoryFitForCabinet(
-                  acc,
-                  activeCabinet,
-                  globalStore.thickness || 1.8,
-                  currentSocleHeightCm
-                );
                 const supplyMatch = adminSupplies.find(
                   (s) => s.id === acc.supplyId || s.code.toUpperCase() === acc.sku.toUpperCase()
                 );
                 const effectivePrice = supplyMatch ? getEffectiveSupplyPrice(supplyMatch) : acc.priceClp;
                 const isAccOpen = acc.openElementKey ? isElementOpen(acc.openElementKey) : false;
-
-                if (acc.compactCard) {
-                  return (
-                    <div
-                      key={acc.id}
-                      className={`flex flex-col gap-2 p-2.5 rounded-xl border transition-all ${
-                        isInstalled
-                          ? isLight
-                            ? 'bg-emerald-50/70 border-emerald-300 shadow-xs'
-                            : 'bg-emerald-500/10 border-emerald-500/40'
-                          : isLight
-                            ? 'bg-slate-50 border-slate-200'
-                            : 'bg-[#1c1c1f] border-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className={`min-w-0 flex-1 text-xs font-bold leading-tight ${
-                          isLight ? 'text-slate-900' : 'text-white'
-                        }`}>
-                          {acc.shortLabel}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAccessory(acc)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
-                            isInstalled
-                              ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
-                              : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
-                          }`}
-                        >
-                          {isInstalled ? (
-                            <>
-                              <Check size={11} strokeWidth={2.5} />
-                              Instalado
-                            </>
-                          ) : (
-                            <>
-                              <PlusCircle size={11} />
-                              Agregar
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      {isInstalled && acc.openElementKey && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isBlindCornerKidneyAccessoryId(acc.id) && !isAccOpen && !isElementOpen('door-0')) {
-                              setOpenElement(activeCabinet.id, 'door-0', true);
-                            }
-                            toggleElementOpen(acc.openElementKey!);
-                          }}
-                          className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
-                            isAccOpen
-                              ? isLight
-                                ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
-                                : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
-                              : isLight
-                                ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
-                                : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
-                          }`}
-                        >
-                          {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
-                          {isAccOpen
-                            ? (acc.openActionLabels?.close || 'Volver Rotonda a Posición')
-                            : (acc.openActionLabels?.open || 'Rotar Rotonda 270° en 3D')}
-                        </button>
-                      )}
-                    </div>
-                  );
-                }
 
                 return (
                   <div
@@ -3320,159 +3242,109 @@ export function KitchenModuleContextMenu({
                           : 'bg-[#1c1c1f] border-white/10'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                          <span className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded ${
-                            isLight ? 'bg-orange-100 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                          }`}>
-                            {acc.supplier}
-                          </span>
-                          <span className={`text-[9px] font-mono font-semibold ${
-                            isLight ? 'text-slate-500' : 'text-zinc-400'
-                          }`}>
-                            SKU: {acc.sku}
-                          </span>
-                        </div>
-                        <div className={`text-xs font-bold leading-tight ${
-                          isLight ? 'text-slate-900' : 'text-white'
-                        }`}>
-                          {acc.shortLabel}
-                        </div>
-                        <div className={`text-[10px] leading-snug mt-0.5 ${
-                          isLight ? 'text-slate-500' : 'text-zinc-400'
-                        }`}>
-                          {acc.name}
-                        </div>
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`relative w-14 h-14 rounded-lg border overflow-hidden shrink-0 flex items-center justify-center ${
+                          isLight
+                            ? 'bg-white border-slate-200'
+                            : 'bg-white/95 border-white/15'
+                        }`}
+                      >
+                        <PackagePlus
+                          size={20}
+                          className="text-slate-300"
+                          aria-hidden="true"
+                        />
+                        <img
+                          src={`/accessory-previews/${acc.id}.jpg`}
+                          alt={acc.shortLabel}
+                          loading="lazy"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="absolute inset-0 w-full h-full object-contain p-1 bg-white"
+                        />
                       </div>
 
-                      <div className="flex flex-col items-end gap-1.5 shrink-0">
-                        <span className={`font-mono text-xs font-extrabold ${
-                          isLight ? 'text-slate-900' : 'text-orange-400'
-                        }`}>
-                          ${effectivePrice.toLocaleString('es-CL')}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAccessory(acc)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
-                            isInstalled
-                              ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
-                              : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
-                          }`}
-                        >
-                          {isInstalled ? (
-                            <>
-                              <Check size={11} strokeWidth={2.5} />
-                              Instalado
-                            </>
-                          ) : (
-                            <>
-                              <PlusCircle size={11} />
-                              Agregar
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className={`flex flex-wrap items-center gap-1.5 text-[9px] font-mono ${
-                      isLight ? 'text-slate-600' : 'text-zinc-400'
-                    }`}>
-                      {acc.recommendedMinArmDepthMm !== undefined || acc.maxInnerHeightMm !== undefined ? (
-                        <>
-                          <span className={`px-1.5 py-0.5 rounded border ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                          }`}>
-                            Módulo mín.: {acc.recommendedMinOuterWidthMm}×{acc.recommendedMinOuterDepthMm ?? acc.recommendedMinOuterWidthMm} mm · Brazo ≥ {acc.recommendedMinArmDepthMm ?? 500} mm
-                          </span>
-                          <span className={`px-1.5 py-0.5 rounded border ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                          }`}>
-                            Alto int.: {acc.minInnerHeightMm}–{acc.maxInnerHeightMm} mm (actual {fit.innerHeightMm} mm)
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className={`px-1.5 py-0.5 rounded border ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                          }`}>
-                            Mín. int.: {acc.minInnerWidthMm}×{acc.minInnerDepthMm}×{acc.minInnerHeightMm} mm
-                          </span>
-                          <span className={`px-1.5 py-0.5 rounded border ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                          }`}>
-                            Actual: {fit.innerWidthMm}×{fit.innerDepthMm}×{fit.innerHeightMm} mm
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    {!fit.fits ? (
-                      <div className={`flex items-start gap-1.5 p-2 rounded-lg border text-[10px] leading-snug ${
-                        isLight
-                          ? 'bg-amber-50 border-amber-300 text-amber-800'
-                          : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                      }`}>
-                        <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-                        <div className="flex flex-col gap-0.5">
-                          <span className="font-bold">Medidas fuera de ficha técnica:</span>
-                          {fit.issues.map((issue, idx) => (
-                            <span key={idx}>• {issue}</span>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className={`text-[10px] flex items-center gap-1.5 ${
-                        isLight ? 'text-emerald-700' : 'text-emerald-400'
-                      }`}>
-                        <Check size={12} className="shrink-0" />
-                        <span>{acc.compatibleMessage || 'Dimensiones interiores compatibles para instalación en piso.'}</span>
-                      </div>
-                    )}
-
-                    {isInstalled && (
-                      <div className={`flex flex-col gap-1.5 pt-1.5 border-t ${
-                        isLight ? 'border-emerald-200' : 'border-emerald-500/20'
-                      }`}>
-                        <div className={`text-[9.5px] leading-snug ${
-                          isLight ? 'text-slate-600' : 'text-zinc-300'
-                        }`}>
-                          {acc.installedSummaryLines && acc.installedSummaryLines.length > 0 ? (
-                            acc.installedSummaryLines.map((line, idx) => (
-                              <React.Fragment key={idx}>
-                                {idx > 0 && <br />}
-                                • {line}
-                              </React.Fragment>
-                            ))
-                          ) : (
-                            <>
-                              • Repisas interiores ajustadas a <strong>0</strong> (despeje H={acc.minInnerHeightMm} mm).<br />
-                              • CNC Piso: 6 perforaciones guía {acc.cncFloorDrilling?.screwSpec || 'M4×25'} en lado opuesto a bisagras ({activeCabinet.hingeSide === 'right' ? 'izquierdo' : 'derecho'}).
-                            </>
-                          )}
-                        </div>
-                        {acc.openElementKey && (
-                          <button
-                            type="button"
-                            onClick={() => toggleElementOpen(acc.openElementKey!)}
-                            className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
-                              isAccOpen
-                                ? isLight
-                                  ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
-                                  : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
-                                : isLight
-                                  ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
-                                  : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
+                      <div className="min-w-0 flex-1 flex flex-col gap-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                              isLight
+                                ? 'bg-orange-100 text-orange-700'
+                                : 'bg-orange-500/20 text-orange-300'
                             }`}
                           >
-                            {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
-                            {isAccOpen
-                              ? (acc.openActionLabels?.close || 'Retraer Basurero en 3D')
-                              : (acc.openActionLabels?.open || 'Extraer Basurero en 3D')}
+                            {acc.supplier}
+                          </span>
+                          <span
+                            className={`font-mono text-xs font-extrabold shrink-0 ${
+                              isLight ? 'text-slate-900' : 'text-orange-400'
+                            }`}
+                          >
+                            ${effectivePrice.toLocaleString('es-CL')}
+                          </span>
+                        </div>
+
+                        <div
+                          className={`text-xs font-bold leading-tight line-clamp-2 ${
+                            isLight ? 'text-slate-900' : 'text-white'
+                          }`}
+                          title={acc.name}
+                        >
+                          {acc.shortLabel}
+                        </div>
+
+                        <div className="flex justify-end pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAccessory(acc)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                              isInstalled
+                                ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
+                                : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
+                            }`}
+                          >
+                            {isInstalled ? (
+                              <>
+                                <Check size={11} strokeWidth={2.5} />
+                                Instalado
+                              </>
+                            ) : (
+                              <>
+                                <PlusCircle size={11} />
+                                Agregar
+                              </>
+                            )}
                           </button>
-                        )}
+                        </div>
                       </div>
+                    </div>
+
+                    {isInstalled && acc.openElementKey && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isBlindCornerKidneyAccessoryId(acc.id) && !isAccOpen && !isElementOpen('door-0')) {
+                            setOpenElement(activeCabinet.id, 'door-0', true);
+                          }
+                          toggleElementOpen(acc.openElementKey!);
+                        }}
+                        className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
+                          isAccOpen
+                            ? isLight
+                              ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
+                              : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
+                            : isLight
+                              ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
+                              : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
+                        }`}
+                      >
+                        {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
+                        {isAccOpen
+                          ? (acc.openActionLabels?.close || (acc.id === 'dph_trash_bin_40l' ? 'Retraer Basurero en 3D' : 'Cerrar en 3D'))
+                          : (acc.openActionLabels?.open || (acc.id === 'dph_trash_bin_40l' ? 'Extraer Basurero en 3D' : 'Abrir en 3D'))}
+                      </button>
                     )}
                   </div>
                 );
