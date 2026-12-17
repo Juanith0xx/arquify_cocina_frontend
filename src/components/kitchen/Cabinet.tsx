@@ -2077,7 +2077,7 @@ interface CabinetProps extends CabinetType {
   overlapCount?: number;
 }
 
-function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, cornerLeftDepth, cornerRightDepth, towerLowerType, accessories }: CabinetProps) {
+function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, cornerLeftDepth, cornerRightDepth, towerLowerType, towerRearVentilation, accessories }: CabinetProps) {
    const assemblyHighlight = useAssemblyHighlight();
    const { activeCabinetId, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
    const handleConfig = propHandleConfig || storeHandleConfig;
@@ -2946,6 +2946,13 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             const shelfElevations = getResolvedCabinetShelfElevations(cabObj, thickness);
 
             const isDrawers = towerLowerType === 'drawers';
+            const hasRearVent = Boolean(towerRearVentilation);
+            const ventFrontZ = depth / 2 - thickness;
+            const ventRearZ = -depth / 2 + 5;
+            const nicheDividerDepth = hasRearVent ? Math.max(10, ventFrontZ - ventRearZ) : shelfDepth;
+            const nicheDividerZ = hasRearVent ? (ventFrontZ + ventRearZ) / 2 : shelfZ;
+            const applianceDepth = hasRearVent ? Math.max(10, depth - 7) : (depth - 4);
+            const applianceZ = hasRearVent ? 1.5 : 0;
             const singleDrawerH = (baseH - gap * 3) / 2;
             const yDrawerLower = legsHeight + gap + singleDrawerH / 2;
             const yDrawerUpper = legsHeight + gap + singleDrawerH + gap + singleDrawerH / 2;
@@ -2979,15 +2986,15 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                         ))}
                      </>
                   )}
-                  <Board position={[0, legsHeight + baseH, shelfZ]} args={[innerW, thickness, shelfDepth]} {...parseColor(cShelves, shelfMaterial)} assemblyPartKey="divider_oven_base" />
-                  <group position={[0, ovenY, 0]}>
-                     <BuiltInOven width={innerW + 1.4} height={ovenH - 0.6} depth={depth - 4} />
+                  <Board position={[0, legsHeight + baseH, nicheDividerZ]} args={[innerW, thickness, nicheDividerDepth]} {...parseColor(cShelves, shelfMaterial)} assemblyPartKey="divider_oven_base" />
+                  <group position={[0, ovenY, applianceZ]}>
+                     <BuiltInOven width={innerW + 1.4} height={ovenH - 0.6} depth={applianceDepth} />
                   </group>
-                  <Board position={[0, legsHeight + baseH + ovenH, shelfZ]} args={[innerW, thickness, shelfDepth]} {...parseColor(cShelves, shelfMaterial)} assemblyPartKey="divider_oven_mid" />
-                  <group position={[0, microY, 0]}>
-                     <BuiltInMicrowave width={innerW + 1.4} height={microH - 0.6} depth={depth - 4} />
+                  <Board position={[0, legsHeight + baseH + ovenH, nicheDividerZ]} args={[innerW, thickness, nicheDividerDepth]} {...parseColor(cShelves, shelfMaterial)} assemblyPartKey="divider_oven_mid" />
+                  <group position={[0, microY, applianceZ]}>
+                     <BuiltInMicrowave width={innerW + 1.4} height={microH - 0.6} depth={applianceDepth} />
                   </group>
-                  <Board position={[0, legsHeight + topStart, shelfZ]} args={[innerW, thickness, shelfDepth]} {...parseColor(cShelves, shelfMaterial)} assemblyPartKey="divider_niche_top" />
+                  <Board position={[0, legsHeight + topStart, nicheDividerZ]} args={[innerW, thickness, nicheDividerDepth]} {...parseColor(cShelves, shelfMaterial)} assemblyPartKey="divider_niche_top" />
                   {topDoorH > 10 && (
                      <AnimatedDoor
                         position={[0, topY, frontZ]}
@@ -5315,41 +5322,47 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                return (
                   <>
                      <Board position={[0, legsHeight + (effectiveVariant === 'wall_hood_new_flow' ? 17.6 : 0) + thickness/2, botZ]} args={[innerW, thickness, botDepth]} {...parseColor(cStructure, structureMaterial, 'bottom')} assemblyPartKey="bottom" />
-                     {effectiveVariant === 'tall_oven_vent' ? (
-                        <>
-                           {/* Trasera despensa inferior (ranurada o melamina con minifix) */}
-                           <Board position={[0, legsHeight + (70 - thickness)/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[innerW, 70 - thickness, realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back_lower" />
-                           {!isDurolacBack && resolvedBackThicknessMm >= 12 && (
-                              <BackPanelMinifixJoints
-                                 widthCm={innerW}
-                                 heightCm={70 - thickness}
-                                 centerY={legsHeight + (70 - thickness) / 2}
-                                 backPanelRearZ={-depth / 2 + thickness}
-                                 backThicknessCm={realBackThicknessCm}
-                                 carcassThicknessCm={thickness}
-                                 includeBottomEdge={true}
-                                 includeTopEdge={false}
-                              />
-                           )}
-                           {/* Trasera despensa superior (el tramo de hornos queda abierto para la chimenea de 50mm) */}
-                           {cabH > 170 && (
+                     {(effectiveVariant === 'tall_oven_vent' || (effectiveVariant === 'tall_oven_micro' && towerRearVentilation)) ? (
+                        (() => {
+                           const ventBaseH = effectiveVariant === 'tall_oven_micro' ? 60 : 70;
+                           const ventTopStart = effectiveVariant === 'tall_oven_micro' ? 158 : 168;
+                           return (
                               <>
-                                 <Board position={[0, legsHeight + 168 + (cabH - 168 - thickness)/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[innerW, Math.max(5, cabH - 168 - thickness), realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back_upper" />
+                                 {/* Trasera despensa inferior (ranurada o melamina con minifix) */}
+                                 <Board position={[0, legsHeight + (ventBaseH - thickness)/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[innerW, ventBaseH - thickness, realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back_lower" />
                                  {!isDurolacBack && resolvedBackThicknessMm >= 12 && (
                                     <BackPanelMinifixJoints
                                        widthCm={innerW}
-                                       heightCm={Math.max(5, cabH - 168 - thickness)}
-                                       centerY={legsHeight + 168 + (cabH - 168 - thickness) / 2}
+                                       heightCm={ventBaseH - thickness}
+                                       centerY={legsHeight + (ventBaseH - thickness) / 2}
                                        backPanelRearZ={-depth / 2 + thickness}
                                        backThicknessCm={realBackThicknessCm}
                                        carcassThicknessCm={thickness}
-                                       includeBottomEdge={false}
-                                       includeTopEdge={true}
+                                       includeBottomEdge={true}
+                                       includeTopEdge={false}
                                     />
                                  )}
+                                 {/* Trasera despensa superior (el tramo de hornos queda abierto para la chimenea de 50mm) */}
+                                 {cabH > ventTopStart + 2 && (
+                                    <>
+                                       <Board position={[0, legsHeight + ventTopStart + (cabH - ventTopStart - thickness)/2, -depth/2 + thickness + realBackThicknessCm/2]} args={[innerW, Math.max(5, cabH - ventTopStart - thickness), realBackThicknessCm]} {...parseColor(cBack, backMaterial === 'durolac' ? 'melamina' : backMaterial, 'back')} assemblyPartKey="back_upper" />
+                                       {!isDurolacBack && resolvedBackThicknessMm >= 12 && (
+                                          <BackPanelMinifixJoints
+                                             widthCm={innerW}
+                                             heightCm={Math.max(5, cabH - ventTopStart - thickness)}
+                                             centerY={legsHeight + ventTopStart + (cabH - ventTopStart - thickness) / 2}
+                                             backPanelRearZ={-depth / 2 + thickness}
+                                             backThicknessCm={realBackThicknessCm}
+                                             carcassThicknessCm={thickness}
+                                             includeBottomEdge={false}
+                                             includeTopEdge={true}
+                                          />
+                                       )}
+                                    </>
+                                 )}
                               </>
-                           )}
-                        </>
+                           );
+                        })()
                      ) : effectiveVariant === 'wall_hood_new_flow' ? (
                         (() => {
                            // Ranurado perimetral 4x8mm (+1.6cm penetración en laterales, techo y repisa campana)
@@ -5514,11 +5527,13 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   railsY.push(legsHeight + thickness + 5);
                } else if (type === 'tall') {
                   const topRail = legsHeight + cabH - thickness - 5;
-                  if (variant === 'tall_oven_vent') {
+                  if (variant === 'tall_oven_vent' || (variant === 'tall_oven_micro' && towerRearVentilation)) {
+                     const ventBaseH = variant === 'tall_oven_micro' ? 60 : 70;
+                     const ventTopStart = variant === 'tall_oven_micro' ? 158 : 168;
                      railsY.push(legsHeight + thickness + 5);
-                     railsY.push(legsHeight + 70 - 5);
-                     if (legsHeight + 168 + 5 < topRail - 5) {
-                        railsY.push(legsHeight + 168 + 5);
+                     railsY.push(legsHeight + ventBaseH - 5);
+                     if (legsHeight + ventTopStart + 5 < topRail - 5) {
+                        railsY.push(legsHeight + ventTopStart + 5);
                      }
                      railsY.push(topRail);
                   } else if (cabH < 150) {

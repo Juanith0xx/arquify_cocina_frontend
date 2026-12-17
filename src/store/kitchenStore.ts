@@ -206,6 +206,7 @@ export interface CabinetType {
   cornerLeftDepth?: number; // cm (profundidad del brazo izquierdo / retorno en +Z del esquinero en L, por defecto 60cm)
   cornerRightDepth?: number; // cm (profundidad del brazo derecho en +X del esquinero en L, por defecto 60cm)
   towerLowerType?: 'door' | 'drawers';
+  towerRearVentilation?: boolean;
   accessories?: CabinetAccessoryId[];
   isPeninsulaConnector?: boolean;
   peninsulaConnectorMode?: 'exterior_door' | 'exterior_open' | 'corner_blind';

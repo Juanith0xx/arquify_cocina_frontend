@@ -710,18 +710,21 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
           notes: 'Amarre posterior de refuerzo para trasera Durolac (inferior)'
         });
       } else if (cab.type === 'tall') {
-        if (cab.variant === 'tall_oven_vent') {
+        if (cab.variant === 'tall_oven_vent' || (cab.variant === 'tall_oven_micro' && cab.towerRearVentilation)) {
+          const ventTopStart = cab.variant === 'tall_oven_micro' ? 158 : 168;
+          const topRailY = cabH - thickness - 5;
+          const ventRailsQty = (ventTopStart + 5 < topRailY - 5) ? 4 : 3;
           parts.push({
             name: `Barra Refuerzo Trasera ${cabName}`,
             moduleId: cab.id,
             moduleIndex: index,
-            qty: 4,
+            qty: ventRailsQty,
             length: innerW * 10,
             width: 10 * 10,
             thickness: thickness * 10,
             material: cab.structureColor || state.structureColor,
             edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: '4 barras de refuerzo traseras (extremos superior/inferior + justo arriba/abajo de perforación de ventilación)'
+            notes: `${ventRailsQty} barras de refuerzo traseras (extremos superior/inferior + borde de apertura de ventilación trasera)`
           });
         } else if (cabH < 150) {
           parts.push({
@@ -759,27 +762,29 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
       ? 'Durolac Blanco 3mm'
       : (cab.backColor || cab.structureColor || state.structureColor);
 
-    if (cab.variant === 'tall_oven_vent') {
+    if (cab.variant === 'tall_oven_vent' || (cab.variant === 'tall_oven_micro' && cab.towerRearVentilation)) {
+      const ventBaseH = cab.variant === 'tall_oven_micro' ? 60 : 70;
+      const ventTopStart = cab.variant === 'tall_oven_micro' ? 158 : 168;
       parts.push({
         name: `Fondo Trasera Inferior ${cabName}`,
         moduleId: cab.id,
         moduleIndex: index,
         qty: 1,
         length: innerW * 10,
-        width: (70 - thickness) * 10,
+        width: (ventBaseH - thickness) * 10,
         thickness: backThickMm,
         material: backMaterialName,
         edgeL1: false, edgeL2: false, edgeW1: false, edgeW2: false,
-        notes: isDurolacBack ? 'Placa Durolac 3mm despensa inferior' : `Trasera Melamina ${backThickMm}mm despensa inferior`
+        notes: isDurolacBack ? 'Placa Durolac 3mm despensa inferior (tramo de hornos abierto por ventilación trasera)' : `Trasera Melamina ${backThickMm}mm despensa inferior (tramo de hornos abierto por ventilación trasera)`
       });
-      if (cabH > 170) {
+      if (cabH > ventTopStart + 2) {
         parts.push({
           name: `Fondo Trasera Superior ${cabName}`,
           moduleId: cab.id,
           moduleIndex: index,
           qty: 1,
           length: innerW * 10,
-          width: Math.max(50, (cabH - 168 - thickness) * 10),
+          width: Math.max(50, (cabH - ventTopStart - thickness) * 10),
           thickness: backThickMm,
           material: backMaterialName,
           edgeL1: false, edgeL2: false, edgeW1: false, edgeW2: false,
@@ -896,41 +901,51 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
             });
         }
     } else if (cab.variant === 'tall_oven_micro') {
+        const hasRearVent = Boolean(cab.towerRearVentilation);
+        const nicheDividerDepthMm = hasRearVent
+            ? Number(((effectiveDepth - 5) * 10).toFixed(1))
+            : (d - 2) * 10;
         parts.push({
-            name: `Base Soporte Horno ${cabName}`,
+            name: hasRearVent ? `Base Soporte Horno c/ Chimenea ${cabName}` : `Base Soporte Horno ${cabName}`,
             moduleId: cab.id,
             moduleIndex: index,
             qty: 1,
             length: innerW * 10,
-            width: (d - 2) * 10,
+            width: nicheDividerDepthMm,
             thickness: thickness * 10,
             material: cab.shelfColor || state.structureColor,
             edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: 'Base reforzada soporte horno a 60cm de casco'
+            notes: hasRearVent
+                ? 'Base reforzada soporte horno a 60cm de casco (retranqueo técnico 50mm para chimenea trasera)'
+                : 'Base reforzada soporte horno a 60cm de casco'
         });
         parts.push({
-            name: `Divisor Horno / Microondas ${cabName}`,
+            name: hasRearVent ? `Divisor Horno / Microondas c/ Convección ${cabName}` : `Divisor Horno / Microondas ${cabName}`,
             moduleId: cab.id,
             moduleIndex: index,
             qty: 1,
             length: innerW * 10,
-            width: (d - 2) * 10,
+            width: nicheDividerDepthMm,
             thickness: thickness * 10,
             material: cab.shelfColor || state.structureColor,
             edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: 'Divisor entre horno y microondas empotrado'
+            notes: hasRearVent
+                ? 'Divisor entre horno y microondas empotrado con paso libre de aire posterior (50mm)'
+                : 'Divisor entre horno y microondas empotrado'
         });
         parts.push({
-            name: `Techo Nicho Torre ${cabName}`,
+            name: hasRearVent ? `Techo Nicho Torre c/ Escape Aire ${cabName}` : `Techo Nicho Torre ${cabName}`,
             moduleId: cab.id,
             moduleIndex: index,
             qty: 1,
             length: innerW * 10,
-            width: (d - 2) * 10,
+            width: nicheDividerDepthMm,
             thickness: thickness * 10,
             material: cab.shelfColor || state.structureColor,
             edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
-            notes: 'Cierre superior nicho de electrodomésticos'
+            notes: hasRearVent
+                ? 'Cierre superior nicho de electrodomésticos con evacuación térmica posterior (50mm)'
+                : 'Cierre superior nicho de electrodomésticos'
         });
         const { lower: lowerCount, upper: upperCount } = getSplitCabinetShelvesCounts(cab);
         if (lowerCount > 0) {

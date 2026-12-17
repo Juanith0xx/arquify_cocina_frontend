@@ -130,9 +130,10 @@ interface ApplianceDimensionConstraint {
 const APPLIANCE_DIMENSION_CONSTRAINTS: Record<string, ApplianceDimensionConstraint> = {
   tall_oven_micro: {
     fixedWidthCm: 60,
-    fixedHeightCm: 215,
     fixedDepthCm: 60,
-    lockReason: 'Medida fija por horno y microondas empotrados',
+    minHeightCm: 200,
+    maxHeightCm: 240,
+    lockReason: 'Ancho y profundidad fijos por horno y microondas empotrados',
   },
   tall_oven_vent: {
     fixedWidthCm: 60,
@@ -2447,6 +2448,55 @@ export function KitchenModuleContextMenu({
                 >
                   🗄️ 2 Gavetas
                 </button>
+              </div>
+
+              {/* VENTILACIÓN TRASERA TÉCNICA (CHIMENEA 50MM, SIN REJILLA) */}
+              <div className={`pt-2 mt-1 border-t flex flex-col gap-1.5 ${
+                isLight ? 'border-orange-200/80' : 'border-orange-500/20'
+              }`}>
+                <div className="flex items-center justify-between">
+                  <span className={`text-[11px] font-bold uppercase tracking-wider ${
+                    isLight ? 'text-orange-950' : 'text-orange-200'
+                  }`}>
+                    Ventilación Trasera
+                  </span>
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                    activeCabinet.towerRearVentilation
+                      ? (isLight ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-500/20 text-emerald-300')
+                      : (isLight ? 'bg-slate-200/80 text-slate-600' : 'bg-white/10 text-zinc-400')
+                  }`}>
+                    {activeCabinet.towerRearVentilation ? 'Chimenea 50 mm' : 'Estándar'}
+                  </span>
+                </div>
+                <p className={`text-[11px] leading-tight ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                  Deja el tramo trasero de hornos abierto con retranqueo de 50 mm en divisores (sin rejilla frontal).
+                </p>
+                <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-lg border ${
+                  isLight ? 'bg-white border-orange-200' : 'bg-[#1c1c1f] border-white/5'
+                }`}>
+                  <button
+                    type="button"
+                    onClick={() => updateCabinet(activeCabinet.id, { towerRearVentilation: false })}
+                    className={`py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      !activeCabinet.towerRearVentilation
+                        ? 'bg-orange-600 text-white shadow-sm'
+                        : (isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:bg-white/5')
+                    }`}
+                  >
+                    Estándar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateCabinet(activeCabinet.id, { towerRearVentilation: true })}
+                    className={`py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      activeCabinet.towerRearVentilation
+                        ? 'bg-orange-600 text-white shadow-sm'
+                        : (isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:bg-white/5')
+                    }`}
+                  >
+                    Vent. Trasera
+                  </button>
+                </div>
               </div>
             </div>
           )}
