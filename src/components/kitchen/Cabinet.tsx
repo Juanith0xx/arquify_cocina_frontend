@@ -6124,13 +6124,26 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
             ))}
           </group>
 
-          {/* 4. Tooltip Flotante Moderno "MÓDULO ACTIVO" (Fondo Claro, Tamaño Agrandado y Alta Legibilidad) */}
+          {/* 4. Tooltip Flotante Moderno "MÓDULO ACTIVO" (Elevado, Anclado por Base y Compacto) */}
           {cabinetIndex >= 0 && (
-            <group position={[0, height / 2 + 7, 0]} renderOrder={1005}>
+            <group position={[0, height / 2, 0]} renderOrder={1005}>
+              {/* Conector vertical fino estilo callout CAD desde la cubierta hasta el pop-up */}
+              <Line
+                points={[[0, 0.5, 0], [0, 16, 0]]}
+                color={highlightColor}
+                lineWidth={1.6}
+                depthTest={false}
+                renderOrder={1004}
+              />
+
               <Html
-                center
+                position={[0, 16, 0]}
                 zIndexRange={[100, 0]}
-                style={{ pointerEvents: 'none', userSelect: 'none' }}
+                style={{
+                  pointerEvents: 'none',
+                  userSelect: 'none',
+                  transform: 'translate3d(-50%, -100%, 0)',
+                }}
               >
                 {(() => {
                   const cabLabel = getCabinetLabel({ type, variant, width, height, depth }, cabinetIndex);
@@ -6140,64 +6153,64 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                   const checkColor = isDecoration ? '#0284c7' : '#ea580c';
 
                   return (
-                    <div className="relative flex flex-col items-center select-none filter drop-shadow-xl">
-                      {/* Card principal estilo claro moderno con alto contraste */}
+                    <div className="relative flex flex-col items-center select-none filter drop-shadow-md">
+                      {/* Card compacta con ligera translucidez para no obstruir los muebles */}
                       <div
-                        className="flex flex-col gap-2 px-4 py-2.5 rounded-2xl border select-none whitespace-nowrap"
+                        className="flex flex-col gap-1 px-2.5 py-1.5 rounded-xl border select-none max-w-[235px]"
                         style={{
-                          background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+                          background: 'linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 252, 0.92) 100%)',
+                          backdropFilter: 'blur(6px)',
                           borderColor: '#cbd5e1',
-                          boxShadow: '0 12px 28px -4px rgba(0, 0, 0, 0.2), 0 4px 10px -2px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1)',
-                          minWidth: '220px',
+                          boxShadow: '0 8px 20px -4px rgba(0, 0, 0, 0.16), 0 2px 6px -1px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
                         }}
                       >
-                        {/* Fila superior: Tag MOD + Nombre + Check */}
-                        <div className="flex items-center justify-between gap-3.5">
-                          <div className="flex items-center gap-2.5">
+                        {/* Fila superior: Tag MOD + Medidas + Check */}
+                        <div className="flex items-center justify-between gap-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
                             {/* Tag Píldora MOD */}
                             <span
-                              className="font-black text-[12px] px-2.5 py-1 rounded-[7px] tracking-wide text-white leading-none shadow-xs flex items-center"
+                              className="font-black text-[10px] px-1.5 py-0.5 rounded-[5px] tracking-wide text-white leading-none shadow-xs flex items-center"
                               style={{ backgroundColor: tagBg }}
                             >
                               MOD {cabinetIndex + 1}
                             </span>
-                            {/* Nombre del Módulo */}
-                            <span className="text-slate-900 font-bold text-[15px] tracking-tight leading-none">
-                              {cabLabel}
-                            </span>
+                            {/* Dimensiones compactas */}
+                            <div className="flex items-center gap-1 text-slate-600">
+                              <Maximize2 size={10} className="text-slate-400 shrink-0" />
+                              <span className="text-[11px] font-mono font-semibold tracking-tight text-slate-700 leading-none">
+                                {width.toFixed(0)} × {height.toFixed(0)} × {depth.toFixed(0)} cm
+                              </span>
+                            </div>
                           </div>
 
                           {/* Icono de verificación circular */}
                           <div
-                            className="w-[20px] h-[20px] rounded-full flex items-center justify-center shrink-0 border shadow-xs"
+                            className="w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 border shadow-xs"
                             style={{
                               backgroundColor: checkBg,
                               borderColor: checkBorder,
                               color: checkColor,
                             }}
                           >
-                            <Check size={12} strokeWidth={3} />
+                            <Check size={10} strokeWidth={3} />
                           </div>
                         </div>
 
-                        {/* Fila inferior: Icono de dimensiones + Medidas */}
-                        <div className="flex items-center gap-1.5 text-slate-600">
-                          <Maximize2 size={13} className="text-slate-400 shrink-0" />
-                          <span className="text-[12px] font-mono font-semibold tracking-tight text-slate-700 leading-none">
-                            {width.toFixed(0)} × {height.toFixed(0)} × {depth.toFixed(0)} cm
-                          </span>
-                        </div>
+                        {/* Fila inferior: Nombre del Módulo */}
+                        <span className="text-slate-900 font-bold text-[12px] tracking-tight leading-snug">
+                          {cabLabel}
+                        </span>
                       </div>
 
-                      {/* Caret / Puntero triangular inferior dirigido a la cubierta del mueble */}
+                      {/* Caret / Puntero triangular inferior unido al conector vertical */}
                       <div
                         className="w-0 h-0"
                         style={{
-                          borderLeft: '8px solid transparent',
-                          borderRight: '8px solid transparent',
-                          borderTop: '8px solid #f8fafc',
+                          borderLeft: '6px solid transparent',
+                          borderRight: '6px solid transparent',
+                          borderTop: '6px solid rgba(248, 250, 252, 0.94)',
                           marginTop: '-1px',
-                          filter: 'drop-shadow(0 2px 2px rgba(0,0,0,0.12))',
+                          filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.1))',
                         }}
                       />
                     </div>
