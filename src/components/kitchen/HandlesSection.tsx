@@ -208,12 +208,14 @@ export function HandlesSection({ isLight }: HandlesSectionProps) {
                     <button
                       key={len}
                       onClick={() => handleSelectLength(len)}
-                      className={`py-2 px-1 rounded-lg text-xs font-bold transition-all cursor-pointer text-center ${
+                      className={`py-2 px-1 rounded-xl text-xs font-medium tabular-nums transition-all cursor-pointer text-center border ${
                         isSelected
-                          ? 'bg-orange-500 text-black shadow-[0_0_10px_rgba(249,115,22,0.25)]'
+                          ? isLight
+                            ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
+                            : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
                           : isLight
-                            ? 'bg-white text-slate-800 border border-slate-300 hover:border-orange-500 shadow-sm'
-                            : 'bg-white/5 text-slate-300 border border-white/10 hover:border-orange-500/50'
+                            ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                            : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
                       }`}
                     >
                       {len} mm

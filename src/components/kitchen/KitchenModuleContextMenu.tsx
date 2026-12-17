@@ -45,47 +45,44 @@ function AccordionSection({
   children,
   isLight
 }: AccordionSectionProps) {
+  const isDimensions = id === 'dimensions';
   return (
     <div 
       id={`accordion-${id}`}
       className={`rounded-xl border transition-all overflow-hidden ${
-        isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-white/[0.03] border-white/10'
+        isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
       }`}
     >
       <button
         type="button"
         onClick={onToggle}
-        className={`w-full flex items-center justify-between p-2.5 text-left transition-colors cursor-pointer select-none ${
+        className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
           isOpen
-            ? (isLight ? 'bg-orange-50/60 border-b border-orange-100' : 'bg-white/[0.04] border-b border-white/5')
-            : (isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.02]')
+            ? (isLight ? (isDimensions ? 'bg-white border-b border-slate-100' : 'bg-slate-50/75 border-b border-slate-100') : 'bg-white/[0.05] border-b border-white/5')
+            : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0 pr-2">
-          <div className={`p-1 rounded-md shrink-0 ${
-            isOpen
-              ? 'bg-orange-500 text-black shadow-xs'
-              : (isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300')
-          }`}>
-            <Icon size={13} />
-          </div>
-          <span className={`text-[11px] font-bold uppercase tracking-wider truncate ${
-            isOpen
-              ? (isLight ? 'text-orange-700' : 'text-orange-400')
-              : (isLight ? 'text-slate-800' : 'text-slate-200')
+        <div className="flex items-center gap-2.5 min-w-0 pr-2">
+          {!isDimensions && (
+            <Icon size={15} className={`shrink-0 ${isOpen ? 'text-orange-500' : isLight ? 'text-slate-400' : 'text-slate-400'}`} />
+          )}
+          <span className={`truncate ${
+            isDimensions
+              ? `text-[11px] font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-slate-400'}`
+              : `text-xs ${isOpen ? (isLight ? 'font-semibold text-slate-900' : 'font-semibold text-white') : (isLight ? 'font-medium text-slate-700' : 'font-medium text-slate-200')}`
           }`}>
             {title}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 ml-1">
-          {badge && (
+          {badge && !isDimensions && (
             <div className="text-[10px]">
               {badge}
             </div>
           )}
           {isOpen ? (
-            <ChevronDown size={14} className={isLight ? "text-orange-600" : "text-orange-400"} />
+            <ChevronDown size={14} className={isDimensions ? 'text-slate-400' : 'text-orange-500'} />
           ) : (
             <ChevronRight size={14} className={isLight ? "text-slate-400" : "text-slate-500"} />
           )}
@@ -174,13 +171,15 @@ function DimensionMmControl({
     }
   };
 
+  const pct = maxMm > minMm ? Math.max(0, Math.min(100, ((valueMm - minMm) / (maxMm - minMm)) * 100)) : 0;
+
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2">
       <div className="flex justify-between items-center text-xs">
-        <span className={`font-semibold ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+        <span className={`font-medium ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
           {label}
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <input
             type="number"
             value={localText}
@@ -213,13 +212,13 @@ function DimensionMmControl({
                 }
               }
             }}
-            className={`w-20 px-2 py-0.5 text-right font-mono font-bold text-xs rounded border outline-none transition-all ${
+            className={`w-16 px-1.5 py-0.5 text-right font-semibold tabular-nums text-xs rounded-lg border outline-none transition-all ${
               isLight
-                ? 'bg-white border-slate-300 text-orange-600 focus:border-orange-500 shadow-xs'
-                : 'bg-black/50 border-white/15 text-orange-400 focus:border-orange-500'
+                ? 'bg-transparent border-transparent hover:border-slate-200 focus:bg-white focus:border-orange-400 text-slate-900'
+                : 'bg-transparent border-transparent hover:border-white/15 focus:bg-black/50 focus:border-orange-500 text-white'
             }`}
           />
-          <span className="font-mono font-bold text-xs text-orange-500">mm</span>
+          <span className={`text-xs font-medium ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>mm</span>
         </div>
       </div>
       <input
@@ -249,7 +248,10 @@ function DimensionMmControl({
           onChangeCm(newMm / 10);
           setLocalText(String(newMm));
         }}
-        className="w-full cursor-pointer accent-orange-500"
+        style={{
+          background: `linear-gradient(to right, #f97316 0%, #f97316 ${pct}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} ${pct}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} 100%)`
+        }}
+        className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
       />
     </div>
   );
@@ -1454,41 +1456,45 @@ export function KitchenModuleContextMenu({
   };
 
   return (
-    <div className={`w-full border rounded-2xl overflow-hidden flex flex-col transition-all mb-4 ${
+    <div className={`w-full flex flex-col gap-2.5 transition-all ${
       inline
         ? isLight
-          ? 'bg-slate-50/80 border-slate-200 shadow-sm text-slate-800'
-          : 'bg-white/[0.04] border-white/10 shadow-lg text-white'
+          ? 'text-slate-800'
+          : 'text-white'
         : isLight
-          ? 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] backdrop-blur-xl bg-white/95 border-slate-200 shadow-2xl shadow-slate-300 text-slate-800 z-50'
-          : 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] backdrop-blur-xl bg-[#141416]/95 border-white/10 shadow-2xl shadow-black/80 text-white z-50'
+          ? 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] rounded-2xl border backdrop-blur-xl bg-white/95 border-slate-200 shadow-2xl text-slate-800 z-50 p-3'
+          : 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] rounded-2xl border backdrop-blur-xl bg-[#141416]/95 border-white/10 shadow-2xl shadow-black/80 text-white z-50 p-3'
     }`}>
-      {/* Header integrado de Mueble Activo Individual */}
-      <div className={`px-3.5 py-2.5 border-b flex flex-col gap-1.5 shrink-0 ${
-        isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-[#161618]'
+      {/* Header contextual de Mueble Activo Individual */}
+      <div className={`px-3 py-2.5 rounded-xl border flex flex-col gap-1.5 shrink-0 ${
+        isLight ? 'border-slate-200/85 bg-white/95' : 'border-white/10 bg-white/[0.04]'
       }`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="px-1.5 py-0.5 rounded font-mono font-black text-[10px] bg-orange-500 text-black shrink-0">
+            <span className={`px-2 py-0.5 rounded-md font-semibold text-[10px] tracking-wide shrink-0 ${
+              isLight
+                ? 'bg-orange-500/12 text-orange-700'
+                : 'bg-orange-500/20 text-orange-300'
+            }`}>
               MOD {cabinetIndex >= 0 ? cabinetIndex + 1 : '1'}
             </span>
-            <span className={`truncate font-bold text-xs uppercase tracking-wide ${
+            <span className={`truncate font-semibold text-xs tracking-wide ${
               isLight ? 'text-slate-900' : 'text-white'
             }`}>
               {getModuleTitle()}
             </span>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             <button 
               type="button"
               onClick={() => duplicateCabinet(activeCabinet.id)}
               title="Duplicar Módulo"
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-orange-600 hover:bg-slate-200/80' : 'text-zinc-400 hover:text-orange-400 hover:bg-white/10'
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/10'
               }`}
             >
-              <Copy size={14} />
+              <Copy size={13} strokeWidth={1.75} />
             </button>
             <button 
               type="button"
@@ -1499,10 +1505,10 @@ export function KitchenModuleContextMenu({
               }}
               title="Girar 90°"
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-cyan-600 hover:bg-slate-200/80' : 'text-zinc-400 hover:text-cyan-400 hover:bg-white/10'
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/10'
               }`}
             >
-              <RotateCw size={14} />
+              <RotateCw size={13} strokeWidth={1.75} />
             </button>
             <button 
               type="button"
@@ -1512,50 +1518,39 @@ export function KitchenModuleContextMenu({
               }}
               title="Mover posición"
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-orange-600 hover:bg-slate-200/80' : 'text-zinc-400 hover:text-orange-400 hover:bg-white/10'
+                isLight ? 'text-slate-400 hover:text-orange-600 hover:bg-orange-500/10' : 'text-zinc-400 hover:text-orange-400 hover:bg-white/10'
               }`}
             >
-              <Move3D size={14} />
-            </button>
-            <button 
-              type="button"
-              onClick={() => removeCabinet(activeCabinet.id)} 
-              title="Eliminar Módulo"
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-rose-600 hover:bg-rose-100' : 'text-zinc-400 hover:text-rose-400 hover:bg-white/10'
-              }`}
-            >
-              <Trash2 size={14} />
+              <Move3D size={13} strokeWidth={1.75} />
             </button>
             <button 
               type="button"
               onClick={() => setActiveCabinet(null)} 
-              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer border ${
+              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                 isLight 
-                  ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300 shadow-xs' 
-                  : 'bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white border-white/10'
+                  ? 'text-slate-400 hover:text-slate-800 hover:bg-slate-100' 
+                  : 'text-zinc-400 hover:text-white hover:bg-white/10'
               }`}
               title="Deseleccionar Módulo y volver a vista general"
             >
-              <X size={12} />
-              <span>Cerrar</span>
+              <X size={14} strokeWidth={1.75} />
             </button>
           </div>
         </div>
 
-        {/* Indicador de edición local en cabecera */}
+        {/* Subtítulo aclaratorio sobre el alcance individual */}
         <div className="flex items-center gap-1.5 text-[10px]">
-          <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse shrink-0" />
-          <span className={`font-bold uppercase tracking-wider ${isLight ? 'text-orange-700' : 'text-orange-400'}`}>
+          <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
+          <span className={`font-semibold uppercase tracking-wider shrink-0 ${isLight ? 'text-orange-600' : 'text-orange-400'}`}>
             Modo Individual
           </span>
-          <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+          <span className={`text-[10px] truncate ${isLight ? 'text-slate-400' : 'text-zinc-400'}`}>
             — Los cambios aplican solo a este mueble
           </span>
         </div>
       </div>
 
-      <div className="p-3 flex flex-col gap-2.5 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
+      <div className="flex flex-col gap-2 overflow-y-auto flex-1 min-h-0">
 
         {/* ACORDEÓN 1: DIMENSIONES Y POSICIÓN */}
         <AccordionSection
@@ -4573,27 +4568,29 @@ export function KitchenModuleContextMenu({
           </div>
         </AccordionSection>
 
-        {/* Clear overrides */}
-        <div className="grid grid-cols-2 gap-2 mt-1">
+        {/* Pie de acciones equilibrado */}
+        <div className={`grid grid-cols-2 gap-2 pt-2 mt-1 border-t ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
           <button 
             onClick={handleClearOverrides}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-center cursor-pointer transition-all text-[11px] uppercase font-bold tracking-wider border ${
+            className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl text-center cursor-pointer transition-all text-xs font-medium border ${
               isLight
-                ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800 shadow-sm'
-                : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-400'
+                ? 'bg-white hover:bg-slate-50 border-slate-200/90 text-slate-700'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-slate-200'
             }`}
           >
-            <RefreshCw size={13} /> Revertir Global
+            <RefreshCw size={13} strokeWidth={1.75} className="text-slate-400" />
+            <span>Revertir Global</span>
           </button>
           <button 
             onClick={() => removeCabinet(activeCabinet.id)}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-center cursor-pointer transition-all text-[11px] uppercase font-bold tracking-wider border ${
+            className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl text-center cursor-pointer transition-all text-xs font-medium border ${
               isLight
-                ? 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-700 shadow-sm'
+                ? 'bg-rose-50/70 hover:bg-rose-100/80 border-rose-200/90 text-rose-600'
                 : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/30 text-rose-400'
             }`}
           >
-            <Trash2 size={13} /> Eliminar Mueble
+            <Trash2 size={13} strokeWidth={1.75} />
+            <span>Eliminar Mueble</span>
           </button>
         </div>
 

@@ -18,35 +18,39 @@ export function RoomFinishesSection({ isLight = false }: { isLight?: boolean }) 
 
         {/* Segmented Filter Control */}
         <div className={`inline-flex p-1 rounded-xl text-xs font-medium border ${
-          isLight ? 'bg-slate-200/80 border-slate-300/60' : 'bg-zinc-800/80 border-white/10'
+          isLight ? 'bg-slate-100/90 border-slate-200/70' : 'bg-white/[0.04] border-white/10'
         }`}>
           <button
             type="button"
             onClick={() => setActiveTab('walls')}
-            className={`px-3 py-1.5 rounded-lg font-semibold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
               activeTab === 'walls'
-                ? 'bg-orange-500 text-white font-bold shadow-orange-500/30'
+                ? isLight
+                  ? 'bg-white text-orange-600 font-semibold shadow-xs'
+                  : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
                 : isLight
-                  ? 'text-slate-700 hover:text-slate-900'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'text-slate-500 hover:text-slate-800'
+                  : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Palette size={13} />
-            <span>Muros <span className="opacity-90 font-normal">({WALL_COLOR_OPTIONS.length})</span></span>
+            <Palette size={13} strokeWidth={1.75} />
+            <span>Muros <span className="opacity-70 font-normal">({WALL_COLOR_OPTIONS.length})</span></span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('floors')}
-            className={`px-3 py-1.5 rounded-lg font-semibold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
               activeTab === 'floors'
-                ? 'bg-orange-500 text-white font-bold shadow-orange-500/30'
+                ? isLight
+                  ? 'bg-white text-orange-600 font-semibold shadow-xs'
+                  : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
                 : isLight
-                  ? 'text-slate-700 hover:text-slate-900'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'text-slate-500 hover:text-slate-800'
+                  : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Layers size={13} />
-            <span>Pisos <span className="opacity-90 font-normal">({FLOOR_TYPE_OPTIONS.length})</span></span>
+            <Layers size={13} strokeWidth={1.75} />
+            <span>Pisos <span className="opacity-70 font-normal">({FLOOR_TYPE_OPTIONS.length})</span></span>
           </button>
         </div>
       </div>

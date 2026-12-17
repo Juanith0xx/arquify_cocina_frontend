@@ -530,17 +530,21 @@ export const TexturesSection = ({
                 key={part.id}
                 type="button"
                 onClick={() => state.setTargetPart(part.id)}
-                className={`py-2.5 px-3 rounded-xl border transition active:scale-[0.98] cursor-pointer text-left flex items-center justify-between ${
+                className={`py-2 px-2.5 rounded-xl border transition active:scale-[0.98] cursor-pointer text-left flex items-center justify-between ${
                   isSelected
-                    ? 'border-2 border-orange-500 bg-orange-500 text-white shadow-md shadow-orange-500/20 font-bold'
+                    ? isLight
+                      ? 'border-orange-400/80 bg-orange-500/10 text-orange-700 font-semibold'
+                      : 'border-orange-500/70 bg-orange-500/20 text-orange-300 font-semibold'
                     : isLight
-                      ? 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
-                      : 'border-white/10 bg-white/5 hover:bg-white/10 text-slate-300'
+                      ? 'border-slate-200/85 bg-white hover:bg-slate-50 text-slate-700 font-medium'
+                      : 'border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 font-medium'
                 }`}
               >
-                <span>{part.label}</span>
+                <span className="truncate">{part.label}</span>
                 {isSelected && (
-                  <span className="w-4 h-4 rounded-full bg-white/20 text-white flex items-center justify-center shrink-0">
+                  <span className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 text-[10px] ${
+                    isLight ? 'bg-orange-500/15 text-orange-600' : 'bg-orange-500/30 text-orange-300'
+                  }`}>
                     ✓
                   </span>
                 )}

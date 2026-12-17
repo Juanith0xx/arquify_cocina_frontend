@@ -133,27 +133,27 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
       isLight ? 'text-slate-800' : 'text-slate-200'
     }`}>
       {/* 1. Encabezado MEP & Estado de Colisiones */}
-      <div className={`p-4 rounded-2xl border transition-all ${
+      <div className={`p-3.5 rounded-xl border transition-all ${
         isLight 
-          ? 'bg-gradient-to-br from-slate-50 via-white to-cyan-50/40 border-slate-200/90 shadow-sm' 
-          : 'bg-gradient-to-br from-slate-900 via-slate-900/90 to-cyan-950/30 border-slate-800 shadow-md'
+          ? 'bg-white/95 border-slate-200/85' 
+          : 'bg-white/[0.04] border-white/10'
       }`}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className={`p-2.5 rounded-xl border flex items-center justify-center shrink-0 ${
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className={`p-2 rounded-xl border flex items-center justify-center shrink-0 ${
               isLight 
-                ? 'bg-cyan-50 border-cyan-200 text-cyan-700 shadow-sm' 
-                : 'bg-cyan-950/80 border-cyan-700/60 text-cyan-400'
+                ? 'bg-slate-50 border-slate-200/80 text-slate-600' 
+                : 'bg-white/5 border-white/10 text-slate-300'
             }`}>
-              <Wrench className="w-5 h-5" />
+              <Wrench className="w-4 h-4" />
             </div>
             <div>
-              <h3 className={`font-bold text-sm tracking-tight ${
+              <h3 className={`font-semibold text-xs tracking-tight ${
                 isLight ? 'text-slate-900' : 'text-white'
               }`}>
                 Trazado MEP & Interferencias
               </h3>
-              <p className={`text-xs mt-0.5 ${
+              <p className={`text-[11px] mt-0.5 ${
                 isLight ? 'text-slate-500' : 'text-slate-400'
               }`}>
                 Sanitario, Gas y Electricidad BIM
@@ -164,21 +164,21 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
           {/* Badge de estado normativo */}
           <div className="shrink-0">
             {clashes.length === 0 ? (
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-all ${
+              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all ${
                 isLight 
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300 shadow-sm' 
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
                   : 'bg-emerald-950/90 text-emerald-300 border-emerald-600/70'
               }`}>
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
                 <span>0 Conflictos</span>
               </span>
             ) : (
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black border transition-all animate-pulse ${
+              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all ${
                 isLight 
-                  ? 'bg-rose-50 text-rose-700 border-rose-300 shadow-sm' 
+                  ? 'bg-rose-50 text-rose-700 border-rose-200' 
                   : 'bg-rose-950 text-rose-300 border-rose-600'
               }`}>
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <AlertTriangle className="w-3 h-3 text-rose-500 shrink-0" />
                 <span>{clashes.length} Conflicto{clashes.length > 1 ? 's' : ''}</span>
               </span>
             )}
@@ -186,88 +186,87 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
         </div>
 
         {/* Controles de visualización y visibilidad */}
-        <div className={`mt-3.5 pt-3 border-t grid grid-cols-3 gap-1.5 ${
-          isLight ? 'border-slate-200/80' : 'border-slate-800'
+        <div className={`mt-3 pt-2.5 border-t grid grid-cols-3 gap-1.5 ${
+          isLight ? 'border-slate-100' : 'border-white/10'
         }`}>
           <button
             type="button"
             onClick={() => setShowMep(!showMep)}
-            className={`py-2 px-2 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+            className={`py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-all cursor-pointer ${
               showMep
                 ? isLight
-                  ? 'bg-cyan-50 border-cyan-400 text-cyan-900 shadow-sm'
-                  : 'bg-cyan-950/80 border-cyan-500 text-cyan-300'
+                  ? 'bg-orange-500/10 border-orange-400/80 text-orange-700 font-semibold'
+                  : 'bg-orange-500/20 border-orange-500/60 text-orange-300 font-semibold'
                 : isLight
-                  ? 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                  : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:bg-slate-800'
+                  ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:bg-white/[0.07]'
             }`}
             title="Mostrar / Ocultar capas MEP en 3D"
           >
-            {showMep ? <Eye className="w-3.5 h-3.5 text-cyan-600 shrink-0" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+            {showMep ? <Eye className="w-3.5 h-3.5 text-orange-500 shrink-0" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
             <span className="truncate">Ver MEP</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowMepDimensions(!showMepDimensions)}
-            className={`py-2 px-2 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+            className={`py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-all cursor-pointer ${
               showMepDimensions
                 ? isLight
-                  ? 'bg-sky-50 border-sky-400 text-sky-900 shadow-sm'
-                  : 'bg-sky-950/80 border-sky-500 text-sky-300'
+                  ? 'bg-orange-500/10 border-orange-400/80 text-orange-700 font-semibold'
+                  : 'bg-orange-500/20 border-orange-500/60 text-orange-300 font-semibold'
                 : isLight
-                  ? 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                  : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:bg-slate-800'
+                  ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:bg-white/[0.07]'
             }`}
             title="Cotas exclusivas para MEP: Offset a esquinas, elevación NPT e inter-distancia (no se mezclan con muebles)"
           >
-            <Ruler className={`w-3.5 h-3.5 ${showMepDimensions ? 'text-sky-600' : 'text-slate-400'} shrink-0`} />
+            <Ruler className={`w-3.5 h-3.5 ${showMepDimensions ? 'text-orange-500' : 'text-slate-400'} shrink-0`} />
             <span className="truncate">Cotas MEP</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowMepClashes(!showMepClashes)}
-            className={`py-2 px-2 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+            className={`py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-all cursor-pointer ${
               showMepClashes
                 ? isLight
-                  ? 'bg-rose-50 border-rose-400 text-rose-900 shadow-sm'
-                  : 'bg-rose-950/80 border-rose-500 text-rose-300'
+                  ? 'bg-rose-50 border-rose-300 text-rose-700 font-semibold'
+                  : 'bg-rose-950/80 border-rose-500 text-rose-300 font-semibold'
                 : isLight
-                  ? 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                  : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:bg-slate-800'
+                  ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:bg-white/[0.07]'
             }`}
             title="Detección de interferencias con cajones y fondos"
           >
-            <ShieldAlert className={`w-3.5 h-3.5 ${showMepClashes ? 'text-rose-600' : 'text-slate-400'} shrink-0`} />
+            <ShieldAlert className={`w-3.5 h-3.5 ${showMepClashes ? 'text-rose-500' : 'text-slate-400'} shrink-0`} />
             <span className="truncate">Alertas</span>
           </button>
         </div>
       </div>
 
       {/* 2. Selector Segmentado de Pestañas MEP */}
-      <div className={`p-1 rounded-xl border grid grid-cols-3 gap-1 transition-all ${
+      <div className={`p-1 rounded-xl border grid grid-cols-3 gap-0.5 transition-all ${
         isLight 
-          ? 'bg-slate-200/80 border-slate-300/80' 
-          : 'bg-black/50 border-white/10'
+          ? 'bg-slate-100/90 border-slate-200/70' 
+          : 'bg-white/[0.04] border-white/10'
       }`}>
         <button
           type="button"
           onClick={() => setActiveTab('clashes')}
-          className={`py-2.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
             activeTab === 'clashes'
               ? isLight
-                ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                : 'bg-slate-800 text-cyan-400 shadow-sm border border-cyan-500/30'
+                ? 'bg-white text-orange-600 font-semibold shadow-xs'
+                : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
               : isLight
-                ? 'text-slate-600 hover:text-slate-900'
+                ? 'text-slate-500 hover:text-slate-800'
                 : 'text-slate-400 hover:text-white'
           }`}
         >
-          <AlertTriangle className={`w-3.5 h-3.5 ${clashes.length > 0 ? 'text-rose-500' : 'text-slate-400'}`} />
-          <span>Conflictos</span>
+          <span className="truncate">Conflictos</span>
           {clashes.length > 0 && (
-            <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-600 text-white leading-tight">
+            <span className="px-1 py-[1px] rounded-full text-[9px] font-bold bg-rose-500 text-white leading-none">
               {clashes.length}
             </span>
           )}
@@ -276,20 +275,19 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
         <button
           type="button"
           onClick={() => setActiveTab('points')}
-          className={`py-2.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
             activeTab === 'points'
               ? isLight
-                ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                : 'bg-slate-800 text-cyan-400 shadow-sm border border-cyan-500/30'
+                ? 'bg-white text-orange-600 font-semibold shadow-xs'
+                : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
               : isLight
-                ? 'text-slate-600 hover:text-slate-900'
+                ? 'text-slate-500 hover:text-slate-800'
                 : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Sliders className="w-3.5 h-3.5 text-cyan-500" />
-          <span>Puntos BIM</span>
-          <span className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold leading-tight ${
-            isLight ? 'bg-slate-200 text-slate-700' : 'bg-slate-700 text-slate-300'
+          <span className="truncate">Puntos</span>
+          <span className={`px-1.5 py-[1px] rounded-full text-[10px] font-medium leading-tight tabular-nums ${
+            isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300'
           }`}>
             {mepPoints.length}
           </span>
@@ -298,17 +296,17 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
         <button
           type="button"
           onClick={() => setActiveTab('add')}
-          className={`py-2.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
             activeTab === 'add'
               ? isLight
-                ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                : 'bg-slate-800 text-cyan-400 shadow-sm border border-cyan-500/30'
+                ? 'bg-white text-orange-600 font-semibold shadow-xs'
+                : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
               : isLight
-                ? 'text-slate-600 hover:text-slate-900'
+                ? 'text-slate-500 hover:text-slate-800'
                 : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Plus className="w-3.5 h-3.5 text-emerald-500" />
+          <Plus className="w-3 h-3" />
           <span>Añadir</span>
         </button>
       </div>

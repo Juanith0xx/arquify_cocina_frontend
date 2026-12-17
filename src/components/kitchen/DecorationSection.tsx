@@ -297,11 +297,11 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
 
   return (
     <div className={`flex flex-col h-full text-xs transition-colors ${
-      isLight ? 'bg-white text-slate-800' : 'bg-slate-900/90 text-slate-200'
+      isLight ? 'bg-transparent text-slate-800' : 'bg-transparent text-slate-200'
     }`}>
       {/* Sub-tab Navigation Bar */}
-      <div className={`grid grid-cols-4 sm:grid-cols-4 gap-1 p-2 border-b shrink-0 ${
-        isLight ? 'border-slate-200 bg-slate-100' : 'border-white/10 bg-black/50'
+      <div className={`grid grid-cols-4 gap-1 p-1 rounded-xl border mb-3 shrink-0 ${
+        isLight ? 'border-slate-200/70 bg-slate-100/90' : 'border-white/10 bg-white/[0.04]'
       }`}>
         {menuItems.map((item) => {
           const Icon = item.icon;
@@ -310,15 +310,17 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
             <button
               key={item.id}
               onClick={() => setActiveSubTab(item.id as any)}
-              className={`flex flex-col items-center justify-center p-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+              className={`flex flex-col items-center justify-center p-1.5 rounded-lg text-[10px] font-medium transition-all cursor-pointer ${
                 isActive
-                  ? 'bg-orange-500 text-black shadow-sm'
+                  ? isLight
+                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
+                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
                   : isLight
-                  ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
-                  : 'text-slate-400 hover:text-white hover:bg-white/10'
+                  ? 'text-slate-500 hover:text-slate-800'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Icon size={13} className="mb-0.5" />
+              <Icon size={13} strokeWidth={1.75} className="mb-0.5" />
               <span className="truncate w-full text-center">{item.label}</span>
             </button>
           );
@@ -326,7 +328,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
       </div>
 
       {/* Content Container */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-4">
+      <div className="flex-1 overflow-y-auto space-y-3">
 
         {/* 1. PISOS (CON ZONIFICACIÓN) */}
         {activeSubTab === 'pisos' && (
