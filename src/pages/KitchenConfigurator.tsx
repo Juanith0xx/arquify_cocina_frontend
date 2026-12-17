@@ -1937,13 +1937,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </div>
 
             {/* Tarjeta Principal Flotante: Catálogo de Módulos o Lista de Escena */}
-            <div className={`flex-1 min-h-0 flex flex-col lg:rounded-2xl lg:border lg:backdrop-blur-xl lg:pointer-events-auto overflow-hidden transition-all ${
+            <div className={`flex-1 lg:flex-initial min-h-0 flex flex-col lg:rounded-2xl lg:border lg:backdrop-blur-xl lg:pointer-events-auto overflow-hidden transition-all ${
               isLight
                 ? 'lg:bg-white/85 lg:border-slate-200/85 lg:shadow-[0_8px_30px_rgba(15,23,42,0.06)]'
                 : 'lg:bg-zinc-950/80 lg:border-white/10 lg:shadow-[0_8px_30px_rgba(0,0,0,0.45)]'
             }`}>
               <div
-                className={`p-3 lg:p-3.5 flex-1 overflow-y-auto ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}
+                className={`p-3 lg:p-3.5 flex-1 lg:flex-initial lg:min-h-0 overflow-y-auto ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}
                 onScroll={() => setHoveredModulePreview(null)}
                 onMouseLeave={() => setHoveredModulePreview(null)}
               >
