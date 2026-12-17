@@ -395,29 +395,43 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-[10px]">
-                      <div>
-                        <span className="text-slate-400 block mb-1">Porcentaje de Superficie</span>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="range"
-                            min="10"
-                            max="100"
-                            step="5"
-                            value={zone.areaPercentage}
-                            onChange={(e) =>
-                              setFloorZoneDecoration(zone.id, { areaPercentage: Number(e.target.value) })
-                            }
-                            className="flex-1 accent-orange-500"
-                          />
-                          <span className="font-mono font-bold text-orange-400 w-10 text-right">
+                    <div className="grid grid-cols-2 gap-3 items-end text-[10px]">
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className={`font-medium ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                            Superficie
+                          </span>
+                          <span className={`font-semibold tabular-nums text-[11px] ${isLight ? 'text-orange-600' : 'text-orange-400'}`}>
                             {zone.areaPercentage}%
                           </span>
                         </div>
+                        {(() => {
+                          const areaPct = Math.max(0, Math.min(100, ((zone.areaPercentage - 10) / 90) * 100));
+                          return (
+                            <input
+                              type="range"
+                              min="10"
+                              max="100"
+                              step="5"
+                              value={zone.areaPercentage}
+                              onChange={(e) =>
+                                setFloorZoneDecoration(zone.id, { areaPercentage: Number(e.target.value) })
+                              }
+                              style={{
+                                background: `linear-gradient(to right, #f97316 0%, #f97316 ${areaPct}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} ${areaPct}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} 100%)`
+                              }}
+                              className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
+                            />
+                          );
+                        })()}
                       </div>
                       <div className="text-right">
-                        <span className="text-slate-400 block mb-1">Superficie Neta</span>
-                        <span className="font-mono font-bold text-slate-200 text-xs">{zoneM2} m²</span>
+                        <span className={`block mb-1 font-medium ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                          Superficie Neta
+                        </span>
+                        <span className={`font-mono font-bold text-xs ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                          {zoneM2} m²
+                        </span>
                       </div>
                     </div>
 
@@ -489,47 +503,85 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
           <div className="space-y-4">
             {/* Selector de Muro Activo */}
             <div>
-              <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-1.5">
-                Seleccionar Muro del Espacio ({effectiveWalls.length} Muros)
-              </label>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+              <div className="flex items-center justify-between mb-2">
+                <label className={`text-[11px] font-semibold uppercase tracking-wider ${
+                  isLight ? 'text-slate-500' : 'text-slate-400'
+                }`}>
+                  Muros del Espacio
+                </label>
+                <span className={`text-[10px] font-semibold tabular-nums px-2 py-0.5 rounded-full border ${
+                  isLight
+                    ? 'bg-slate-100 border-slate-200 text-slate-600'
+                    : 'bg-white/5 border-white/10 text-slate-300'
+                }`}>
+                  {effectiveWalls.length} {effectiveWalls.length === 1 ? 'muro' : 'muros'}
+                </span>
+              </div>
+
+              <div className={`grid grid-cols-2 gap-2 max-h-[176px] overflow-y-auto pr-1 ${
+                isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'
+              }`}>
                 {effectiveWalls.map((w, index) => {
                   const isSelected = w.id === selectedWallId;
                   const wallM2 = getWallAreaM2(w.id);
                   const wallDeco = spaceDecoration.wallDecorations[w.id];
-
+                  const hasFinish = Boolean(wallDeco?.supplyId);
                   const wallLabel = getWallLabel(index);
+
                   return (
                     <button
                       key={w.id}
+                      type="button"
                       onClick={() => {
                         setSelectedWallId(w.id);
                         setActiveDecoWallId(w.id);
                       }}
-                      className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${
+                      className={`px-2.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1.5 ${
                         isSelected
-                          ? 'bg-orange-500 text-black border-orange-400 font-black shadow-md'
+                          ? isLight
+                            ? 'bg-orange-50/90 border-orange-500 text-slate-900 shadow-xs ring-1 ring-orange-500/20'
+                            : 'bg-orange-500/15 border-orange-500 text-white shadow-xs ring-1 ring-orange-500/30'
                           : isLight
-                          ? 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                          ? 'bg-white border-slate-200/90 text-slate-700 hover:border-slate-300 hover:bg-slate-50/80'
+                          : 'bg-white/[0.04] border-white/10 text-slate-200 hover:border-white/20 hover:bg-white/[0.07]'
                       }`}
                     >
-                      <div className="flex items-center justify-center gap-1.5 mb-0.5">
-                        <span className="font-bold text-xs">Muro</span>
-                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-black ${
-                          isSelected ? 'bg-black text-white' : 'bg-orange-500/20 text-orange-400 border border-orange-500/30'
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className={`w-5 h-5 rounded-md text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                            isSelected
+                              ? 'bg-orange-500 text-white shadow-xs'
+                              : isLight
+                              ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                              : 'bg-white/10 text-slate-200 border border-white/10'
+                          }`}>
+                            {wallLabel}
+                          </span>
+                          <span className="font-semibold text-xs truncate">Muro {wallLabel}</span>
+                        </div>
+                        <span className={`text-[11px] font-semibold tabular-nums shrink-0 ${
+                          isSelected
+                            ? isLight ? 'text-orange-700' : 'text-orange-300'
+                            : isLight ? 'text-slate-500' : 'text-slate-400'
                         }`}>
-                          {wallLabel}
+                          {wallM2} m²
                         </span>
                       </div>
-                      <span className="block text-[9px] opacity-80 font-mono">{wallM2} m²</span>
-                      {wallDeco?.supplyId && (
-                        <span className={`block text-[8px] uppercase tracking-tight font-bold truncate mt-0.5 ${
-                          isSelected ? 'text-black/80 font-black' : 'text-emerald-400'
+
+                      <div className="flex items-center gap-1.5">
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          hasFinish
+                            ? 'bg-emerald-500'
+                            : isLight ? 'bg-slate-300' : 'bg-white/20'
+                        }`} />
+                        <span className={`text-[10px] font-medium truncate ${
+                          hasFinish
+                            ? isLight ? 'text-emerald-700' : 'text-emerald-400'
+                            : isLight ? 'text-slate-400' : 'text-slate-500'
                         }`}>
-                          ✓ Con Acabado
+                          {hasFinish ? 'Con acabado' : 'Sin acabado'}
                         </span>
-                      )}
+                      </div>
                     </button>
                   );
                 })}
@@ -538,40 +590,61 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
 
             {/* Configuración del Muro Seleccionado */}
             {currentWall && (
-              <div className={`p-3.5 rounded-2xl border space-y-3 ${
-                isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'
+              <div className={`p-3.5 rounded-2xl border space-y-4 ${
+                isLight ? 'bg-white border-slate-200/90 shadow-xs' : 'bg-white/[0.04] border-white/10'
               }`}>
-                <div className="flex justify-between items-center pb-2 border-b border-white/10">
-                  <div>
+                <div className={`flex justify-between items-center gap-2 pb-3 border-b ${
+                  isLight ? 'border-slate-100' : 'border-white/10'
+                }`}>
+                  <div className="min-w-0">
                     {(() => {
                       const curIdx = effectiveWalls.findIndex((w) => w.id === selectedWallId);
                       const curLabel = curIdx >= 0 ? getWallLabel(curIdx) : 'A';
+                      const wallLenM = (
+                        Math.hypot(currentWall.end[0] - currentWall.start[0], currentWall.end[1] - currentWall.start[1]) / 100
+                      ).toFixed(2);
                       return (
-                        <h4 className="font-bold text-xs uppercase text-orange-400 flex items-center gap-1.5">
-                          <span>Muro Seleccionado: Muro</span>
-                          <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-400 border border-orange-500/30 text-[10px] font-black">
-                            {curLabel}
-                          </span>
-                        </h4>
+                        <>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-md bg-orange-500 text-white text-[10px] font-bold tracking-wide">
+                              Muro {curLabel}
+                            </span>
+                            <span className={`text-xs font-semibold truncate ${
+                              isLight ? 'text-slate-800' : 'text-white'
+                            }`}>
+                              Acabado de Muro
+                            </span>
+                          </div>
+                          <div className={`text-[11px] tabular-nums mt-1 ${
+                            isLight ? 'text-slate-500' : 'text-slate-400'
+                          }`}>
+                            {getWallAreaM2(selectedWallId)} m² netos · Largo {wallLenM} m
+                          </div>
+                        </>
                       );
                     })()}
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      Superficie Neta: {getWallAreaM2(selectedWallId)} m² (descontados vanos)
-                    </span>
                   </div>
-                  <Ruler size={16} className="text-orange-400" />
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                    isLight ? 'bg-orange-50 border-orange-200/80 text-orange-600' : 'bg-orange-500/10 border-orange-500/30 text-orange-400'
+                  }`}>
+                    <Ruler size={15} />
+                  </div>
                 </div>
 
                 {/* Tipo de Acabado de Muro */}
-                <div>
-                  <label className="text-[10px] text-slate-400 font-bold block mb-1">
-                    Tipo de Decoración de Muro
+                <div className="space-y-1.5">
+                  <label className={`text-[11px] font-semibold block ${
+                    isLight ? 'text-slate-600' : 'text-slate-300'
+                  }`}>
+                    Tipo de Decoración
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className={`grid grid-cols-3 gap-1 p-1 rounded-xl border ${
+                    isLight ? 'bg-slate-100/90 border-slate-200/80' : 'bg-black/30 border-white/10'
+                  }`}>
                     {[
-                      { id: 'pintura', label: 'Pintura (Tinaja)' },
-                      { id: 'papel_mural', label: 'Papel Mural (Rollo)' },
-                      { id: 'revestimiento', label: 'Revestimiento' },
+                      { id: 'pintura', label: 'Pintura', title: 'Pintura (Tinaja)' },
+                      { id: 'papel_mural', label: 'Papel Mural', title: 'Papel Mural (Rollo)' },
+                      { id: 'revestimiento', label: 'Revestimiento', title: 'Revestimiento' },
                     ].map((type) => {
                       const wallDeco = spaceDecoration.wallDecorations[selectedWallId];
                       const activeType = wallDeco?.finishType || 'pintura';
@@ -580,6 +653,8 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       return (
                         <button
                           key={type.id}
+                          type="button"
+                          title={type.title}
                           onClick={() => {
                             const isSameType = activeType === type.id;
                             if (!isSameType) {
@@ -605,12 +680,14 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                               });
                             }
                           }}
-                          className={`p-2 rounded-lg border text-[10px] font-bold text-center cursor-pointer transition-all ${
+                          className={`py-2 px-1.5 rounded-lg text-[11px] font-semibold text-center whitespace-nowrap truncate cursor-pointer transition-all ${
                             isAct
-                              ? 'bg-orange-500/20 border-orange-500 text-orange-400'
+                              ? isLight
+                                ? 'bg-white text-orange-600 shadow-xs border border-orange-200/80'
+                                : 'bg-orange-500/20 text-orange-300 border border-orange-500/40'
                               : isLight
-                              ? 'bg-white border-slate-300 text-slate-700'
-                              : 'bg-black/30 border-white/10 text-slate-400'
+                              ? 'text-slate-600 hover:text-slate-900 border border-transparent'
+                              : 'text-slate-400 hover:text-white border border-transparent'
                           }`}
                         >
                           {type.label}
@@ -637,12 +714,16 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       : '-- Seleccionar Revestimiento --';
 
                   return (
-                    <div className="relative">
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-[10px] text-slate-400 font-bold block">
-                          Insumo / Marca del Proveedor
+                    <div className="relative space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className={`text-[11px] font-semibold block ${
+                          isLight ? 'text-slate-600' : 'text-slate-300'
+                        }`}>
+                          Insumo / Proveedor
                         </label>
-                        <span className="text-[9px] font-mono text-orange-400 font-bold">
+                        <span className={`text-[10px] font-medium tabular-nums ${
+                          isLight ? 'text-orange-600' : 'text-orange-400'
+                        }`}>
                           {filteredWallSupplies.length} disponible{filteredWallSupplies.length !== 1 ? 's' : ''}
                         </span>
                       </div>
@@ -651,9 +732,9 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       <button
                         type="button"
                         onClick={() => setIsWallSupplyDropdownOpen(!isWallSupplyDropdownOpen)}
-                        className={`w-full p-2.5 rounded-xl text-xs font-semibold border flex items-center justify-between gap-2 transition-all cursor-pointer shadow-sm ${
+                        className={`w-full p-2.5 rounded-xl text-xs font-semibold border flex items-center justify-between gap-2 transition-all cursor-pointer shadow-xs ${
                           isLight
-                            ? 'bg-white border-slate-300 text-slate-900 hover:border-orange-500'
+                            ? 'bg-slate-50/70 border-slate-200 text-slate-900 hover:border-orange-400 hover:bg-white'
                             : 'bg-slate-800/90 border-white/15 text-slate-100 hover:border-orange-500/50'
                         }`}
                       >
@@ -667,24 +748,26 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                   <img
                                     src={visual.previewSrc}
                                     alt={selectedSupply.name}
-                                    className={`${isRibbedSel ? 'w-7 h-7' : 'w-4.5 h-4.5'} rounded-md object-cover shrink-0 border border-black/30 shadow-sm`}
+                                    className={`${isRibbedSel ? 'w-8 h-8' : 'w-5 h-5'} rounded-md object-cover shrink-0 border border-black/20 shadow-xs`}
                                   />
                                 ) : (
                                   <span
-                                    className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/40 shadow-sm flex-none"
+                                    className="w-5 h-5 rounded-md shrink-0 border border-black/30 shadow-xs flex-none"
                                     style={{ backgroundColor: visual.colorHex }}
                                     title={`Color: ${visual.colorHex}`}
                                   />
                                 )}
                                 <div className="min-w-0 flex-1 text-left">
                                   <span
-                                    className={`font-bold text-xs block ${isRibbedSel ? 'leading-snug line-clamp-2' : 'truncate'}`}
+                                    className={`font-semibold text-xs block ${isRibbedSel ? 'leading-snug line-clamp-2' : 'truncate'}`}
                                     title={selectedSupply.name}
                                   >
                                     {selectedSupply.name}
                                   </span>
                                   {visual.ribbed && (
-                                    <span className="text-[10px] font-medium text-slate-400 block truncate">
+                                    <span className={`text-[10px] font-medium block truncate mt-0.5 ${
+                                      isLight ? 'text-slate-500' : 'text-slate-400'
+                                    }`}>
                                       {visual.ribbed.finish} · {visual.ribbed.boxCoverageM2.toFixed(2)} m²/caja
                                     </span>
                                   )}
@@ -695,7 +778,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                             <span className="text-slate-400 text-xs italic">{placeholderLabel}</span>
                           )}
                         </div>
-                        <ChevronDown size={14} className={`shrink-0 transition-transform ${isWallSupplyDropdownOpen ? 'rotate-180 text-orange-400' : 'text-slate-400'}`} />
+                        <ChevronDown size={14} className={`shrink-0 transition-transform ${isWallSupplyDropdownOpen ? 'rotate-180 text-orange-500' : 'text-slate-400'}`} />
                       </button>
 
                       {/* Lista Desplegable flotante con Cuadraditos de Color al Inicio */}
@@ -705,8 +788,8 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                             className="fixed inset-0 z-40"
                             onClick={() => setIsWallSupplyDropdownOpen(false)}
                           />
-                          <div className={`absolute left-0 right-0 top-full mt-1 z-50 rounded-xl border p-1.5 shadow-2xl max-h-60 overflow-y-auto custom-scrollbar space-y-1 ${
-                            isLight ? 'bg-white border-slate-300 text-slate-800' : 'bg-slate-900 border-orange-500/40 text-slate-100'
+                          <div className={`absolute left-0 right-0 top-full mt-1 z-50 rounded-xl border p-1.5 shadow-2xl max-h-60 overflow-y-auto space-y-1 ${
+                            isLight ? 'bg-white border-slate-200 text-slate-800 custom-scrollbar-light' : 'bg-slate-900 border-orange-500/40 text-slate-100 custom-scrollbar'
                           }`}>
                             <button
                               type="button"
@@ -729,7 +812,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                 });
                                 setIsWallSupplyDropdownOpen(false);
                               }}
-                              className={`w-full text-left p-2 rounded-lg text-[11px] font-bold text-slate-400 hover:bg-slate-500/10 transition-colors cursor-pointer`}
+                              className="w-full text-left p-2 rounded-lg text-[11px] font-semibold text-slate-400 hover:bg-slate-500/10 transition-colors cursor-pointer"
                             >
                               {placeholderLabel}
                             </button>
@@ -768,10 +851,12 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                   }}
                                   className={`w-full flex ${isDetailedCladding ? 'items-start' : 'items-center'} justify-between p-2 rounded-lg text-left text-xs transition-all cursor-pointer ${
                                     isSelected
-                                      ? 'bg-orange-500 text-black font-extrabold shadow-sm'
+                                      ? isLight
+                                        ? 'bg-orange-50 text-orange-900 border border-orange-300 font-bold'
+                                        : 'bg-orange-500/20 text-orange-200 border border-orange-500/40 font-bold'
                                       : isLight
-                                      ? 'hover:bg-slate-100 text-slate-800 font-semibold'
-                                      : 'hover:bg-white/10 text-slate-200 font-semibold'
+                                      ? 'hover:bg-slate-100 text-slate-800 font-medium border border-transparent'
+                                      : 'hover:bg-white/10 text-slate-200 font-medium border border-transparent'
                                   }`}
                                   title={s.name}
                                 >
@@ -781,27 +866,23 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                       <img
                                         src={visual.previewSrc}
                                         alt={s.name}
-                                        className={`${isDetailedCladding ? 'w-8 h-8 mt-0.5' : 'w-4.5 h-4.5'} rounded-md object-cover shrink-0 border border-black/30 shadow-sm`}
+                                        className={`${isDetailedCladding ? 'w-8 h-8 mt-0.5' : 'w-4.5 h-4.5'} rounded-md object-cover shrink-0 border border-black/20 shadow-xs`}
                                       />
                                     ) : (
                                       <span
-                                        className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/40 shadow-sm flex-none"
+                                        className="w-4.5 h-4.5 rounded-md shrink-0 border border-black/30 shadow-xs flex-none"
                                         style={{ backgroundColor: visual.colorHex }}
                                         title={`Color: ${visual.colorHex}`}
                                       />
                                     )}
                                     {isDetailedCladding ? (
                                       <div className="min-w-0 flex-1">
-                                        <span className="font-bold leading-snug block break-words">
+                                        <span className="font-semibold leading-snug block break-words">
                                           {visual.ribbed ? `${visual.ribbed.brand} · ${visual.ribbed.name.replace(/^Tableado\s+/i, '')}` : s.name}
                                         </span>
                                         <span
                                           className={`text-[10px] leading-tight block mt-0.5 ${
-                                            isSelected
-                                              ? 'text-black/75 font-semibold'
-                                              : isLight
-                                              ? 'text-slate-500 font-medium'
-                                              : 'text-slate-400 font-medium'
+                                            isLight ? 'text-slate-500 font-medium' : 'text-slate-400 font-medium'
                                           }`}
                                         >
                                           {visual.ribbed
@@ -810,10 +891,12 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                         </span>
                                       </div>
                                     ) : (
-                                      <span className="truncate font-bold">{s.name}</span>
+                                      <span className="truncate font-semibold">{s.name}</span>
                                     )}
                                   </div>
-                                  <span className={`text-[10px] font-mono shrink-0 ml-2 ${isDetailedCladding ? 'mt-0.5' : ''} ${isSelected ? 'text-black/80 font-black' : 'text-orange-400 font-extrabold'}`}>
+                                  <span className={`text-[10px] font-mono shrink-0 ml-2 ${isDetailedCladding ? 'mt-0.5' : ''} ${
+                                    isLight ? 'text-orange-600 font-bold' : 'text-orange-400 font-bold'
+                                  }`}>
                                     ${s.priceClp.toLocaleString('es-CL')}/{s.unitFormat || 'unid'}
                                   </span>
                                 </button>
@@ -871,16 +954,27 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
 
                   const leftPct = (rawOffsetCm / wallLenCm) * 100;
                   const widthPct = (rawWidthCm / wallLenCm) * 100;
+                  const widthSliderPct =
+                    wallLenCm > minWidthCm
+                      ? Math.max(0, Math.min(100, ((rawWidthCm - minWidthCm) / (wallLenCm - minWidthCm)) * 100))
+                      : 100;
+                  const offsetSliderPct =
+                    maxOffsetCm > 0
+                      ? Math.max(0, Math.min(100, (rawOffsetCm / maxOffsetCm) * 100))
+                      : 0;
+                  const trackEmptyColor = isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)';
 
                   return (
-                    <div className={`p-3 rounded-xl border space-y-3 ${
-                      isLight ? 'bg-white border-orange-200' : 'bg-black/35 border-orange-500/30'
+                    <div className={`p-3 rounded-xl border space-y-3.5 ${
+                      isLight ? 'bg-slate-50/70 border-slate-200/90' : 'bg-black/30 border-white/10'
                     }`}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-orange-400">
-                          Cobertura en Muro ({(wallLenCm / 100).toFixed(2)} m)
+                        <span className={`text-[11px] font-semibold uppercase tracking-wider truncate ${
+                          isLight ? 'text-slate-700' : 'text-slate-200'
+                        }`}>
+                          Cobertura · {(wallLenCm / 100).toFixed(2)} m
                         </span>
-                        <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
+                        <span className={`text-[10px] font-medium tabular-nums px-2 py-0.5 rounded-md border whitespace-nowrap shrink-0 ${
                           isLight
                             ? 'bg-orange-50 text-orange-700 border-orange-200'
                             : 'bg-orange-500/15 text-orange-300 border-orange-500/30'
@@ -890,19 +984,21 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       </div>
 
                       {/* Segmented Control: Muro completo vs Tramo parcial */}
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${
+                        isLight ? 'bg-white border-slate-200/80' : 'bg-black/30 border-white/10'
+                      }`}>
                         <button
                           type="button"
                           onClick={() => updatePartial('full', wallLenCm, 0)}
-                          className={`py-1.5 px-2 rounded-lg border text-[10px] font-bold transition-all cursor-pointer ${
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                             mode === 'full'
-                              ? 'bg-orange-500 text-black border-orange-400 font-extrabold shadow-xs'
+                              ? 'bg-orange-500 text-white shadow-xs'
                               : isLight
-                              ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-slate-400 hover:text-white'
                           }`}
                         >
-                          Muro completo (100%)
+                          Completo (100%)
                         </button>
                         <button
                           type="button"
@@ -913,12 +1009,12 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                             const defaultOff = Math.round((wallLenCm - defaultW) / 2);
                             updatePartial('partial', defaultW, deco?.coverageMode === 'partial' ? rawOffsetCm : defaultOff);
                           }}
-                          className={`py-1.5 px-2 rounded-lg border text-[10px] font-bold transition-all cursor-pointer ${
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                             mode === 'partial'
-                              ? 'bg-orange-500 text-black border-orange-400 font-extrabold shadow-xs'
+                              ? 'bg-orange-500 text-white shadow-xs'
                               : isLight
-                              ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-slate-400 hover:text-white'
                           }`}
                         >
                           Tramo parcial
@@ -926,30 +1022,32 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                       </div>
 
                       {mode === 'partial' && (
-                        <div className="space-y-2.5 pt-1">
+                        <div className="space-y-3.5 pt-0.5">
                           {/* Mini esquema visual de la sección en el muro */}
-                          <div className="space-y-1">
-                            <div className={`relative h-3.5 w-full rounded-md overflow-hidden border ${
-                              isLight ? 'bg-slate-200 border-slate-300' : 'bg-zinc-800 border-white/10'
+                          <div className="space-y-1.5">
+                            <div className={`relative h-2.5 w-full rounded-full overflow-hidden border ${
+                              isLight ? 'bg-slate-200/90 border-slate-300/80' : 'bg-zinc-800 border-white/10'
                             }`}>
                               <div
-                                className="absolute top-0 bottom-0 bg-orange-500/85 border-x border-orange-300 transition-all"
+                                className="absolute top-0 bottom-0 bg-orange-500 rounded-full transition-all"
                                 style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                               />
                             </div>
-                            <div className="flex justify-between text-[9px] font-mono text-slate-400">
-                              <span>Izq. 0.00 m</span>
-                              <span className="text-orange-400 font-bold">
+                            <div className={`flex justify-between items-center text-[10px] tabular-nums ${
+                              isLight ? 'text-slate-500' : 'text-slate-400'
+                            }`}>
+                              <span>0.00 m</span>
+                              <span className={`font-semibold ${isLight ? 'text-orange-600' : 'text-orange-400'}`}>
                                 {(rawOffsetCm / 100).toFixed(2)} m → {((rawOffsetCm + rawWidthCm) / 100).toFixed(2)} m
                               </span>
-                              <span>Der. {(wallLenCm / 100).toFixed(2)} m</span>
+                              <span>{(wallLenCm / 100).toFixed(2)} m</span>
                             </div>
                           </div>
 
-                          {/* Control de Ancho del Tramo */}
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between">
-                              <label className="text-[10px] font-bold text-slate-400">
+                          {/* Control de Ancho del Tramo (estilo menú de muebles) */}
+                          <div className="flex flex-col gap-2">
+                            <div className="flex justify-between items-center text-xs">
+                              <label className={`font-medium ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                                 Ancho a cubrir
                               </label>
                               <div className="flex items-center gap-1">
@@ -964,13 +1062,13 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                     if (!Number.isFinite(valM)) return;
                                     updatePartial('partial', Math.round(valM * 100), rawOffsetCm);
                                   }}
-                                  className={`w-16 px-1.5 py-0.5 rounded border text-[11px] font-mono font-bold text-right ${
+                                  className={`w-16 px-1.5 py-0.5 text-right font-semibold tabular-nums text-xs rounded-lg border outline-none transition-all ${
                                     isLight
-                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                      : 'bg-zinc-900 border-white/15 text-orange-300'
+                                      ? 'bg-white border-slate-200 hover:border-slate-300 focus:border-orange-400 text-slate-900'
+                                      : 'bg-black/30 border-white/15 hover:border-white/25 focus:border-orange-500 text-white'
                                   }`}
                                 />
-                                <span className="text-[10px] font-mono text-slate-400">m</span>
+                                <span className={`text-xs font-medium ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>m</span>
                               </div>
                             </div>
                             <input
@@ -980,15 +1078,18 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                               step={5}
                               value={rawWidthCm}
                               onChange={(e) => updatePartial('partial', Number(e.target.value), rawOffsetCm)}
-                              className="w-full accent-orange-500 cursor-pointer"
+                              style={{
+                                background: `linear-gradient(to right, #f97316 0%, #f97316 ${widthSliderPct}%, ${trackEmptyColor} ${widthSliderPct}%, ${trackEmptyColor} 100%)`
+                              }}
+                              className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
                             />
                           </div>
 
-                          {/* Control de Ubicación del Tramo en el Muro */}
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <label className="text-[10px] font-bold text-slate-400">
-                                Ubicación en el muro
+                          {/* Control de Ubicación del Tramo en el Muro (estilo menú de muebles) */}
+                          <div className="flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <label className={`font-medium ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                                Ubicación
                               </label>
                               <div className="flex items-center gap-1">
                                 {[
@@ -1002,11 +1103,11 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                                       key={preset.id}
                                       type="button"
                                       onClick={() => updatePartial('partial', rawWidthCm, preset.offset)}
-                                      className={`px-2 py-0.5 rounded text-[9px] font-bold border transition-colors cursor-pointer ${
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer ${
                                         isPresetActive
-                                          ? 'bg-orange-500 text-black border-orange-400'
+                                          ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
                                           : isLight
-                                          ? 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
+                                          ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
                                           : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
                                       }`}
                                     >
@@ -1024,11 +1125,16 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                               disabled={maxOffsetCm <= 0}
                               value={rawOffsetCm}
                               onChange={(e) => updatePartial('partial', rawWidthCm, Number(e.target.value))}
-                              className="w-full accent-orange-500 cursor-pointer disabled:opacity-40"
+                              style={{
+                                background: `linear-gradient(to right, #f97316 0%, #f97316 ${offsetSliderPct}%, ${trackEmptyColor} ${offsetSliderPct}%, ${trackEmptyColor} 100%)`
+                              }}
+                              className={`w-full arquify-range disabled:opacity-40 ${isLight ? '' : 'arquify-range-dark'}`}
                             />
-                            <div className="flex items-center justify-between text-[10px] text-slate-400">
-                              <span>Desplazamiento desde izq.:</span>
-                              <span className="font-mono font-bold text-orange-400">
+                            <div className={`flex items-center justify-between text-[11px] ${
+                              isLight ? 'text-slate-500' : 'text-slate-400'
+                            }`}>
+                              <span>Desde izquierda</span>
+                              <span className={`font-semibold tabular-nums ${isLight ? 'text-slate-800' : 'text-orange-300'}`}>
                                 {(rawOffsetCm / 100).toFixed(2)} m ({rawOffsetCm} cm)
                               </span>
                             </div>
@@ -1062,10 +1168,10 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                   const totalWallPrice = reqQty * sup.priceClp;
 
                   return (
-                    <div className={`p-2.5 rounded-xl border flex justify-between items-center text-xs ${
-                      isLight ? 'bg-orange-100/70 border-orange-200 text-slate-900' : 'bg-orange-500/20 border-orange-500/40 text-orange-200'
+                    <div className={`p-3 rounded-xl border flex justify-between items-center gap-2.5 text-xs ${
+                      isLight ? 'bg-orange-50/90 border-orange-200/90 text-slate-900' : 'bg-orange-500/15 border-orange-500/35 text-orange-100'
                     }`}>
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         {(() => {
                           const sumVisual = getWallSupplyVisual(sup);
                           if (sumVisual.previewSrc) {
@@ -1073,14 +1179,14 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                               <img
                                 src={sumVisual.previewSrc}
                                 alt={sup.name}
-                                className="w-7 h-7 rounded-lg object-cover shrink-0 border border-white/20 shadow-sm"
+                                className="w-8 h-8 rounded-lg object-cover shrink-0 border border-black/15 shadow-xs"
                               />
                             );
                           }
                           if (sup.imageUrl && sup.imageUrl.startsWith('#')) {
                             return (
                               <div
-                                className="w-7 h-7 rounded-lg shrink-0 border border-white/20 shadow-sm"
+                                className="w-8 h-8 rounded-lg shrink-0 border border-black/15 shadow-xs"
                                 style={{ backgroundColor: sumVisual.colorHex }}
                                 title={`Color: ${sumVisual.colorHex}`}
                               />
@@ -1088,15 +1194,17 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
                           }
                           return null;
                         })()}
-                        <div>
-                          <span className="font-bold block">{sup.name}</span>
-                          <span className="text-[10px] opacity-80">
-                            Se necesitan {reqQty} {sup.unitFormat || 'unidades'} para {wallM2} m²
+                        <div className="min-w-0">
+                          <span className="font-semibold block leading-snug line-clamp-2">{sup.name}</span>
+                          <span className={`text-[10px] block mt-0.5 ${isLight ? 'text-slate-600' : 'text-orange-200/80'}`}>
+                            {reqQty} {sup.unitFormat || 'unidades'} · {wallM2} m²
                           </span>
                         </div>
                       </div>
-                      <div className="font-mono font-extrabold text-sm text-right shrink-0">
-                        ${totalWallPrice.toLocaleString('es-CL')} CLP
+                      <div className={`font-mono font-bold text-xs text-right shrink-0 ${
+                        isLight ? 'text-orange-700' : 'text-orange-300'
+                      }`}>
+                        ${totalWallPrice.toLocaleString('es-CL')}
                       </div>
                     </div>
                   );

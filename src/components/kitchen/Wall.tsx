@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { WallType, useKitchenStore } from '../../store/kitchenStore';
 import { useAdminStore } from '../../store/adminStore';
 import { useStore } from '../../store';
-import { Edges, Line, Text, Billboard } from '@react-three/drei';
+import { Edges, Line } from '@react-three/drei';
 import { getWallInwardNormal } from '../../utils/kitchenCollision';
 import { ArchitecturalDoor } from './ArchitecturalDoor';
 import { ArchitecturalWindow } from './ArchitecturalWindow';
@@ -813,64 +813,39 @@ export function Wall({ id, start, end, thickness, height, isInterior, index, onP
          </group>
        )}
 
-       {/* Rótulo 3D identificador de muro (A, B, C...) activo en menú Deco Muros */}
+       {/* Rótulo 3D identificador de muro (Muro A, Muro B, Muro C...) activo en menú Deco Muros */}
        {isWallDecoTabOpen && viewMode !== '2d' && (
          <group 
-           position={[0, height / 2 + 18, 0]} 
+           position={[0, height / 2 + 20, 0]} 
            renderOrder={1002}
            onClick={(e) => {
              e.stopPropagation();
              if (id) setActiveDecoWallId(id);
            }}
          >
-           {/* Poste / Línea conectora hacia el centro superior del muro */}
+           {/* Conector fino hacia el borde superior del muro */}
            <Line 
-             points={[[0, 0, 0], [0, -18, 0]]} 
-             color={isThisDecoWallSelected ? '#f97316' : '#64748b'} 
-             lineWidth={isThisDecoWallSelected ? 3 : 1.5} 
+             points={[[0, isThisDecoWallSelected ? -5.6 : -4.8, 0], [0, -20, 0]]} 
+             color={isThisDecoWallSelected ? '#ea580c' : '#64748b'} 
+             lineWidth={isThisDecoWallSelected ? 2.1 : 1.3} 
              depthTest={false} 
              renderOrder={1002} 
            />
-           
-           {/* Viñeta técnica flotante orientada siempre a la cámara */}
-           <Billboard follow={true}>
-             {/* Placa de fondo */}
-             <mesh position={[0, 0, 0]} renderOrder={1003}>
-               <planeGeometry args={[isThisDecoWallSelected ? 34 : 26, isThisDecoWallSelected ? 20 : 16]} />
-               <meshBasicMaterial 
-                 color={isThisDecoWallSelected ? '#f97316' : '#090d16'} 
-                 transparent 
-                 opacity={isThisDecoWallSelected ? 0.98 : 0.88} 
-                 depthTest={false} 
-               />
-             </mesh>
 
-             {/* Borde sutil para muro no seleccionado */}
-             {!isThisDecoWallSelected && (
-               <Edges 
-                 scale={1} 
-                 color="#475569" 
-                 renderOrder={1004} 
-               />
-             )}
-
-             {/* Letra principal normalizada del muro (A, B, C, D...) */}
-             <Text 
-               position={[0, 0, 0.05]} 
-               fontSize={isThisDecoWallSelected ? 10.5 : 8.5} 
-               color={isThisDecoWallSelected ? '#000000' : '#ffffff'} 
-               anchorX="center" 
-               anchorY="middle" 
-               fontWeight="bold" 
-               outlineWidth={isThisDecoWallSelected ? 0 : 0.3} 
-               outlineColor="#000000" 
-               material-depthTest={false} 
-               material-toneMapped={false} 
-               renderOrder={1005}
-             >
-               {wallLabel}
-             </Text>
-           </Billboard>
+           {/* Píldora técnica moderna alineada al sistema de cotas */}
+           <KitchenDimensionPill
+             position={[0, 0, 0]}
+             text={`Muro ${wallLabel}`}
+             bgColor={isThisDecoWallSelected ? '#fff7ed' : '#ffffff'}
+             bgOpacity={isThisDecoWallSelected ? 0.98 : 0.94}
+             textColor={isThisDecoWallSelected ? '#c2410c' : '#334155'}
+             borderColor={isThisDecoWallSelected ? '#f97316' : '#cbd5e1'}
+             accentDotColor={isThisDecoWallSelected ? '#f97316' : '#64748b'}
+             fontSize={isThisDecoWallSelected ? 6.2 : 5.2}
+             paddingX={isThisDecoWallSelected ? 5.0 : 4.4}
+             paddingY={isThisDecoWallSelected ? 2.6 : 2.2}
+             renderOrder={1003}
+           />
          </group>
        )}
      </group>
