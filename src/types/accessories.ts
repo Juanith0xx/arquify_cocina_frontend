@@ -227,7 +227,7 @@ export const CABINET_ACCESSORY_CATALOG: CabinetAccessorySpec[] = [
     shortLabel: 'Riñón Extraíble 45 cm Izq. (Antracita)',
     description:
       'Esquinero ciego tipo riñón Starax color antracita (apertura izquierda, puerta ≥ 450 mm) con 2 bandejas independientes regulables en perfil acanalado, cierre suave y capacidad 20 kg por estante (850×475×600 mm).',
-    supplier: 'DPH',
+    supplier: 'HBT',
     priceClp: 179990,
     categoryLabel: 'Accesorios Esquineros',
     compatibleCabinetTypes: ['base'],
@@ -277,7 +277,7 @@ export const CABINET_ACCESSORY_CATALOG: CabinetAccessorySpec[] = [
     shortLabel: 'Riñón Extraíble 45 cm Der. (Antracita)',
     description:
       'Esquinero ciego tipo riñón Starax color antracita (apertura derecha, puerta ≥ 450 mm) con 2 bandejas independientes regulables en perfil acanalado, cierre suave y capacidad 20 kg por estante (850×475×600 mm).',
-    supplier: 'DPH',
+    supplier: 'HBT',
     priceClp: 179990,
     categoryLabel: 'Accesorios Esquineros',
     compatibleCabinetTypes: ['base'],

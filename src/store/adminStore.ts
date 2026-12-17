@@ -806,10 +806,10 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     unit: 'Unid.',
     priceClp: 179990,
     providerNetPriceClp: 151252,
-    supplier: 'DPH',
-    providerId: 'prov-dph',
+    supplier: 'HBT',
+    providerId: 'prov-hbt',
     stockRef: 20,
-    notes: 'Proveedor DPH / Starax · Ref. STX-RIN45-IZQ · Apertura izquierda (Sol-Left, ciego derecho) · Garantía 3 años · Incluye rieles A (26mm) y B (76mm) · Valor con IVA incluido'
+    notes: 'Proveedor HBT / Starax · Ref. STX-RIN45-IZQ · Apertura izquierda (Sol-Left, ciego derecho) · Garantía 3 años · Incluye rieles A (26mm) y B (76mm) · Valor con IVA incluido'
   },
 
   {
@@ -821,10 +821,10 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     unit: 'Unid.',
     priceClp: 179990,
     providerNetPriceClp: 151252,
-    supplier: 'DPH',
-    providerId: 'prov-dph',
+    supplier: 'HBT',
+    providerId: 'prov-hbt',
     stockRef: 20,
-    notes: 'Proveedor DPH / Starax · Ref. STX-RIN45-DER · Apertura derecha (Sağ-Right, ciego izquierdo) · Garantía 3 años · Incluye rieles A (26mm) y B (76mm) · Valor con IVA incluido'
+    notes: 'Proveedor HBT / Starax · Ref. STX-RIN45-DER · Apertura derecha (Sağ-Right, ciego izquierdo) · Garantía 3 años · Incluye rieles A (26mm) y B (76mm) · Valor con IVA incluido'
   },
 
   // Cubiertas y Marmolería Qstone / SYSPROTEC (Cuarzos & Sinterizados Oficiales)
@@ -2864,6 +2864,17 @@ export const DEFAULT_CUSTOM_TEXTURES: CustomTextureItem[] = [
 
 export const DEFAULT_PROVIDERS: ProviderItem[] = [
   {
+    id: 'prov-hbt',
+    name: 'HBT',
+    rut: '',
+    email: 'contacto@hbt.cl',
+    phone: '',
+    address: 'Chile',
+    commissionPercentage: 15,
+    active: true,
+    createdAt: '2026-12-17'
+  },
+  {
     id: 'prov-dph',
     name: 'DPH',
     rut: '',
@@ -3109,6 +3120,25 @@ const getInitialState = () => {
           const merged = def ? { ...def, ...s } : s;
           if (merged.supplier?.includes('Abet') && merged.supplier?.includes('Provelcar')) {
             merged.supplier = 'Abet Laminati';
+          }
+          if (
+            def &&
+            (merged.id === 'dph-rinon-esquinero-ciego-45-izq-antracita' ||
+              merged.id === 'dph-rinon-esquinero-ciego-45-der-antracita') &&
+            (merged.supplier === 'DPH' ||
+              merged.providerId === 'prov-dph' ||
+              merged.priceClp === 143000 ||
+              merged.offerPriceClp === 143000)
+          ) {
+            merged.supplier = def.supplier;
+            merged.providerId = def.providerId;
+            merged.priceClp = def.priceClp;
+            merged.providerNetPriceClp = def.providerNetPriceClp;
+            merged.spec = def.spec;
+            merged.notes = def.notes;
+            merged.isOfferActive = false;
+            merged.offerPriceClp = undefined;
+            merged.offerDiscountPercent = undefined;
           }
           map.set(s.id, merged);
         });
