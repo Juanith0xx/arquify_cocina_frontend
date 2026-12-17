@@ -2005,26 +2005,26 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              id="bases"
                              title="1. Bases"
                              count={14}
-                             icon={<Box size={14} />}
+                             icon={<ModuleMenuIcon kind="cat_bases" />}
                              isOpen={Boolean(moduleAccordions.bases || searchQ)}
                              onToggle={() => toggleModuleAccordion('bases')}
                              hasActiveTool={['place_base_1_door', 'place_base_1_door_1_drawer', 'place_base_2_doors', 'place_base_sink_2_doors', 'place_base_cooktop_3_drawers', 'place_base_4_drawers', 'place_base_3_drawers_veggie', 'place_base_2_pot_drawers', 'place_base_2_drawers_1_pot', 'place_base_spice_rack', 'place_base_wine_rack', 'place_base_corner_blind', 'place_base_corner_l', 'place_base_peninsula_connector'].includes(toolMode)}
                              isLight={isLight}
                            >
-                             {matchesQ('1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_base_1_door'} onClick={() => handleInsertModule('place_base_1_door')} previewToolId="place_base_1_door" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="1 Puerta" />}
-                             {matchesQ('1 Pta + 1 Cajón') && <ToolButton isLight={isLight} active={toolMode === 'place_base_1_door_1_drawer'} onClick={() => handleInsertModule('place_base_1_door_1_drawer')} previewToolId="place_base_1_door_1_drawer" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="1 Pta + 1 Cajón" />}
-                             {matchesQ('2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_base_2_doors'} onClick={() => handleInsertModule('place_base_2_doors')} previewToolId="place_base_2_doors" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="2 Puertas" />}
-                             {matchesQ('Lavaplatos (2 Puertas)') && <ToolButton isLight={isLight} active={toolMode === 'place_base_sink_2_doors'} onClick={() => handleInsertModule('place_base_sink_2_doors')} previewToolId="place_base_sink_2_doors" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Lavaplatos (2 Puertas)" />}
-                             {matchesQ('Encimera (3 Cajones, 1° Fijo)') && <ToolButton isLight={isLight} active={toolMode === 'place_base_cooktop_3_drawers'} onClick={() => handleInsertModule('place_base_cooktop_3_drawers')} previewToolId="place_base_cooktop_3_drawers" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Encimera (3 Cajones, 1° Fijo)" />}
-                             {matchesQ('4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_base_4_drawers'} onClick={() => handleInsertModule('place_base_4_drawers')} previewToolId="place_base_4_drawers" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="4 Cajones" />}
-                             {matchesQ('Verdulero 3 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_base_3_drawers_veggie'} onClick={() => handleInsertModule('place_base_3_drawers_veggie')} previewToolId="place_base_3_drawers_veggie" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Verdulero 3 Cajones" />}
-                             {matchesQ('2 Olleros') && <ToolButton isLight={isLight} active={toolMode === 'place_base_2_pot_drawers'} onClick={() => handleInsertModule('place_base_2_pot_drawers')} previewToolId="place_base_2_pot_drawers" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="2 Olleros" />}
-                             {(matchesQ('2 Cajones + 1 Ollero') || matchesQ('2 Caj. + 1 Ollero')) && <ToolButton isLight={isLight} active={toolMode === 'place_base_2_drawers_1_pot'} onClick={() => handleInsertModule('place_base_2_drawers_1_pot')} previewToolId="place_base_2_drawers_1_pot" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="2 Caj. + 1 Ollero" />}
-                             {matchesQ('Especiero') && <ToolButton isLight={isLight} active={toolMode === 'place_base_spice_rack'} onClick={() => handleInsertModule('place_base_spice_rack')} previewToolId="place_base_spice_rack" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Especiero" />}
-                             {matchesQ('Botellero Base') && <ToolButton isLight={isLight} active={toolMode === 'place_base_wine_rack'} onClick={() => handleInsertModule('place_base_wine_rack')} previewToolId="place_base_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<Wine size={14}/>} label="Botellero Base" />}
-                             {matchesQ('Esquinero Ciego') && <ToolButton isLight={isLight} active={toolMode === 'place_base_corner_blind'} onClick={() => handleInsertModule('place_base_corner_blind')} previewToolId="place_base_corner_blind" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Esquinero Ciego" />}
-                             {matchesQ('Esquinero en L (90x90)') && <ToolButton isLight={isLight} active={toolMode === 'place_base_corner_l'} onClick={() => handleInsertModule('place_base_corner_l')} previewToolId="place_base_corner_l" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Esquinero en L (90x90)" />}
-                             {(matchesQ('Conexión Base Península') || matchesQ('Conexion Base Peninsula')) && <ToolButton isLight={isLight} active={toolMode === 'place_base_peninsula_connector'} onClick={() => handleInsertModule('place_base_peninsula_connector')} previewToolId="place_base_1_door" onHoverPreview={setHoveredModulePreview} icon={<Layers size={14}/>} label="Conexión Base Península" />}
+                             {matchesQ('1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_base_1_door'} onClick={() => handleInsertModule('place_base_1_door')} previewToolId="place_base_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_1_door" />} label="1 Puerta" />}
+                             {matchesQ('1 Pta + 1 Cajón') && <ToolButton isLight={isLight} active={toolMode === 'place_base_1_door_1_drawer'} onClick={() => handleInsertModule('place_base_1_door_1_drawer')} previewToolId="place_base_1_door_1_drawer" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_1_door_1_drawer" />} label="1 Pta + 1 Cajón" />}
+                             {matchesQ('2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_base_2_doors'} onClick={() => handleInsertModule('place_base_2_doors')} previewToolId="place_base_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_2_doors" />} label="2 Puertas" />}
+                             {matchesQ('Lavaplatos (2 Puertas)') && <ToolButton isLight={isLight} active={toolMode === 'place_base_sink_2_doors'} onClick={() => handleInsertModule('place_base_sink_2_doors')} previewToolId="place_base_sink_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_sink_2_doors" />} label="Lavaplatos (2 Puertas)" />}
+                             {matchesQ('Encimera (3 Cajones, 1° Fijo)') && <ToolButton isLight={isLight} active={toolMode === 'place_base_cooktop_3_drawers'} onClick={() => handleInsertModule('place_base_cooktop_3_drawers')} previewToolId="place_base_cooktop_3_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_cooktop_3_drawers" />} label="Encimera (3 Cajones, 1° Fijo)" />}
+                             {matchesQ('4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_base_4_drawers'} onClick={() => handleInsertModule('place_base_4_drawers')} previewToolId="place_base_4_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_4_drawers" />} label="4 Cajones" />}
+                             {matchesQ('Verdulero 3 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_base_3_drawers_veggie'} onClick={() => handleInsertModule('place_base_3_drawers_veggie')} previewToolId="place_base_3_drawers_veggie" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_3_drawers_veggie" />} label="Verdulero 3 Cajones" />}
+                             {matchesQ('2 Olleros') && <ToolButton isLight={isLight} active={toolMode === 'place_base_2_pot_drawers'} onClick={() => handleInsertModule('place_base_2_pot_drawers')} previewToolId="place_base_2_pot_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_2_pot_drawers" />} label="2 Olleros" />}
+                             {(matchesQ('2 Cajones + 1 Ollero') || matchesQ('2 Caj. + 1 Ollero')) && <ToolButton isLight={isLight} active={toolMode === 'place_base_2_drawers_1_pot'} onClick={() => handleInsertModule('place_base_2_drawers_1_pot')} previewToolId="place_base_2_drawers_1_pot" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_2_drawers_1_pot" />} label="2 Caj. + 1 Ollero" />}
+                             {matchesQ('Especiero') && <ToolButton isLight={isLight} active={toolMode === 'place_base_spice_rack'} onClick={() => handleInsertModule('place_base_spice_rack')} previewToolId="place_base_spice_rack" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_spice_rack" />} label="Especiero" />}
+                             {matchesQ('Botellero Base') && <ToolButton isLight={isLight} active={toolMode === 'place_base_wine_rack'} onClick={() => handleInsertModule('place_base_wine_rack')} previewToolId="place_base_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_wine_rack" />} label="Botellero Base" />}
+                             {matchesQ('Esquinero Ciego') && <ToolButton isLight={isLight} active={toolMode === 'place_base_corner_blind'} onClick={() => handleInsertModule('place_base_corner_blind')} previewToolId="place_base_corner_blind" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_corner_blind" />} label="Esquinero Ciego" />}
+                             {matchesQ('Esquinero en L (90x90)') && <ToolButton isLight={isLight} active={toolMode === 'place_base_corner_l'} onClick={() => handleInsertModule('place_base_corner_l')} previewToolId="place_base_corner_l" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_corner_l" />} label="Esquinero en L (90x90)" />}
+                             {(matchesQ('Conexión Base Península') || matchesQ('Conexion Base Peninsula')) && <ToolButton isLight={isLight} active={toolMode === 'place_base_peninsula_connector'} onClick={() => handleInsertModule('place_base_peninsula_connector')} previewToolId="place_base_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_peninsula_connector" />} label="Conexión Base Península" />}
                            </ModuleCategoryAccordion>
                          )}
 
@@ -2034,22 +2034,22 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              id="torres"
                              title="2. Torres & Despensas"
                              count={10}
-                             icon={<LayoutGrid size={14} />}
+                             icon={<ModuleMenuIcon kind="cat_torres" />}
                              isOpen={Boolean(moduleAccordions.torres || searchQ)}
                              onToggle={() => toggleModuleAccordion('torres')}
                              hasActiveTool={['place_tall_1_door', 'place_tall_split_2_doors', 'place_tall_oven_micro', 'place_tall_oven_vent', 'place_tall_inner_drawers', 'place_tall_microwave_niche', 'place_tall_open', 'place_tall_wine_rack', 'place_tall_2_doors', 'place_tall_terminal_shelves'].includes(toolMode)}
                              isLight={isLight}
                            >
-                             {matchesQ('1 Pta Larga (Repisas)') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_1_door'} onClick={() => handleInsertModule('place_tall_1_door')} previewToolId="place_tall_1_door" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="1 Pta Larga (Repisas)" />}
-                             {matchesQ('2 Ptas (Línea Base + Alta)') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_split_2_doors'} onClick={() => handleInsertModule('place_tall_split_2_doors')} previewToolId="place_tall_split_2_doors" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="2 Ptas (Línea Base + Alta)" />}
-                             {matchesQ('Torre Horno + Micro Empotrado') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_oven_micro'} onClick={() => handleInsertModule('place_tall_oven_micro')} previewToolId="place_tall_oven_micro" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Torre Horno + Micro Empotrado" />}
-                             {matchesQ('Torre Hornos Vent. Técnica') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_oven_vent'} onClick={() => handleInsertModule('place_tall_oven_vent')} previewToolId="place_tall_oven_vent" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Torre Hornos Vent. Técnica" />}
-                             {matchesQ('Despensa Cajones Interiores') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_inner_drawers'} onClick={() => handleInsertModule('place_tall_inner_drawers')} previewToolId="place_tall_inner_drawers" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Despensa Cajones Interiores" />}
-                             {matchesQ('Nicho Micro Portátil') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_microwave_niche'} onClick={() => handleInsertModule('place_tall_microwave_niche')} previewToolId="place_tall_microwave_niche" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Nicho Micro Portátil" />}
-                             {matchesQ('Repisas a la Vista') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_open'} onClick={() => handleInsertModule('place_tall_open')} previewToolId="place_tall_open" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Repisas a la Vista" />}
-                             {matchesQ('Torre Repisas Terminales') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_terminal_shelves'} onClick={() => handleInsertModule('place_tall_terminal_shelves')} previewToolId="place_tall_terminal_shelves" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Torre Repisas Terminales" />}
-                             {matchesQ('Botellero Despensa') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_wine_rack'} onClick={() => handleInsertModule('place_tall_wine_rack')} previewToolId="place_tall_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<Wine size={14}/>} label="Botellero Despensa" />}
-                             {matchesQ('Despensa 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_2_doors'} onClick={() => handleInsertModule('place_tall_2_doors')} previewToolId="place_tall_2_doors" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Despensa 2 Puertas" />}
+                             {matchesQ('1 Pta Larga (Repisas)') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_1_door'} onClick={() => handleInsertModule('place_tall_1_door')} previewToolId="place_tall_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_1_door" />} label="1 Pta Larga (Repisas)" />}
+                             {matchesQ('2 Ptas (Línea Base + Alta)') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_split_2_doors'} onClick={() => handleInsertModule('place_tall_split_2_doors')} previewToolId="place_tall_split_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_split_2_doors" />} label="2 Ptas (Línea Base + Alta)" />}
+                             {matchesQ('Torre Horno + Micro Empotrado') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_oven_micro'} onClick={() => handleInsertModule('place_tall_oven_micro')} previewToolId="place_tall_oven_micro" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_oven_micro" />} label="Torre Horno + Micro Empotrado" />}
+                             {matchesQ('Torre Hornos Vent. Técnica') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_oven_vent'} onClick={() => handleInsertModule('place_tall_oven_vent')} previewToolId="place_tall_oven_vent" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_oven_vent" />} label="Torre Hornos Vent. Técnica" />}
+                             {matchesQ('Despensa Cajones Interiores') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_inner_drawers'} onClick={() => handleInsertModule('place_tall_inner_drawers')} previewToolId="place_tall_inner_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_inner_drawers" />} label="Despensa Cajones Interiores" />}
+                             {matchesQ('Nicho Micro Portátil') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_microwave_niche'} onClick={() => handleInsertModule('place_tall_microwave_niche')} previewToolId="place_tall_microwave_niche" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_microwave_niche" />} label="Nicho Micro Portátil" />}
+                             {matchesQ('Repisas a la Vista') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_open'} onClick={() => handleInsertModule('place_tall_open')} previewToolId="place_tall_open" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_open" />} label="Repisas a la Vista" />}
+                             {matchesQ('Torre Repisas Terminales') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_terminal_shelves'} onClick={() => handleInsertModule('place_tall_terminal_shelves')} previewToolId="place_tall_terminal_shelves" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_terminal_shelves" />} label="Torre Repisas Terminales" />}
+                             {matchesQ('Botellero Despensa') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_wine_rack'} onClick={() => handleInsertModule('place_tall_wine_rack')} previewToolId="place_tall_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_wine_rack" />} label="Botellero Despensa" />}
+                             {matchesQ('Despensa 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_2_doors'} onClick={() => handleInsertModule('place_tall_2_doors')} previewToolId="place_tall_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_2_doors" />} label="Despensa 2 Puertas" />}
                            </ModuleCategoryAccordion>
                          )}
 
@@ -2059,22 +2059,22 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              id="murales"
                              title="3. Murales & Aéreos"
                              count={10}
-                             icon={<Square size={14} />}
+                             icon={<ModuleMenuIcon kind="cat_murales" />}
                              isOpen={Boolean(moduleAccordions.murales || searchQ)}
                              onToggle={() => toggleModuleAccordion('murales')}
                              hasActiveTool={['place_wall_1_door', 'place_wall_2_doors', 'place_wall_lift_up', 'place_wall_lift_up_double', 'place_wall_microwave_niche', 'place_wall_open', 'place_wall_corner_blind', 'place_wall_wine_rack', 'place_wall_hood_new_flow', 'place_wall_door_shelf'].includes(toolMode)}
                              isLight={isLight}
                            >
-                             {matchesQ('1. Aéreo 1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_1_door'} onClick={() => handleInsertModule('place_wall_1_door')} previewToolId="place_wall_1_door" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="1. Aéreo 1 Puerta" />}
-                             {matchesQ('2. Aéreo 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_2_doors'} onClick={() => handleInsertModule('place_wall_2_doors')} previewToolId="place_wall_2_doors" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="2. Aéreo 2 Puertas" />}
-                             {matchesQ('3. Pta Elevable Aventos') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_lift_up'} onClick={() => handleInsertModule('place_wall_lift_up')} previewToolId="place_wall_lift_up" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="3. Pta Elevable Aventos" />}
-                             {matchesQ('4. Doble Pta Elevable') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_lift_up_double'} onClick={() => handleInsertModule('place_wall_lift_up_double')} previewToolId="place_wall_lift_up_double" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="4. Doble Pta Elevable" />}
-                             {matchesQ('5. Nicho Micro + Pta Sup') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_microwave_niche'} onClick={() => handleInsertModule('place_wall_microwave_niche')} previewToolId="place_wall_microwave_niche" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="5. Nicho Micro + Pta Sup" />}
-                             {matchesQ('6. Repisas a la Vista') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_open'} onClick={() => handleInsertModule('place_wall_open')} previewToolId="place_wall_open" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="6. Repisas a la Vista" />}
-                             {matchesQ('7. Aéreo Esquinero Ciego') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_corner_blind'} onClick={() => handleInsertModule('place_wall_corner_blind')} previewToolId="place_wall_corner_blind" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="7. Aéreo Esquinero Ciego" />}
-                             {matchesQ('8. Botellero Aéreo') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_wine_rack'} onClick={() => handleInsertModule('place_wall_wine_rack')} previewToolId="place_wall_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<Wine size={14}/>} label="8. Botellero Aéreo" />}
-                             {matchesQ('9. New Flow 60') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_hood_new_flow'} onClick={() => handleInsertModule('place_wall_hood_new_flow')} previewToolId="place_wall_hood_new_flow" onHoverPreview={setHoveredModulePreview} icon={<Wind size={14}/>} label="9. New Flow 60" />}
-                             {matchesQ('10. Aéreo Puerta + Repisa') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_door_shelf'} onClick={() => handleInsertModule('place_wall_door_shelf')} previewToolId="place_wall_door_shelf" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="10. Aéreo Puerta + Repisa" />}
+                             {matchesQ('1. Aéreo 1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_1_door'} onClick={() => handleInsertModule('place_wall_1_door')} previewToolId="place_wall_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_1_door" />} label="1. Aéreo 1 Puerta" />}
+                             {matchesQ('2. Aéreo 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_2_doors'} onClick={() => handleInsertModule('place_wall_2_doors')} previewToolId="place_wall_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_2_doors" />} label="2. Aéreo 2 Puertas" />}
+                             {matchesQ('3. Pta Elevable Aventos') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_lift_up'} onClick={() => handleInsertModule('place_wall_lift_up')} previewToolId="place_wall_lift_up" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_lift_up" />} label="3. Pta Elevable Aventos" />}
+                             {matchesQ('4. Doble Pta Elevable') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_lift_up_double'} onClick={() => handleInsertModule('place_wall_lift_up_double')} previewToolId="place_wall_lift_up_double" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_lift_up_double" />} label="4. Doble Pta Elevable" />}
+                             {matchesQ('5. Nicho Micro + Pta Sup') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_microwave_niche'} onClick={() => handleInsertModule('place_wall_microwave_niche')} previewToolId="place_wall_microwave_niche" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_microwave_niche" />} label="5. Nicho Micro + Pta Sup" />}
+                             {matchesQ('6. Repisas a la Vista') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_open'} onClick={() => handleInsertModule('place_wall_open')} previewToolId="place_wall_open" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_open" />} label="6. Repisas a la Vista" />}
+                             {matchesQ('7. Aéreo Esquinero Ciego') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_corner_blind'} onClick={() => handleInsertModule('place_wall_corner_blind')} previewToolId="place_wall_corner_blind" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_corner_blind" />} label="7. Aéreo Esquinero Ciego" />}
+                             {matchesQ('8. Botellero Aéreo') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_wine_rack'} onClick={() => handleInsertModule('place_wall_wine_rack')} previewToolId="place_wall_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_wine_rack" />} label="8. Botellero Aéreo" />}
+                             {matchesQ('9. New Flow 60') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_hood_new_flow'} onClick={() => handleInsertModule('place_wall_hood_new_flow')} previewToolId="place_wall_hood_new_flow" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_hood_new_flow" />} label="9. New Flow 60" />}
+                             {matchesQ('10. Aéreo Puerta + Repisa') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_door_shelf'} onClick={() => handleInsertModule('place_wall_door_shelf')} previewToolId="place_wall_door_shelf" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_door_shelf" />} label="10. Aéreo Puerta + Repisa" />}
                            </ModuleCategoryAccordion>
                          )}
 
@@ -2084,7 +2084,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              id="isla"
                              title="4. Muebles Isla"
                              count={8}
-                             icon={<Layers size={14} />}
+                             icon={<ModuleMenuIcon kind="cat_isla" />}
                              isOpen={Boolean(moduleAccordions.isla || searchQ)}
                              onToggle={() => toggleModuleAccordion('isla')}
                              hasActiveTool={[
@@ -2099,14 +2099,14 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              ].includes(toolMode)}
                              isLight={isLight}
                            >
-                             {matchesQ('Isla 2 Olleros') && <ToolButton isLight={isLight} active={toolMode === 'place_island'} onClick={() => handleInsertModule('place_island')} previewToolId="place_island" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Isla 2 Olleros" />}
-                             {matchesQ('Isla 4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_island_4_drawers'} onClick={() => handleInsertModule('place_island_4_drawers')} previewToolId="place_island_4_drawers" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Isla 4 Cajones" />}
-                             {matchesQ('Isla 2 Caj. + 1 Ollero') && <ToolButton isLight={isLight} active={toolMode === 'place_island_2_drawers_1_pot'} onClick={() => handleInsertModule('place_island_2_drawers_1_pot')} previewToolId="place_island_2_drawers_1_pot" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14}/>} label="Isla 2 Caj. + 1 Ollero" />}
-                             {matchesQ('Isla 1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_island_1_door'} onClick={() => handleInsertModule('place_island_1_door')} previewToolId="place_island_1_door" onHoverPreview={setHoveredModulePreview} icon={<Square size={14}/>} label="Isla 1 Puerta" />}
-                             {matchesQ('Isla 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_island_2_doors'} onClick={() => handleInsertModule('place_island_2_doors')} previewToolId="place_island_2_doors" onHoverPreview={setHoveredModulePreview} icon={<Columns size={14}/>} label="Isla 2 Puertas" />}
-                             {matchesQ('Isla Lavaplatos (2 Puertas)') && <ToolButton isLight={isLight} active={toolMode === 'place_island_sink_2_doors'} onClick={() => handleInsertModule('place_island_sink_2_doors')} previewToolId="place_base_sink_2_doors" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Isla Lavaplatos (2 Puertas)" />}
-                             {matchesQ('Isla Encimera (3 Cajones, 1° Fijo)') && <ToolButton isLight={isLight} active={toolMode === 'place_island_cooktop_3_drawers'} onClick={() => handleInsertModule('place_island_cooktop_3_drawers')} previewToolId="place_base_cooktop_3_drawers" onHoverPreview={setHoveredModulePreview} icon={<Box size={14}/>} label="Isla Encimera (3 Cajones, 1° Fijo)" />}
-                             {matchesQ('Botellero Isla') && <ToolButton isLight={isLight} active={toolMode === 'place_island_wine_rack'} onClick={() => handleInsertModule('place_island_wine_rack')} previewToolId="place_island_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<Wine size={14}/>} label="Botellero Isla" />}
+                             {matchesQ('Isla 2 Olleros') && <ToolButton isLight={isLight} active={toolMode === 'place_island'} onClick={() => handleInsertModule('place_island')} previewToolId="place_island" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_2_pot_drawers" />} label="Isla 2 Olleros" />}
+                             {matchesQ('Isla 4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_island_4_drawers'} onClick={() => handleInsertModule('place_island_4_drawers')} previewToolId="place_island_4_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_4_drawers" />} label="Isla 4 Cajones" />}
+                             {matchesQ('Isla 2 Caj. + 1 Ollero') && <ToolButton isLight={isLight} active={toolMode === 'place_island_2_drawers_1_pot'} onClick={() => handleInsertModule('place_island_2_drawers_1_pot')} previewToolId="place_island_2_drawers_1_pot" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_2_drawers_1_pot" />} label="Isla 2 Caj. + 1 Ollero" />}
+                             {matchesQ('Isla 1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_island_1_door'} onClick={() => handleInsertModule('place_island_1_door')} previewToolId="place_island_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_1_door" />} label="Isla 1 Puerta" />}
+                             {matchesQ('Isla 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_island_2_doors'} onClick={() => handleInsertModule('place_island_2_doors')} previewToolId="place_island_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_2_doors" />} label="Isla 2 Puertas" />}
+                             {matchesQ('Isla Lavaplatos (2 Puertas)') && <ToolButton isLight={isLight} active={toolMode === 'place_island_sink_2_doors'} onClick={() => handleInsertModule('place_island_sink_2_doors')} previewToolId="place_base_sink_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_sink_2_doors" />} label="Isla Lavaplatos (2 Puertas)" />}
+                             {matchesQ('Isla Encimera (3 Cajones, 1° Fijo)') && <ToolButton isLight={isLight} active={toolMode === 'place_island_cooktop_3_drawers'} onClick={() => handleInsertModule('place_island_cooktop_3_drawers')} previewToolId="place_base_cooktop_3_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_cooktop_3_drawers" />} label="Isla Encimera (3 Cajones, 1° Fijo)" />}
+                             {matchesQ('Botellero Isla') && <ToolButton isLight={isLight} active={toolMode === 'place_island_wine_rack'} onClick={() => handleInsertModule('place_island_wine_rack')} previewToolId="place_island_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_wine_rack" />} label="Botellero Isla" />}
                            </ModuleCategoryAccordion>
                          )}
 
@@ -2116,7 +2116,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              id="cubierta_auxiliar"
                              title="5. Cubiertas Auxiliares"
                              count={2}
-                             icon={<Layers size={14} strokeWidth={1.75} />}
+                             icon={<ModuleMenuIcon kind="cat_cubierta_aux" />}
                              isOpen={Boolean(moduleAccordions.cubierta_auxiliar || searchQ)}
                              onToggle={() => toggleModuleAccordion('cubierta_auxiliar')}
                              hasActiveTool={Boolean(activeAuxCountertopId)}
@@ -2129,7 +2129,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                  onClick={() => handleInsertAuxiliaryCountertop('straight')}
                                  previewToolId="place_aux_countertop_straight"
                                  onHoverPreview={setHoveredModulePreview}
-                                 icon={<Maximize2 size={14} strokeWidth={1.75} />}
+                                 icon={<ModuleMenuIcon kind="aux_straight" />}
                                  label="Mesa Recta (Costado)"
                                />
                              )}
@@ -2140,7 +2140,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                  onClick={() => handleInsertAuxiliaryCountertop('l_shape')}
                                  previewToolId="place_aux_countertop_l_shape"
                                  onHoverPreview={setHoveredModulePreview}
-                                 icon={<LayoutGrid size={14} strokeWidth={1.75} />}
+                                 icon={<ModuleMenuIcon kind="aux_l_shape" />}
                                  label="Mesa en L (2 Caras)"
                                />
                              )}
@@ -2156,15 +2156,15 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              id="arch"
                              title="6. Elementos Arquitectónicos"
                              count={3}
-                             icon={<Columns size={14} strokeWidth={1.75} />}
+                             icon={<ModuleMenuIcon kind="cat_arch" />}
                              isOpen={Boolean(moduleAccordions.arch || searchQ)}
                              onToggle={() => toggleModuleAccordion('arch')}
                              hasActiveTool={['place_arch_door', 'place_arch_window', 'place_arch_pillar'].includes(toolMode)}
                              isLight={isLight}
                            >
-                             {matchesQ('Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_arch_door'} onClick={() => { setToolMode('place_arch_door'); setViewMode('3d'); }} previewToolId="place_arch_door" onHoverPreview={setHoveredModulePreview} icon={<Columns size={14} strokeWidth={1.75}/>} label="Puerta" />}
-                             {matchesQ('Ventana') && <ToolButton isLight={isLight} active={toolMode === 'place_arch_window'} onClick={() => { setToolMode('place_arch_window'); setViewMode('3d'); }} previewToolId="place_arch_window" onHoverPreview={setHoveredModulePreview} icon={<Square size={14} strokeWidth={1.75}/>} label="Ventana" />}
-                             {matchesQ('Pilar / Muro Corto') && <ToolButton isLight={isLight} active={toolMode === 'place_arch_pillar'} onClick={() => { setToolMode('place_arch_pillar'); setViewMode('3d'); }} previewToolId="place_arch_pillar" onHoverPreview={setHoveredModulePreview} icon={<Maximize2 size={14} strokeWidth={1.75}/>} label="Pilar / Muro Corto" />}
+                             {matchesQ('Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_arch_door'} onClick={() => { setToolMode('place_arch_door'); setViewMode('3d'); }} previewToolId="place_arch_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="arch_door" />} label="Puerta" />}
+                             {matchesQ('Ventana') && <ToolButton isLight={isLight} active={toolMode === 'place_arch_window'} onClick={() => { setToolMode('place_arch_window'); setViewMode('3d'); }} previewToolId="place_arch_window" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="arch_window" />} label="Ventana" />}
+                             {matchesQ('Pilar / Muro Corto') && <ToolButton isLight={isLight} active={toolMode === 'place_arch_pillar'} onClick={() => { setToolMode('place_arch_pillar'); setViewMode('3d'); }} previewToolId="place_arch_pillar" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="arch_pillar" />} label="Pilar / Muro Corto" />}
                            </ModuleCategoryAccordion>
                          )}
 
@@ -2182,7 +2182,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                            >
                              {matchesQ('1. Cocina FDV 90') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_stove'} onClick={() => handleInsertModule('place_deco_stove')} previewToolId="place_deco_stove" onHoverPreview={setHoveredModulePreview} icon={<Flame size={14} strokeWidth={1.75}/>} label="1. Cocina FDV 90" />}
                              {matchesQ('2. Refrigerador SBS') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_fridge'} onClick={() => handleInsertModule('place_deco_fridge')} previewToolId="place_deco_fridge" onHoverPreview={setHoveredModulePreview} icon={<Refrigerator size={14} strokeWidth={1.75}/>} label="2. Refrigerador SBS" />}
-                             {matchesQ('3. Campana FDV Conic 90') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_hood'} onClick={() => handleInsertModule('place_deco_hood')} previewToolId="place_deco_hood" onHoverPreview={setHoveredModulePreview} icon={<Sparkles size={14} strokeWidth={1.75}/>} label="3. Campana FDV Conic 90" />}
+                             {matchesQ('3. Campana FDV Conic 90') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_hood'} onClick={() => handleInsertModule('place_deco_hood')} previewToolId="place_deco_hood" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="deco_hood" />} label="3. Campana FDV Conic 90" />}
                              {matchesQ('4. Planta Interior') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_plant'} onClick={() => handleInsertModule('place_deco_plant')} previewToolId="place_deco_plant" onHoverPreview={setHoveredModulePreview} icon={<Flower2 size={14} strokeWidth={1.75}/>} label="4. Planta Interior" />}
                              {matchesQ('5. Lavavajillas FDV 12C') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_dishwasher'} onClick={() => handleInsertModule('place_deco_dishwasher')} previewToolId="place_deco_dishwasher" onHoverPreview={setHoveredModulePreview} icon={<Utensils size={14} strokeWidth={1.75}/>} label="5. Lavavajillas FDV 12C" />}
                              {matchesQ('6. Piso Barra') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_barstool'} onClick={() => handleInsertModule('place_deco_barstool')} previewToolId="place_deco_barstool" onHoverPreview={setHoveredModulePreview} icon={<Armchair size={14} strokeWidth={1.75}/>} label="6. Piso Barra" />}
@@ -2196,7 +2196,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                id="closets_mobile"
                                title="Clósets & Roperos"
                                count={7}
-                               icon={<Columns size={14} strokeWidth={1.75} />}
+                               icon={<ModuleMenuIcon kind="cat_closets" />}
                                isOpen={Boolean(moduleAccordions.closets || searchQ)}
                                onToggle={() => toggleModuleAccordion('closets')}
                                hasActiveTool={[
@@ -2210,13 +2210,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                ].includes(toolMode)}
                                isLight={isLight}
                              >
-                               {matchesQ('1. Barra + Maletero') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_hanger'} onClick={() => handleInsertModule('place_closet_hanger')} previewToolId="place_closet_hanger" onHoverPreview={setHoveredModulePreview} icon={<Box size={14} strokeWidth={1.75}/>} label="1. Barra + Maletero" />}
-                               {matchesQ('2. Mixto (Barra + Cajones)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_mixed'} onClick={() => handleInsertModule('place_closet_mixed')} previewToolId="place_closet_mixed" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14} strokeWidth={1.75}/>} label="2. Mixto (Barra + Cajones)" />}
-                               {matchesQ('3. Lencero (Repisas)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_shelves'} onClick={() => handleInsertModule('place_closet_shelves')} previewToolId="place_closet_shelves" onHoverPreview={setHoveredModulePreview} icon={<Square size={14} strokeWidth={1.75}/>} label="3. Lencero (Repisas)" />}
-                               {matchesQ('4. Cajonera 4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_drawers'} onClick={() => handleInsertModule('place_closet_drawers')} previewToolId="place_closet_drawers" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14} strokeWidth={1.75}/>} label="4. Cajonera 4 Cajones" />}
-                               {matchesQ('5. Clóset 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_2_doors'} onClick={() => handleInsertModule('place_closet_2_doors')} previewToolId="place_closet_2_doors" onHoverPreview={setHoveredModulePreview} icon={<Columns size={14} strokeWidth={1.75}/>} label="5. Clóset 2 Puertas" />}
-                               {matchesQ('6. Walk-in Abierto') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_walkin'} onClick={() => handleInsertModule('place_closet_walkin')} previewToolId="place_closet_walkin" onHoverPreview={setHoveredModulePreview} icon={<Layers size={14} strokeWidth={1.75}/>} label="6. Walk-in Abierto" />}
-                               {matchesQ('7. Cajones Ocultos (2 Ptas)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_inner_drawers'} onClick={() => handleInsertModule('place_closet_inner_drawers')} previewToolId="place_closet_inner_drawers" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14} strokeWidth={1.75}/>} label="7. Cajones Ocultos (2 Ptas)" />}
+                               {matchesQ('1. Barra + Maletero') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_hanger'} onClick={() => handleInsertModule('place_closet_hanger')} previewToolId="place_closet_hanger" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_hanger" />} label="1. Barra + Maletero" />}
+                               {matchesQ('2. Mixto (Barra + Cajones)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_mixed'} onClick={() => handleInsertModule('place_closet_mixed')} previewToolId="place_closet_mixed" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_mixed" />} label="2. Mixto (Barra + Cajones)" />}
+                               {matchesQ('3. Lencero (Repisas)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_shelves'} onClick={() => handleInsertModule('place_closet_shelves')} previewToolId="place_closet_shelves" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_shelves" />} label="3. Lencero (Repisas)" />}
+                               {matchesQ('4. Cajonera 4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_drawers'} onClick={() => handleInsertModule('place_closet_drawers')} previewToolId="place_closet_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_drawers" />} label="4. Cajonera 4 Cajones" />}
+                               {matchesQ('5. Clóset 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_2_doors'} onClick={() => handleInsertModule('place_closet_2_doors')} previewToolId="place_closet_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_2_doors" />} label="5. Clóset 2 Puertas" />}
+                               {matchesQ('6. Walk-in Abierto') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_walkin'} onClick={() => handleInsertModule('place_closet_walkin')} previewToolId="place_closet_walkin" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_walkin" />} label="6. Walk-in Abierto" />}
+                               {matchesQ('7. Cajones Ocultos (2 Ptas)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_inner_drawers'} onClick={() => handleInsertModule('place_closet_inner_drawers')} previewToolId="place_closet_inner_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_inner_drawers" />} label="7. Cajones Ocultos (2 Ptas)" />}
                              </ModuleCategoryAccordion>
                            </div>
                          )}
@@ -2448,7 +2448,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     id="closets"
                     title="Clósets & Roperos"
                     count={7}
-                    icon={<Columns size={14} strokeWidth={1.75} />}
+                    icon={<ModuleMenuIcon kind="cat_closets" />}
                     isOpen={Boolean(moduleAccordions.closets || searchQ)}
                     onToggle={() => toggleModuleAccordion('closets')}
                     hasActiveTool={[
@@ -2462,13 +2462,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     ].includes(toolMode)}
                     isLight={isLight}
                   >
-                    {matchesQ('1. Barra + Maletero') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_hanger'} onClick={() => handleInsertModule('place_closet_hanger')} previewToolId="place_closet_hanger" onHoverPreview={setHoveredModulePreview} icon={<Box size={14} strokeWidth={1.75}/>} label="1. Barra + Maletero" />}
-                    {matchesQ('2. Mixto (Barra + Cajones)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_mixed'} onClick={() => handleInsertModule('place_closet_mixed')} previewToolId="place_closet_mixed" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14} strokeWidth={1.75}/>} label="2. Mixto (Barra + Cajones)" />}
-                    {matchesQ('3. Lencero (Repisas)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_shelves'} onClick={() => handleInsertModule('place_closet_shelves')} previewToolId="place_closet_shelves" onHoverPreview={setHoveredModulePreview} icon={<Square size={14} strokeWidth={1.75}/>} label="3. Lencero (Repisas)" />}
-                    {matchesQ('4. Cajonera 4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_drawers'} onClick={() => handleInsertModule('place_closet_drawers')} previewToolId="place_closet_drawers" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14} strokeWidth={1.75}/>} label="4. Cajonera 4 Cajones" />}
-                    {matchesQ('5. Clóset 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_2_doors'} onClick={() => handleInsertModule('place_closet_2_doors')} previewToolId="place_closet_2_doors" onHoverPreview={setHoveredModulePreview} icon={<Columns size={14} strokeWidth={1.75}/>} label="5. Clóset 2 Puertas" />}
-                    {matchesQ('6. Walk-in Abierto') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_walkin'} onClick={() => handleInsertModule('place_closet_walkin')} previewToolId="place_closet_walkin" onHoverPreview={setHoveredModulePreview} icon={<Layers size={14} strokeWidth={1.75}/>} label="6. Walk-in Abierto" />}
-                    {matchesQ('7. Cajones Ocultos (2 Ptas)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_inner_drawers'} onClick={() => handleInsertModule('place_closet_inner_drawers')} previewToolId="place_closet_inner_drawers" onHoverPreview={setHoveredModulePreview} icon={<LayoutGrid size={14} strokeWidth={1.75}/>} label="7. Cajones Ocultos (2 Ptas)" />}
+                    {matchesQ('1. Barra + Maletero') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_hanger'} onClick={() => handleInsertModule('place_closet_hanger')} previewToolId="place_closet_hanger" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_hanger" />} label="1. Barra + Maletero" />}
+                    {matchesQ('2. Mixto (Barra + Cajones)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_mixed'} onClick={() => handleInsertModule('place_closet_mixed')} previewToolId="place_closet_mixed" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_mixed" />} label="2. Mixto (Barra + Cajones)" />}
+                    {matchesQ('3. Lencero (Repisas)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_shelves'} onClick={() => handleInsertModule('place_closet_shelves')} previewToolId="place_closet_shelves" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_shelves" />} label="3. Lencero (Repisas)" />}
+                    {matchesQ('4. Cajonera 4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_drawers'} onClick={() => handleInsertModule('place_closet_drawers')} previewToolId="place_closet_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_drawers" />} label="4. Cajonera 4 Cajones" />}
+                    {matchesQ('5. Clóset 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_2_doors'} onClick={() => handleInsertModule('place_closet_2_doors')} previewToolId="place_closet_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_2_doors" />} label="5. Clóset 2 Puertas" />}
+                    {matchesQ('6. Walk-in Abierto') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_walkin'} onClick={() => handleInsertModule('place_closet_walkin')} previewToolId="place_closet_walkin" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_walkin" />} label="6. Walk-in Abierto" />}
+                    {matchesQ('7. Cajones Ocultos (2 Ptas)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_inner_drawers'} onClick={() => handleInsertModule('place_closet_inner_drawers')} previewToolId="place_closet_inner_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_inner_drawers" />} label="7. Cajones Ocultos (2 Ptas)" />}
                   </ModuleCategoryAccordion>
                 </div>
               );
@@ -4641,5 +4641,612 @@ function ModuleCategoryAccordion({
       )}
     </div>
   );
+}
+
+type ModuleMenuIconKind =
+  | 'cat_bases'
+  | 'cat_torres'
+  | 'cat_murales'
+  | 'cat_isla'
+  | 'cat_cubierta_aux'
+  | 'cat_arch'
+  | 'cat_closets'
+  | 'base_1_door'
+  | 'base_1_door_1_drawer'
+  | 'base_2_doors'
+  | 'base_sink_2_doors'
+  | 'base_cooktop_3_drawers'
+  | 'base_4_drawers'
+  | 'base_3_drawers_veggie'
+  | 'base_2_pot_drawers'
+  | 'base_2_drawers_1_pot'
+  | 'base_spice_rack'
+  | 'base_wine_rack'
+  | 'base_corner_blind'
+  | 'base_corner_l'
+  | 'base_peninsula_connector'
+  | 'tall_1_door'
+  | 'tall_split_2_doors'
+  | 'tall_oven_micro'
+  | 'tall_oven_vent'
+  | 'tall_inner_drawers'
+  | 'tall_microwave_niche'
+  | 'tall_open'
+  | 'tall_terminal_shelves'
+  | 'tall_wine_rack'
+  | 'tall_2_doors'
+  | 'wall_1_door'
+  | 'wall_2_doors'
+  | 'wall_lift_up'
+  | 'wall_lift_up_double'
+  | 'wall_microwave_niche'
+  | 'wall_open'
+  | 'wall_corner_blind'
+  | 'wall_wine_rack'
+  | 'wall_hood_new_flow'
+  | 'wall_door_shelf'
+  | 'island_2_pot_drawers'
+  | 'island_4_drawers'
+  | 'island_2_drawers_1_pot'
+  | 'island_1_door'
+  | 'island_2_doors'
+  | 'island_sink_2_doors'
+  | 'island_cooktop_3_drawers'
+  | 'island_wine_rack'
+  | 'aux_straight'
+  | 'aux_l_shape'
+  | 'arch_door'
+  | 'arch_window'
+  | 'arch_pillar'
+  | 'deco_hood'
+  | 'closet_hanger'
+  | 'closet_mixed'
+  | 'closet_shelves'
+  | 'closet_drawers'
+  | 'closet_2_doors'
+  | 'closet_walkin'
+  | 'closet_inner_drawers';
+
+function ModuleMenuIcon({ kind, size = 14 }: { kind: ModuleMenuIconKind; size?: number }) {
+  const common = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.75,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+
+  switch (kind) {
+    /* ── Cabeceras de Categorías ── */
+    case 'cat_bases':
+      return (
+        <svg {...common}>
+          <path d="M2.5 5.5H21.5" />
+          <rect x="4" y="5.5" width="16" height="12.5" rx="1" />
+          <path d="M12 5.5V18" />
+          <path d="M6 18V20.5H18V18" />
+        </svg>
+      );
+    case 'cat_torres':
+      return (
+        <svg {...common}>
+          <rect x="6" y="2.5" width="12" height="19" rx="1.5" />
+          <path d="M6 12.5H18" />
+          <path d="M15 7.5V9.5" />
+          <path d="M15 15.5V17.5" />
+        </svg>
+      );
+    case 'cat_murales':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4" width="17" height="11" rx="1.5" />
+          <path d="M12 4V15" />
+          <path d="M3 19.5H21" strokeDasharray="2.5 2.5" />
+        </svg>
+      );
+    case 'cat_isla':
+      return (
+        <svg {...common}>
+          <path d="M2 6.5H22" />
+          <rect x="5" y="6.5" width="14" height="12" rx="1" />
+          <path d="M5 12.5H19" />
+          <path d="M7 18.5V20.5M17 18.5V20.5" />
+        </svg>
+      );
+    case 'cat_cubierta_aux':
+      return (
+        <svg {...common}>
+          <rect x="3" y="6" width="18" height="3.5" rx="1" />
+          <path d="M5.5 9.5V19" />
+          <path d="M18.5 9.5V19" />
+        </svg>
+      );
+    case 'cat_arch':
+      return (
+        <svg {...common}>
+          <path d="M4 20V4H19V8H8V20H4Z" />
+          <rect x="13" y="13" width="6" height="6" rx="1" />
+        </svg>
+      );
+    case 'cat_closets':
+      return (
+        <svg {...common}>
+          <rect x="4" y="3" width="16" height="18" rx="1.5" />
+          <path d="M4 8.5H20" />
+          <path d="M12 8.5V10.5" />
+          <path d="M8.5 15L12 11.5L15.5 15H8.5Z" />
+        </svg>
+      );
+
+    /* ── 1. Bases ── */
+    case 'base_1_door':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="4" width="15" height="15" rx="1.5" />
+          <path d="M16 9.5V13.5" />
+          <path d="M7 19V21M17 19V21" />
+        </svg>
+      );
+    case 'base_1_door_1_drawer':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="4" width="15" height="15" rx="1.5" />
+          <path d="M4.5 9H19.5" />
+          <path d="M10.5 6.5H13.5" />
+          <path d="M16 12V15.5" />
+          <path d="M7 19V21M17 19V21" />
+        </svg>
+      );
+    case 'base_2_doors':
+      return (
+        <svg {...common}>
+          <rect x="4" y="4" width="16" height="15" rx="1.5" />
+          <path d="M12 4V19" />
+          <path d="M9.5 10V13M14.5 10V13" />
+          <path d="M6.5 19V21M17.5 19V21" />
+        </svg>
+      );
+    case 'base_sink_2_doors':
+      return (
+        <svg {...common}>
+          <path d="M12 8.5V4.8A2 2 0 0 1 16 4.8V5.8" />
+          <rect x="4" y="8.5" width="16" height="11" rx="1.5" />
+          <path d="M12 8.5V19.5" />
+          <path d="M6.5 19.5V21M17.5 19.5V21" />
+        </svg>
+      );
+    case 'base_cooktop_3_drawers':
+      return (
+        <svg {...common}>
+          <path d="M7.5 4.5H10.5M13.5 4.5H16.5" />
+          <rect x="4" y="7.5" width="16" height="13" rx="1.5" />
+          <path d="M4 11.7H20M4 16H20" />
+        </svg>
+      );
+    case 'base_4_drawers':
+      return (
+        <svg {...common}>
+          <rect x="4" y="3.5" width="16" height="16.5" rx="1.5" />
+          <path d="M4 7.6H20M4 11.75H20M4 15.9H20" />
+        </svg>
+      );
+    case 'base_3_drawers_veggie':
+      return (
+        <svg {...common}>
+          <rect x="4" y="3.5" width="16" height="16.5" rx="1.5" />
+          <path d="M4 9H20M4 14.5H20" />
+          <path d="M8.5 6.25H10.5M13.5 6.25H15.5M8.5 11.75H10.5M13.5 11.75H15.5M8.5 17.25H10.5M13.5 17.25H15.5" />
+        </svg>
+      );
+    case 'base_2_pot_drawers':
+      return (
+        <svg {...common}>
+          <rect x="4" y="4" width="16" height="15.5" rx="1.5" />
+          <path d="M4 11.75H20" />
+          <path d="M9.5 7.8H14.5M9.5 15.7H14.5" />
+          <path d="M6.5 19.5V21M17.5 19.5V21" />
+        </svg>
+      );
+    case 'base_2_drawers_1_pot':
+      return (
+        <svg {...common}>
+          <rect x="4" y="3.5" width="16" height="16.5" rx="1.5" />
+          <path d="M4 7.8H20M4 12.1H20" />
+          <path d="M9.5 16H14.5" />
+        </svg>
+      );
+    case 'base_spice_rack':
+      return (
+        <svg {...common}>
+          <rect x="7.5" y="3.5" width="9" height="16.5" rx="1.5" />
+          <path d="M7.5 9.5H16.5M7.5 15H16.5" />
+          <path d="M10.8 6.5V9.5M13.4 7.5V9.5M10.8 12.2V15" />
+        </svg>
+      );
+    case 'base_wine_rack':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="4" width="15" height="15.5" rx="1.5" />
+          <path d="M4.5 4L19.5 19.5M19.5 4L4.5 19.5" />
+          <path d="M6.5 19.5V21M17.5 19.5V21" />
+        </svg>
+      );
+    case 'base_corner_blind':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4.5" width="17" height="14.5" rx="1.5" />
+          <path d="M11.5 4.5V19" />
+          <path d="M3.5 11.5L11.5 4.5M3.5 18.5L11.5 11.5" />
+          <path d="M15 10.5V13.5" />
+        </svg>
+      );
+    case 'base_corner_l':
+      return (
+        <svg {...common}>
+          <path d="M4 4H20V11.5H11.5V20H4V4Z" />
+          <path d="M4 4L11.5 11.5" />
+        </svg>
+      );
+    case 'base_peninsula_connector':
+      return (
+        <svg {...common}>
+          <path d="M3 4H21V10H15V20H9V10H3V4Z" />
+        </svg>
+      );
+
+    /* ── 2. Torres & Despensas ── */
+    case 'tall_1_door':
+      return (
+        <svg {...common}>
+          <rect x="6" y="2.5" width="12" height="19" rx="1.5" />
+          <path d="M15 10V14" />
+        </svg>
+      );
+    case 'tall_split_2_doors':
+      return (
+        <svg {...common}>
+          <rect x="6" y="2.5" width="12" height="19" rx="1.5" />
+          <path d="M6 13.5H18" />
+          <path d="M15 8V10.8M15 16V18.5" />
+        </svg>
+      );
+    case 'tall_oven_micro':
+      return (
+        <svg {...common}>
+          <rect x="5.5" y="2.5" width="13" height="19" rx="1.5" />
+          <path d="M5.5 6.5H18.5" />
+          <rect x="8" y="8.5" width="8" height="2.8" rx="0.5" />
+          <rect x="8" y="13.5" width="8" height="4.5" rx="0.5" />
+        </svg>
+      );
+    case 'tall_oven_vent':
+      return (
+        <svg {...common}>
+          <rect x="5.5" y="2.5" width="13" height="19" rx="1.5" />
+          <path d="M8.5 5.5H15.5" />
+          <rect x="8" y="8.5" width="8" height="5.5" rx="0.6" />
+          <path d="M8.5 16.8H15.5M8.5 19H15.5" />
+        </svg>
+      );
+    case 'tall_inner_drawers':
+      return (
+        <svg {...common}>
+          <rect x="5.5" y="2.5" width="13" height="19" rx="1.5" />
+          <path d="M5.5 8H18.5" />
+          <path d="M8.2 11.5H15.8M8.2 15H15.8M8.2 18.5H15.8" />
+        </svg>
+      );
+    case 'tall_microwave_niche':
+      return (
+        <svg {...common}>
+          <rect x="5.5" y="2.5" width="13" height="19" rx="1.5" />
+          <path d="M5.5 8.5H18.5M5.5 15.5H18.5" />
+          <rect x="8.5" y="11" width="7" height="4.5" rx="0.5" />
+        </svg>
+      );
+    case 'tall_open':
+      return (
+        <svg {...common}>
+          <rect x="6" y="2.5" width="12" height="19" rx="1.5" />
+          <path d="M6 7.2H18M6 12H18M6 16.8H18" />
+        </svg>
+      );
+    case 'tall_terminal_shelves':
+      return (
+        <svg {...common}>
+          <path d="M6 3V21" />
+          <path d="M6 3.5H15.5A2.5 2.5 0 0 1 18 6" />
+          <path d="M6 8.5H18M6 13.5H18M6 18.5H18" />
+          <path d="M6 21H15.5A2.5 2.5 0 0 0 18 18.5" />
+        </svg>
+      );
+    case 'tall_wine_rack':
+      return (
+        <svg {...common}>
+          <rect x="6.5" y="2.5" width="11" height="19" rx="1.5" />
+          <path d="M6.5 12H17.5" />
+          <path d="M6.5 2.5L17.5 12M17.5 2.5L6.5 12" />
+          <path d="M6.5 12L17.5 21.5M17.5 12L6.5 21.5" />
+        </svg>
+      );
+    case 'tall_2_doors':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="2.5" width="15" height="19" rx="1.5" />
+          <path d="M12 2.5V21.5" />
+          <path d="M9.5 10V14M14.5 10V14" />
+        </svg>
+      );
+
+    /* ── 3. Murales & Aéreos ── */
+    case 'wall_1_door':
+      return (
+        <svg {...common}>
+          <rect x="5" y="4.5" width="14" height="13" rx="1.5" />
+          <path d="M15.5 10V13.5" />
+        </svg>
+      );
+    case 'wall_2_doors':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4.5" width="17" height="12.5" rx="1.5" />
+          <path d="M12 4.5V17" />
+          <path d="M9.5 10.5V13.5M14.5 10.5V13.5" />
+        </svg>
+      );
+    case 'wall_lift_up':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="5" width="17" height="11.5" rx="1.5" />
+          <path d="M12 13.5V8" />
+          <path d="M9.5 10.5L12 8L14.5 10.5" />
+        </svg>
+      );
+    case 'wall_lift_up_double':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4.5" width="17" height="13" rx="1.5" />
+          <path d="M3.5 11H20.5" />
+          <path d="M9.5 8.8L12 6.5L14.5 8.8" />
+          <path d="M9.5 15.2L12 13L14.5 15.2" />
+        </svg>
+      );
+    case 'wall_microwave_niche':
+      return (
+        <svg {...common}>
+          <rect x="4" y="4" width="16" height="15" rx="1.5" />
+          <path d="M4 10.5H20" />
+          <path d="M10 7.2H14" />
+          <rect x="7" y="13" width="10" height="4" rx="0.5" />
+        </svg>
+      );
+    case 'wall_open':
+      return (
+        <svg {...common}>
+          <rect x="4" y="4.5" width="16" height="13.5" rx="1.5" />
+          <path d="M4 9H20M4 13.5H20" />
+        </svg>
+      );
+    case 'wall_corner_blind':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4.5" width="17" height="12.5" rx="1.5" />
+          <path d="M11.5 4.5V17" />
+          <path d="M3.5 11L11.5 4.5M3.5 16.5L11.5 10.5" />
+          <path d="M15 10.5V13.5" />
+        </svg>
+      );
+    case 'wall_wine_rack':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="5" width="17" height="12" rx="1.5" />
+          <path d="M3.5 5L20.5 17M20.5 5L3.5 17" />
+        </svg>
+      );
+    case 'wall_hood_new_flow':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="3.5" width="15" height="9.5" rx="1.2" />
+          <path d="M3 13H21" />
+          <path d="M8 16.5V19.5M12 16V19.5M16 16.5V19.5" />
+        </svg>
+      );
+    case 'wall_door_shelf':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="4" width="15" height="10.5" rx="1.2" />
+          <path d="M15.8 8.2V11.2" />
+          <path d="M4.5 14.5V19H19.5V14.5" />
+        </svg>
+      );
+
+    /* ── 4. Muebles Isla ── */
+    case 'island_2_pot_drawers':
+      return (
+        <svg {...common}>
+          <path d="M2 5.5H22" />
+          <rect x="4.5" y="5.5" width="15" height="14" rx="1" />
+          <path d="M4.5 12.5H19.5" />
+          <path d="M9.5 9H14.5M9.5 16H14.5" />
+        </svg>
+      );
+    case 'island_4_drawers':
+      return (
+        <svg {...common}>
+          <path d="M2 4.5H22" />
+          <rect x="4.5" y="4.5" width="15" height="16" rx="1" />
+          <path d="M4.5 8.5H19.5M4.5 12.5H19.5M4.5 16.5H19.5" />
+        </svg>
+      );
+    case 'island_2_drawers_1_pot':
+      return (
+        <svg {...common}>
+          <path d="M2 4.5H22" />
+          <rect x="4.5" y="4.5" width="15" height="16" rx="1" />
+          <path d="M4.5 8.8H19.5M4.5 13.1H19.5" />
+          <path d="M9.5 16.8H14.5" />
+        </svg>
+      );
+    case 'island_1_door':
+      return (
+        <svg {...common}>
+          <path d="M2 5.5H22" />
+          <rect x="4.5" y="5.5" width="15" height="14" rx="1" />
+          <path d="M16 10.5V14" />
+        </svg>
+      );
+    case 'island_2_doors':
+      return (
+        <svg {...common}>
+          <path d="M2 5.5H22" />
+          <rect x="4.5" y="5.5" width="15" height="14" rx="1" />
+          <path d="M12 5.5V19.5" />
+          <path d="M9.5 10.5V13.5M14.5 10.5V13.5" />
+        </svg>
+      );
+    case 'island_sink_2_doors':
+      return (
+        <svg {...common}>
+          <path d="M12 8.5V5A1.8 1.8 0 0 1 15.6 5V6" />
+          <path d="M2 8.5H22" />
+          <rect x="4.5" y="8.5" width="15" height="11" rx="1" />
+          <path d="M12 8.5V19.5" />
+        </svg>
+      );
+    case 'island_cooktop_3_drawers':
+      return (
+        <svg {...common}>
+          <path d="M7.5 4.8H10.5M13.5 4.8H16.5" />
+          <path d="M2 7.5H22" />
+          <rect x="4.5" y="7.5" width="15" height="12.5" rx="1" />
+          <path d="M4.5 11.7H19.5M4.5 15.8H19.5" />
+        </svg>
+      );
+    case 'island_wine_rack':
+      return (
+        <svg {...common}>
+          <path d="M2 5.5H22" />
+          <rect x="4.5" y="5.5" width="15" height="14" rx="1" />
+          <path d="M4.5 5.5L19.5 19.5M19.5 5.5L4.5 19.5" />
+        </svg>
+      );
+
+    /* ── 5. Cubiertas Auxiliares ── */
+    case 'aux_straight':
+      return (
+        <svg {...common}>
+          <rect x="3" y="5" width="4" height="14" rx="0.8" />
+          <rect x="7" y="7" width="14" height="10" rx="1" />
+        </svg>
+      );
+    case 'aux_l_shape':
+      return (
+        <svg {...common}>
+          <rect x="4" y="4" width="9" height="9" rx="1" />
+          <path d="M13 4H20V20H4V13H13V4Z" />
+        </svg>
+      );
+
+    /* ── 6. Elementos Arquitectónicos ── */
+    case 'arch_door':
+      return (
+        <svg {...common}>
+          <path d="M3 19H7M18 19H21" />
+          <path d="M7 19V8" />
+          <path d="M7 8A11 11 0 0 1 18 19" strokeDasharray="2.5 2" />
+        </svg>
+      );
+    case 'arch_window':
+      return (
+        <svg {...common}>
+          <rect x="4" y="4" width="16" height="16" rx="1.5" />
+          <path d="M12 4V20M4 12H20" />
+          <path d="M2.5 20H21.5" />
+        </svg>
+      );
+    case 'arch_pillar':
+      return (
+        <svg {...common}>
+          <rect x="6" y="4" width="12" height="16" rx="1" />
+          <path d="M6 10L12 4M6 16L18 4M10 20L18 12" />
+        </svg>
+      );
+
+    /* ── 7. Decoración (Campana Cónica) ── */
+    case 'deco_hood':
+      return (
+        <svg {...common}>
+          <path d="M9.5 3.5H14.5V10H9.5Z" />
+          <path d="M9.5 10L4 16.5H20L14.5 10" />
+          <path d="M8.5 19.5V21M12 19V21M15.5 19.5V21" />
+        </svg>
+      );
+
+    /* ── Clósets & Roperos ── */
+    case 'closet_hanger':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="2.5" width="15" height="19" rx="1.5" />
+          <path d="M4.5 7.5H19.5" />
+          <path d="M6.5 11H17.5" />
+          <path d="M12 11V12.8" />
+          <path d="M9 16.2L12 13.3L15 16.2H9Z" />
+        </svg>
+      );
+    case 'closet_mixed':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="2.5" width="15" height="19" rx="1.5" />
+          <path d="M6.5 6.5H17.5" />
+          <path d="M12 6.5V8M9.5 10.5L12 8.2L14.5 10.5" />
+          <path d="M4.5 13.5H19.5M4.5 17.5H19.5" />
+        </svg>
+      );
+    case 'closet_shelves':
+      return (
+        <svg {...common}>
+          <rect x="5" y="2.5" width="14" height="19" rx="1.5" />
+          <path d="M5 6.3H19M5 10.1H19M5 13.9H19M5 17.7H19" />
+        </svg>
+      );
+    case 'closet_drawers':
+      return (
+        <svg {...common}>
+          <rect x="4" y="3.5" width="16" height="17" rx="1.5" />
+          <path d="M4 7.75H20M4 12H20M4 16.25H20" />
+          <path d="M10.5 5.6H13.5M10.5 9.9H13.5M10.5 14.1H13.5M10.5 18.4H13.5" />
+        </svg>
+      );
+    case 'closet_2_doors':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="2.5" width="15" height="19" rx="1.5" />
+          <path d="M12 2.5V21.5" />
+          <path d="M9.5 9.5V14M14.5 9.5V14" />
+        </svg>
+      );
+    case 'closet_walkin':
+      return (
+        <svg {...common}>
+          <path d="M3.5 20.5V3.5H20.5V20.5" />
+          <path d="M8.5 3.5V20.5M15.5 3.5V20.5" />
+          <path d="M3.5 9H8.5M3.5 14.5H8.5M15.5 9H20.5M15.5 14.5H20.5" />
+          <path d="M8.5 9H15.5" />
+        </svg>
+      );
+    case 'closet_inner_drawers':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="2.5" width="15" height="19" rx="1.5" />
+          <path d="M12 2.5V12.5" />
+          <path d="M9.5 7V10M14.5 7V10" />
+          <path d="M7.5 15H16.5M7.5 18.2H16.5" strokeDasharray="2 1.8" />
+        </svg>
+      );
+  }
 }
 
