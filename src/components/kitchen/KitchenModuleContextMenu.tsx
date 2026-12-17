@@ -331,6 +331,11 @@ export function KitchenModuleContextMenu({
     setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const [openFinishBrand, setOpenFinishBrand] = useState<'masisa' | 'arauco' | 'rehau' | 'abet' | 'other' | null>(null);
+  const toggleFinishBrand = (brand: 'masisa' | 'arauco' | 'rehau' | 'abet' | 'other') => {
+    setOpenFinishBrand((prev) => (prev === brand ? null : brand));
+  };
+
   useEffect(() => {
     if (!activeCabinetId) return;
     const cab = cabinets.find(c => c.id === activeCabinetId);
@@ -4440,143 +4445,350 @@ export function KitchenModuleContextMenu({
               })()}
             </div>
 
-            {/* Masisa */}
-            {masisaTextures.length > 0 && (() => {
-              const selectedCount = masisaTextures.filter(t => isTextureSelected(t.url)).length;
-              return (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                      isLight ? 'text-slate-600' : 'text-zinc-400'
-                    }`}>
-                      2. Masisa (Melaminas)
-                    </div>
-                    {selectedCount > 0 && (
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        {selectedCount} seleccionado
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {masisaTextures.map(t => renderTextureButton(t))}
-                    {renderCatalogCard('Masisa')}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Arauco / Vesto */}
-            {araucoTextures.length > 0 && (() => {
-              const selectedCount = araucoTextures.filter(t => isTextureSelected(t.url)).length;
-              return (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                      isLight ? 'text-slate-600' : 'text-zinc-400'
-                    }`}>
-                      3. Arauco / Vesto (Melaminas)
-                    </div>
-                    {selectedCount > 0 && (
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        {selectedCount} seleccionado
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {araucoTextures.map(t => renderTextureButton(t))}
-                    {araucoTextures.length < 2 && renderCatalogCard('Arauco')}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Rehau Rauvisio */}
-            {rehauTextures.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                    isLight ? 'text-slate-600' : 'text-zinc-400'
+            <div className="flex flex-col gap-2">
+              {/* Masisa */}
+              {masisaTextures.length > 0 && (() => {
+                const selectedCount = masisaTextures.filter(t => isTextureSelected(t.url)).length;
+                const isOpen = openFinishBrand === 'masisa';
+                return (
+                  <div className={`relative rounded-xl border overflow-hidden transition-all ${
+                    isOpen
+                      ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                      : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
                   }`}>
-                    4. Rehau Rauvisio (Superficies Poliméricas)
-                  </div>
-                  <span className="text-[8.5px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400 border border-purple-500/30">
-                    Tapacanto 1 mm
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {rehauTextures.map(t => renderTextureButton(t))}
-                </div>
-              </div>
-            )}
-
-            {/* Abet */}
-            {abetTextures.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                    isLight ? 'text-slate-600' : 'text-zinc-400'
-                  }`}>
-                    5. Abet Laminati (HPL)
-                  </div>
-                  <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-600 dark:text-orange-400 border border-orange-500/30">
-                    Laminado HPL
-                  </span>
-                </div>
-
-                {/* Sub-opción contextual en Abet Laminati: Trascara Balancer Blanco 0,9 mm */}
-                <div className={`p-2.5 rounded-xl border flex flex-col gap-1.5 ${
-                  isLight ? 'bg-orange-50/70 border-orange-200' : 'bg-orange-500/10 border-orange-500/20'
-                }`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-col min-w-0">
-                      <span className={`text-[11px] font-bold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
-                        Trascara Balancer Blanco (0,9 mm)
-                      </span>
-                      <span className={`text-[9px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        Equilibrio mecánico anti-alabeo para enchapes HPL
-                      </span>
-                    </div>
+                    {isOpen && (
+                      <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+                    )}
                     <button
                       type="button"
-                      onClick={() => {
-                        const current = activeCabinet.hplBalancer ?? globalStore.hplBalancer;
-                        handleOverride('hplBalancer', !current);
-                      }}
-                      className={`text-[9px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md transition-all cursor-pointer shrink-0 ${
-                        (activeCabinet.hplBalancer ?? globalStore.hplBalancer)
-                          ? isLight
-                            ? 'bg-orange-500 text-black font-extrabold shadow-xs'
-                            : 'bg-orange-500 text-black font-extrabold shadow-[0_0_8px_rgba(249,115,22,0.4)]'
-                          : isLight
-                            ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
-                            : 'bg-white/10 text-zinc-400 hover:bg-white/20 hover:text-white'
+                      onClick={() => toggleFinishBrand('masisa')}
+                      aria-expanded={isOpen}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+                        isOpen
+                          ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
+                          : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
                       }`}
                     >
-                      {(activeCabinet.hplBalancer ?? globalStore.hplBalancer) ? 'Activado (0,9 mm)' : 'Mismo Diseño'}
+                      <span className={`text-[10px] uppercase tracking-wider font-semibold truncate ${
+                        isOpen
+                          ? (isLight ? 'text-slate-900' : 'text-white')
+                          : (isLight ? 'text-slate-600' : 'text-zinc-300')
+                      }`}>
+                        2. Masisa (Melaminas)
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        {selectedCount > 0 ? (
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                            isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                          }`}>
+                            {selectedCount} sel.
+                          </span>
+                        ) : (
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md ${
+                            isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
+                          }`}>
+                            {masisaTextures.length}
+                          </span>
+                        )}
+                        {isOpen ? (
+                          <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+                        ) : (
+                          <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                        )}
+                      </div>
                     </button>
+                    {isOpen && (
+                      <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
+                        <div className="grid grid-cols-2 gap-3">
+                          {masisaTextures.map(t => renderTextureButton(t))}
+                          {renderCatalogCard('Masisa')}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
+                );
+              })()}
 
-                <div className="grid grid-cols-2 gap-3">
-                  {abetTextures.map(t => renderTextureButton(t))}
-                  {abetTextures.length < 2 && renderCatalogCard('Abet')}
-                </div>
-              </div>
-            )}
+              {/* Arauco / Vesto */}
+              {araucoTextures.length > 0 && (() => {
+                const selectedCount = araucoTextures.filter(t => isTextureSelected(t.url)).length;
+                const isOpen = openFinishBrand === 'arauco';
+                return (
+                  <div className={`relative rounded-xl border overflow-hidden transition-all ${
+                    isOpen
+                      ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                      : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+                  }`}>
+                    {isOpen && (
+                      <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleFinishBrand('arauco')}
+                      aria-expanded={isOpen}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+                        isOpen
+                          ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
+                          : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
+                      }`}
+                    >
+                      <span className={`text-[10px] uppercase tracking-wider font-semibold truncate ${
+                        isOpen
+                          ? (isLight ? 'text-slate-900' : 'text-white')
+                          : (isLight ? 'text-slate-600' : 'text-zinc-300')
+                      }`}>
+                        3. Arauco / Vesto (Melaminas)
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        {selectedCount > 0 ? (
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                            isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                          }`}>
+                            {selectedCount} sel.
+                          </span>
+                        ) : (
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md ${
+                            isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
+                          }`}>
+                            {araucoTextures.length}
+                          </span>
+                        )}
+                        {isOpen ? (
+                          <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+                        ) : (
+                          <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                        )}
+                      </div>
+                    </button>
+                    {isOpen && (
+                      <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
+                        <div className="grid grid-cols-2 gap-3">
+                          {araucoTextures.map(t => renderTextureButton(t))}
+                          {araucoTextures.length < 2 && renderCatalogCard('Arauco')}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
-            {/* Otras Texturas Oficiales de Proveedor */}
-            {otherTextures.length > 0 && (
-              <div className={`pt-3 border-t flex flex-col gap-2 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                  isLight ? 'text-slate-600' : 'text-zinc-400'
-                }`}>
-                  6. Otras Terminaciones de Proveedor
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {otherTextures.map(t => renderTextureButton(t))}
-                </div>
-              </div>
-            )}
+              {/* Rehau Rauvisio */}
+              {rehauTextures.length > 0 && (() => {
+                const selectedCount = rehauTextures.filter(t => isTextureSelected(t.url)).length;
+                const isOpen = openFinishBrand === 'rehau';
+                return (
+                  <div className={`relative rounded-xl border overflow-hidden transition-all ${
+                    isOpen
+                      ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                      : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+                  }`}>
+                    {isOpen && (
+                      <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleFinishBrand('rehau')}
+                      aria-expanded={isOpen}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+                        isOpen
+                          ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
+                          : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
+                      }`}
+                    >
+                      <span className={`text-[10px] uppercase tracking-wider font-semibold truncate ${
+                        isOpen
+                          ? (isLight ? 'text-slate-900' : 'text-white')
+                          : (isLight ? 'text-slate-600' : 'text-zinc-300')
+                      }`}>
+                        4. Rehau Rauvisio (Superficies Poliméricas)
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        {selectedCount > 0 ? (
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                            isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                          }`}>
+                            {selectedCount} sel.
+                          </span>
+                        ) : (
+                          <span className="text-[8.5px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400 border border-purple-500/30">
+                            Tapacanto 1 mm
+                          </span>
+                        )}
+                        {isOpen ? (
+                          <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+                        ) : (
+                          <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                        )}
+                      </div>
+                    </button>
+                    {isOpen && (
+                      <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
+                        <div className="grid grid-cols-2 gap-3">
+                          {rehauTextures.map(t => renderTextureButton(t))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Abet */}
+              {abetTextures.length > 0 && (() => {
+                const selectedCount = abetTextures.filter(t => isTextureSelected(t.url)).length;
+                const isOpen = openFinishBrand === 'abet';
+                return (
+                  <div className={`relative rounded-xl border overflow-hidden transition-all ${
+                    isOpen
+                      ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                      : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+                  }`}>
+                    {isOpen && (
+                      <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleFinishBrand('abet')}
+                      aria-expanded={isOpen}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+                        isOpen
+                          ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
+                          : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
+                      }`}
+                    >
+                      <span className={`text-[10px] uppercase tracking-wider font-semibold truncate ${
+                        isOpen
+                          ? (isLight ? 'text-slate-900' : 'text-white')
+                          : (isLight ? 'text-slate-600' : 'text-zinc-300')
+                      }`}>
+                        5. Abet Laminati (HPL)
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        {selectedCount > 0 ? (
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                            isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                          }`}>
+                            {selectedCount} sel.
+                          </span>
+                        ) : (
+                          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-600 dark:text-orange-400 border border-orange-500/30">
+                            Laminado HPL
+                          </span>
+                        )}
+                        {isOpen ? (
+                          <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+                        ) : (
+                          <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                        )}
+                      </div>
+                    </button>
+                    {isOpen && (
+                      <div className={`p-3 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
+                        {/* Sub-opción contextual en Abet Laminati: Trascara Balancer Blanco 0,9 mm */}
+                        <div className={`p-2.5 rounded-xl border flex flex-col gap-1.5 ${
+                          isLight ? 'bg-orange-50/70 border-orange-200' : 'bg-orange-500/10 border-orange-500/20'
+                        }`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-col min-w-0">
+                              <span className={`text-[11px] font-bold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                                Trascara Balancer Blanco (0,9 mm)
+                              </span>
+                              <span className={`text-[9px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                                Equilibrio mecánico anti-alabeo para enchapes HPL
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const current = activeCabinet.hplBalancer ?? globalStore.hplBalancer;
+                                handleOverride('hplBalancer', !current);
+                              }}
+                              className={`text-[9px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md transition-all cursor-pointer shrink-0 ${
+                                (activeCabinet.hplBalancer ?? globalStore.hplBalancer)
+                                  ? isLight
+                                    ? 'bg-orange-500 text-black font-extrabold shadow-xs'
+                                    : 'bg-orange-500 text-black font-extrabold shadow-[0_0_8px_rgba(249,115,22,0.4)]'
+                                  : isLight
+                                    ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                                    : 'bg-white/10 text-zinc-400 hover:bg-white/20 hover:text-white'
+                              }`}
+                            >
+                              {(activeCabinet.hplBalancer ?? globalStore.hplBalancer) ? 'Activado (0,9 mm)' : 'Mismo Diseño'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          {abetTextures.map(t => renderTextureButton(t))}
+                          {abetTextures.length < 2 && renderCatalogCard('Abet')}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Otras Texturas Oficiales de Proveedor */}
+              {otherTextures.length > 0 && (() => {
+                const selectedCount = otherTextures.filter(t => isTextureSelected(t.url)).length;
+                const isOpen = openFinishBrand === 'other';
+                return (
+                  <div className={`relative rounded-xl border overflow-hidden transition-all ${
+                    isOpen
+                      ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                      : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+                  }`}>
+                    {isOpen && (
+                      <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleFinishBrand('other')}
+                      aria-expanded={isOpen}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+                        isOpen
+                          ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
+                          : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
+                      }`}
+                    >
+                      <span className={`text-[10px] uppercase tracking-wider font-semibold truncate ${
+                        isOpen
+                          ? (isLight ? 'text-slate-900' : 'text-white')
+                          : (isLight ? 'text-slate-600' : 'text-zinc-300')
+                      }`}>
+                        6. Otras Terminaciones de Proveedor
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        {selectedCount > 0 ? (
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                            isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                          }`}>
+                            {selectedCount} sel.
+                          </span>
+                        ) : (
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md ${
+                            isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
+                          }`}>
+                            {otherTextures.length}
+                          </span>
+                        )}
+                        {isOpen ? (
+                          <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+                        ) : (
+                          <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                        )}
+                      </div>
+                    </button>
+                    {isOpen && (
+                      <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
+                        <div className="grid grid-cols-2 gap-3">
+                          {otherTextures.map(t => renderTextureButton(t))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         </AccordionSection>
 

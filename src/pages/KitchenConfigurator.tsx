@@ -209,6 +209,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     tapacantos: false,
     assembly: false,
     view: false,
+    islandBack: false,
+    roomFinishes: false,
+    globalDecoratives: false,
   });
 
   const effectiveWalls = useMemo(() => {
@@ -358,6 +361,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         tapacantos: false,
         assembly: false,
         view: false,
+        islandBack: false,
+        roomFinishes: false,
+        globalDecoratives: false,
         [key]: !isCurrentlyOpen,
       };
     });
@@ -3783,10 +3789,10 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         )}
 
         {rightTab === 'materials' && (
-          <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-2">
             {/* Encabezado contextual: Alcance Global */}
             <section
-              className={`rounded-xl border px-3 py-2.5 transition-all ${
+              className={`rounded-xl border px-3 py-2.5 mb-1 transition-all ${
                 isLight
                   ? 'border-slate-200/85 bg-slate-50/80'
                   : 'border-white/10 bg-white/[0.04]'
@@ -3821,15 +3827,158 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               </div>
             </section>
 
-            <IslandBackPanelConfigSection isLight={isLight} />
-            <RoomFinishesSection isLight={isLight} />
-            <div className={`pt-3 border-t ${isLight ? 'border-slate-200/80' : 'border-white/10'}`}>
-              <TexturesSection 
-                onSelectTexture={handleGlobalTextureSelect}
-                title="Decorativos de Cocina (Global)"
-                badgeText="Toda la Cocina"
-                isLight={isLight}
-              />
+            {/* 1. Placa trasera exterior isla */}
+            <div className={`relative rounded-xl border overflow-hidden transition-all ${
+              openAccordions.islandBack
+                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+            }`}>
+              {openAccordions.islandBack && (
+                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+              )}
+              <button
+                type="button"
+                onClick={() => toggleAccordion('islandBack')}
+                aria-expanded={!!openAccordions.islandBack}
+                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+                  openAccordions.islandBack
+                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
+                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Layers size={14} className={openAccordions.islandBack ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                  <span className={`text-xs font-medium truncate ${
+                    openAccordions.islandBack
+                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold')
+                      : (isLight ? 'text-slate-700' : 'text-slate-200')
+                  }`}>
+                    Placa trasera exterior isla
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
+                    islandBackConfig.enabled
+                      ? (isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300')
+                      : (isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400')
+                  }`}>
+                    {islandBackConfig.enabled ? 'Activa' : 'Inactiva'}
+                  </span>
+                  {openAccordions.islandBack ? (
+                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+                  ) : (
+                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                  )}
+                </div>
+              </button>
+              {openAccordions.islandBack && (
+                <div className={`p-2.5 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
+                  <IslandBackPanelConfigSection isLight={isLight} />
+                </div>
+              )}
+            </div>
+
+            {/* 2. Acabados de Estancia */}
+            <div className={`relative rounded-xl border overflow-hidden transition-all ${
+              openAccordions.roomFinishes
+                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+            }`}>
+              {openAccordions.roomFinishes && (
+                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+              )}
+              <button
+                type="button"
+                onClick={() => toggleAccordion('roomFinishes')}
+                aria-expanded={!!openAccordions.roomFinishes}
+                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+                  openAccordions.roomFinishes
+                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
+                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Palette size={14} className={openAccordions.roomFinishes ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                  <span className={`text-xs font-medium truncate ${
+                    openAccordions.roomFinishes
+                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold')
+                      : (isLight ? 'text-slate-700' : 'text-slate-200')
+                  }`}>
+                    Acabados de Estancia
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
+                    isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300'
+                  }`}>
+                    Muros · Pisos
+                  </span>
+                  {openAccordions.roomFinishes ? (
+                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+                  ) : (
+                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                  )}
+                </div>
+              </button>
+              {openAccordions.roomFinishes && (
+                <div className={`p-2.5 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
+                  <RoomFinishesSection isLight={isLight} />
+                </div>
+              )}
+            </div>
+
+            {/* 3. Decorativos de Cocina (Global) */}
+            <div className={`relative rounded-xl border overflow-hidden transition-all ${
+              openAccordions.globalDecoratives
+                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+            }`}>
+              {openAccordions.globalDecoratives && (
+                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+              )}
+              <button
+                type="button"
+                onClick={() => toggleAccordion('globalDecoratives')}
+                aria-expanded={!!openAccordions.globalDecoratives}
+                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+                  openAccordions.globalDecoratives
+                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
+                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Sparkles size={14} className={openAccordions.globalDecoratives ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                  <span className={`text-xs font-medium truncate ${
+                    openAccordions.globalDecoratives
+                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold')
+                      : (isLight ? 'text-slate-700' : 'text-slate-200')
+                  }`}>
+                    Decorativos de Cocina (Global)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
+                    isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                  }`}>
+                    Toda la Cocina
+                  </span>
+                  {openAccordions.globalDecoratives ? (
+                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+                  ) : (
+                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                  )}
+                </div>
+              </button>
+              {openAccordions.globalDecoratives && (
+                <div className={`p-2.5 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
+                  <TexturesSection 
+                    onSelectTexture={handleGlobalTextureSelect}
+                    title="Decorativos de Cocina (Global)"
+                    badgeText="Toda la Cocina"
+                    isLight={isLight}
+                  />
+                </div>
+              )}
             </div>
           </div>
         )}
