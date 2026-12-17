@@ -16,7 +16,7 @@ import {
   validateAccessoryFitForCabinet,
 } from '../../types/accessories';
 import { isCabinetWithDoors, getDefaultShelvesCount, isCabinetWithSplitDoors, getSplitCabinetShelvesCounts, isWhiteMelamine } from '../../utils/kitchenManufacturing';
-import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw, Move3D, DoorOpen, DoorClosed, Layers, Trash2, Palette, Sparkles, Box, Info, Check, ShieldAlert, Sliders, ChevronDown, ChevronRight, Ruler, Maximize2, AlertTriangle, Flame, PlusCircle, Copy, PackagePlus } from 'lucide-react';
+import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw, Move3D, DoorOpen, DoorClosed, Layers, Trash2, Palette, Sparkles, Box, Info, Check, ShieldAlert, Sliders, ChevronDown, ChevronRight, Ruler, Maximize2, AlertTriangle, Flame, PlusCircle, Copy, PackagePlus, Lock } from 'lucide-react';
 import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish, KitchenHandleConfig } from '../../types/handle';
 import { IslandBackPanelConfigSection } from './IslandBackPanelConfigSection';
 import { DottedDepthSlider } from './DottedDepthSlider';
@@ -118,6 +118,51 @@ const DEFAULT_TEXTURES = [
   { id: 'def_wood_grain', name: 'Veta Madera Clara', url: '/textures/light-wood-grain.svg' }
 ];
 
+interface ApplianceDimensionConstraint {
+  fixedWidthCm?: number;
+  fixedHeightCm?: number;
+  fixedDepthCm?: number;
+  minHeightCm?: number;
+  maxHeightCm?: number;
+  lockReason: string;
+}
+
+const APPLIANCE_DIMENSION_CONSTRAINTS: Record<string, ApplianceDimensionConstraint> = {
+  tall_oven_micro: {
+    fixedWidthCm: 60,
+    fixedHeightCm: 215,
+    fixedDepthCm: 60,
+    lockReason: 'Medida fija por horno y microondas empotrados',
+  },
+  tall_oven_vent: {
+    fixedWidthCm: 60,
+    fixedHeightCm: 215,
+    fixedDepthCm: 60,
+    lockReason: 'Medida fija por hornos empotrados y ventilación técnica',
+  },
+  tall_microwave_niche: {
+    fixedWidthCm: 60,
+    fixedDepthCm: 60,
+    minHeightCm: 160,
+    maxHeightCm: 240,
+    lockReason: 'Medida fija por nicho de microondas portátil',
+  },
+  wall_microwave_niche: {
+    fixedWidthCm: 60,
+    fixedDepthCm: 38,
+    minHeightCm: 65,
+    maxHeightCm: 120,
+    lockReason: 'Medida fija por nicho de microondas portátil',
+  },
+  wall_hood_new_flow: {
+    fixedWidthCm: 60,
+    fixedDepthCm: 35,
+    minHeightCm: 55,
+    maxHeightCm: 95,
+    lockReason: 'Medida fija según norma de campana Kubli Neu Flow 60',
+  },
+};
+
 interface DimensionMmControlProps {
   label: string;
   valueCm: number;
@@ -130,6 +175,8 @@ interface DimensionMmControlProps {
   onMinLimitBlocked?: (attemptedMm: number, minAllowedMm: number) => void;
   clampMaxCm?: number;
   onMaxLimitBlocked?: (attemptedMm: number, maxAllowedMm: number) => void;
+  locked?: boolean;
+  lockReason?: string;
 }
 
 function DimensionMmControl({
@@ -143,7 +190,9 @@ function DimensionMmControl({
   clampMinCm,
   onMinLimitBlocked,
   clampMaxCm,
-  onMaxLimitBlocked
+  onMaxLimitBlocked,
+  locked = false,
+  lockReason
 }: DimensionMmControlProps) {
   const valueMm = Math.round((valueCm || 0) * 10);
   const minMm = Math.round(minCm * 10);
@@ -158,6 +207,39 @@ function DimensionMmControl({
       setLocalText(String(Math.round((valueCm || 0) * 10)));
     }
   }, [valueCm]);
+
+  if (locked) {
+    return (
+      <div
+        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
+          isLight
+            ? 'bg-slate-50/90 border-slate-200/80 text-slate-600'
+            : 'bg-white/[0.03] border-white/10 text-slate-300'
+        }`}
+        title={lockReason || 'Medida fija por equipamiento'}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Lock size={12} className={`shrink-0 ${isLight ? 'text-slate-400' : 'text-slate-500'}`} />
+          <span className="font-medium truncate">{label}</span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+              isLight
+                ? 'bg-slate-200/80 text-slate-600'
+                : 'bg-white/10 text-slate-400'
+            }`}
+          >
+            Fijo
+          </span>
+          <span className={`font-semibold tabular-nums ${isLight ? 'text-slate-900' : 'text-white'}`}>
+            {valueMm}
+          </span>
+          <span className={`font-medium ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>mm</span>
+        </div>
+      </div>
+    );
+  }
 
   const commitValue = (valStr: string) => {
     const parsed = parseFloat(valStr);
@@ -662,9 +744,10 @@ export function KitchenModuleContextMenu({
     if (updates.newBlindWidth !== undefined) {
       nextBlindW = updates.newBlindWidth;
       nextTotalW = Math.round((nextBlindW + nextFillerFront + currentDoorW) * 10) / 10;
-      // Sincronizar profundidad del mueble perpendicular adyacente si existe
+      // Sincronizar profundidad del mueble perpendicular adyacente si existe (salvo si tiene profundidad fija por equipamiento)
       const perp = findPerpendicularCabinetForCorner(activeCabinet, cabinets);
-      if (perp && perp.depth !== nextBlindW) {
+      const perpHasFixedDepth = Boolean(perp?.variant && APPLIANCE_DIMENSION_CONSTRAINTS[perp.variant]?.fixedDepthCm !== undefined);
+      if (perp && !perpHasFixedDepth && perp.depth !== nextBlindW) {
         updateCabinet(perp.id, { depth: nextBlindW });
       }
     } else if (updates.newFillerFront !== undefined) {
@@ -2070,11 +2153,46 @@ export function KitchenModuleContextMenu({
               const cornerLMinD = Math.round((cornerLRightD + 20) * 10) / 10;
               const cornerLMaxD = Math.min(120, Math.round((cornerLRightD + 55) * 10) / 10);
 
+              const applianceConstraint = activeCabinet.variant
+                ? APPLIANCE_DIMENSION_CONSTRAINTS[activeCabinet.variant]
+                : undefined;
+              const isWidthLocked = applianceConstraint?.fixedWidthCm !== undefined;
+              const isHeightLocked = applianceConstraint?.fixedHeightCm !== undefined;
+              const isDepthLocked = applianceConstraint?.fixedDepthCm !== undefined;
+              const isSinkMod =
+                activeCabinet.variant === 'base_sink_2_doors' ||
+                activeCabinet.variant === 'sink_2_doors' ||
+                activeCabinet.variant === 'sink_u_drawer';
+              const isCooktopMod =
+                activeCabinet.variant === 'base_cooktop_3_drawers' ||
+                activeCabinet.variant === 'cooktop_3_drawers';
+              const sinkMinWidthCm =
+                countertopConfig.sinkModel === 'alfa_twoc_f5858a' &&
+                (!countertopConfig.sinkCabinetId || countertopConfig.sinkCabinetId === activeCabinet.id)
+                  ? 90
+                  : 80;
+              const cooktopMinWidthCm =
+                countertopConfig.cooktopModel === 'fdv_design_90' &&
+                (!countertopConfig.cooktopCabinetId || countertopConfig.cooktopCabinetId === activeCabinet.id)
+                  ? 90
+                  : 80;
+              const needsStandardRestore = Boolean(
+                applianceConstraint && (
+                  (applianceConstraint.fixedWidthCm !== undefined && Math.abs(activeCabinet.width - applianceConstraint.fixedWidthCm) > 0.05) ||
+                  (applianceConstraint.fixedHeightCm !== undefined && Math.abs(activeCabinet.height - applianceConstraint.fixedHeightCm) > 0.05) ||
+                  (applianceConstraint.fixedDepthCm !== undefined && Math.abs(activeCabinet.depth - applianceConstraint.fixedDepthCm) > 0.05) ||
+                  (applianceConstraint.minHeightCm !== undefined && activeCabinet.height < applianceConstraint.minHeightCm - 0.05) ||
+                  (applianceConstraint.maxHeightCm !== undefined && activeCabinet.height > applianceConstraint.maxHeightCm + 0.05)
+                )
+              );
+
               return (
                 <>
             {/* Ancho */}
             <DimensionMmControl
               isLight={isLight}
+              locked={isWidthLocked}
+              lockReason={applianceConstraint?.lockReason}
               label={
                 isCornerLMod
                   ? 'Largo Muro Fondo (Ancho Total)'
@@ -2089,20 +2207,20 @@ export function KitchenModuleContextMenu({
               valueCm={activeCabinet.width}
               minCm={
                 isCornerLMod ? cornerLMinW :
-                activeCabinet.variant === 'wall_hood_new_flow' ? 60 :
+                applianceConstraint?.fixedWidthCm !== undefined ? applianceConstraint.fixedWidthCm :
                 activeCabinet.variant === "spice_rack" ? 15 : 
                 activeCabinet.variant === 'tall_terminal_shelves' ? 40 :
                 activeCabinet.variant?.includes('wine_rack') ? 15 :
                 activeCabinet.variant?.startsWith('wall_corner_blind') ? 60 :
                 (activeCabinet.variant?.startsWith('corner_blind') ? 80 :
                  activeCabinet.isPeninsulaConnector ? 55 :
-                 ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors')
-                  ? (countertopConfig.sinkModel === 'alfa_twoc_f5858a' && (!countertopConfig.sinkCabinetId || countertopConfig.sinkCabinetId === activeCabinet.id) ? 90 : 80)
-                  : ((activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 80 : 30)))
+                 (isSinkMod
+                  ? sinkMinWidthCm
+                  : (isCooktopMod ? cooktopMinWidthCm : 30)))
               }
               maxCm={
                 isCornerLMod ? cornerLMaxW :
-                activeCabinet.variant === 'wall_hood_new_flow' ? 60 :
+                applianceConstraint?.fixedWidthCm !== undefined ? applianceConstraint.fixedWidthCm :
                 activeCabinet.variant === "spice_rack" ? 30 :
                 activeCabinet.variant === 'tall_terminal_shelves' ? 120 :
                 activeCabinet.variant?.includes('wine_rack') ? 65 :
@@ -2134,6 +2252,7 @@ export function KitchenModuleContextMenu({
                   : undefined
               }
               onChangeCm={(val) => {
+                if (isWidthLocked) return;
                 if (isCornerLMod) {
                   handleUpdateCornerL({ newWidth: val });
                   return;
@@ -2153,10 +2272,24 @@ export function KitchenModuleContextMenu({
             {/* Alto Total */}
             <DimensionMmControl
               isLight={isLight}
+              locked={isHeightLocked}
+              lockReason={applianceConstraint?.lockReason}
               label="Alto Total"
               valueCm={activeCabinet.height}
-              minCm={activeCabinet.variant === 'wall_hood_new_flow' ? 55 : (activeCabinet.type === 'closet' || activeCabinet.type === 'tall' ? 140 : (activeCabinet.type === 'base' ? 70 : 30))}
-              maxCm={activeCabinet.variant === 'wall_hood_new_flow' ? 95 : (activeCabinet.type === 'closet' ? 260 : (activeCabinet.type === 'tall' ? 240 : (activeCabinet.type === 'wall' ? 120 : 100)))}
+              minCm={
+                applianceConstraint?.fixedHeightCm !== undefined
+                  ? applianceConstraint.fixedHeightCm
+                  : applianceConstraint?.minHeightCm !== undefined
+                  ? applianceConstraint.minHeightCm
+                  : (activeCabinet.type === 'closet' || activeCabinet.type === 'tall' ? 140 : (activeCabinet.type === 'base' ? 70 : 30))
+              }
+              maxCm={
+                applianceConstraint?.fixedHeightCm !== undefined
+                  ? applianceConstraint.fixedHeightCm
+                  : applianceConstraint?.maxHeightCm !== undefined
+                  ? applianceConstraint.maxHeightCm
+                  : (activeCabinet.type === 'closet' ? 260 : (activeCabinet.type === 'tall' ? 240 : (activeCabinet.type === 'wall' ? 120 : 100)))
+              }
               stepMm={1}
               clampMinCm={activeAccessoryBounds.minHeightMm ? activeAccessoryBounds.minHeightMm / 10 : undefined}
               onMinLimitBlocked={
@@ -2186,12 +2319,17 @@ export function KitchenModuleContextMenu({
                     }
                   : undefined
               }
-              onChangeCm={(val) => updateCabinet(activeCabinet.id, { height: val })}
+              onChangeCm={(val) => {
+                if (isHeightLocked) return;
+                updateCabinet(activeCabinet.id, { height: val });
+              }}
             />
 
             {/* Profundidad */}
             <DimensionMmControl
               isLight={isLight}
+              locked={isDepthLocked}
+              lockReason={applianceConstraint?.lockReason}
               label={
                 isCornerLMod
                   ? 'Largo Muro Izquierdo (Prof. Total)'
@@ -2202,8 +2340,8 @@ export function KitchenModuleContextMenu({
                   : 'Profundidad'
               }
               valueCm={activeCabinet.depth}
-              minCm={isCornerLMod ? cornerLMinD : (activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))))}
-              maxCm={isCornerLMod ? cornerLMaxD : (activeCabinet.variant === 'wall_hood_new_flow' ? 40 : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80))))}
+              minCm={isCornerLMod ? cornerLMinD : (applianceConstraint?.fixedDepthCm !== undefined ? applianceConstraint.fixedDepthCm : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((isSinkMod || isCooktopMod) ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))))}
+              maxCm={isCornerLMod ? cornerLMaxD : (applianceConstraint?.fixedDepthCm !== undefined ? applianceConstraint.fixedDepthCm : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80))))}
               stepMm={1}
               clampMinCm={activeAccessoryBounds.minDepthMm ? activeAccessoryBounds.minDepthMm / 10 : undefined}
               onMinLimitBlocked={
@@ -2220,6 +2358,7 @@ export function KitchenModuleContextMenu({
                   : undefined
               }
               onChangeCm={(val) => {
+                if (isDepthLocked) return;
                 if (isCornerLMod) {
                   handleUpdateCornerL({ newDepth: val });
                   return;
@@ -2227,6 +2366,37 @@ export function KitchenModuleContextMenu({
                 updateCabinet(activeCabinet.id, { depth: val });
               }}
             />
+
+            {applianceConstraint && (
+              <div className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[10px] leading-snug ${
+                needsStandardRestore
+                  ? (isLight ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-amber-500/10 border-amber-500/30 text-amber-200')
+                  : (isLight ? 'bg-slate-50 border-slate-200/80 text-slate-500' : 'bg-white/[0.02] border-white/10 text-slate-400')
+              }`}>
+                <span>{applianceConstraint.lockReason}.</span>
+                {needsStandardRestore && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const patch: Partial<CabinetType> = {};
+                      if (applianceConstraint.fixedWidthCm !== undefined) patch.width = applianceConstraint.fixedWidthCm;
+                      if (applianceConstraint.fixedHeightCm !== undefined) {
+                        patch.height = applianceConstraint.fixedHeightCm;
+                      } else if (applianceConstraint.minHeightCm !== undefined && activeCabinet.height < applianceConstraint.minHeightCm) {
+                        patch.height = applianceConstraint.minHeightCm;
+                      } else if (applianceConstraint.maxHeightCm !== undefined && activeCabinet.height > applianceConstraint.maxHeightCm) {
+                        patch.height = applianceConstraint.maxHeightCm;
+                      }
+                      if (applianceConstraint.fixedDepthCm !== undefined) patch.depth = applianceConstraint.fixedDepthCm;
+                      updateCabinet(activeCabinet.id, patch);
+                    }}
+                    className="shrink-0 font-bold text-orange-600 hover:underline cursor-pointer"
+                  >
+                    Restaurar
+                  </button>
+                )}
+              </div>
+            )}
                 </>
               );
             })()}
