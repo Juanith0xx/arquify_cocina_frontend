@@ -1207,13 +1207,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         onConfirmReset={() => setAiChatResetKey((prev) => prev + 1)}
       />
 
-      <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b lg:border lg:absolute lg:top-3 lg:inset-x-3 lg:rounded-2xl lg:px-4 lg:py-2 backdrop-blur-xl z-30 transition-all shrink-0 ${
+      <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b lg:border lg:absolute lg:top-2 xl:top-2.5 2xl:top-3 lg:inset-x-2 xl:inset-x-2.5 2xl:inset-x-3 lg:rounded-2xl lg:px-2.5 xl:px-3 2xl:px-4 lg:py-1.5 2xl:py-2 backdrop-blur-xl z-30 transition-all shrink-0 ${
         isLight
           ? 'border-slate-200/85 bg-white/85 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
           : 'border-white/10 bg-zinc-950/80 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
       }`}>
         {/* Zona Izquierda: Identidad de marca + metadatos del proyecto + píldora de presupuesto */}
-        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-2 2xl:gap-3 shrink-0">
           <button 
             onClick={onNavigate} 
             className={`p-1.5 rounded-xl transition-colors border cursor-pointer ${
@@ -1224,9 +1224,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             <ArrowLeft size={14} strokeWidth={1.75} />
           </button>
 
-          <span className="font-bellota text-xl font-bold lowercase text-orange-500 tracking-tight select-none leading-none">arquify</span>
+          <span className="font-bellota text-lg 2xl:text-xl font-bold lowercase text-orange-500 tracking-tight select-none leading-none">arquify</span>
 
-          <div className={`hidden md:block h-6 w-px ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
+          <div className={`hidden md:block h-5 2xl:h-6 w-px ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
 
           {/* Metadatos del proyecto (COCINAS + Área clicable) */}
           <button
@@ -1235,15 +1235,15 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               if (activeArchElementId) setActiveArchElement(null);
               setRoomPlannerOpen(true);
             }}
-            className={`hidden md:flex flex-col text-left px-2 py-0.5 rounded-xl transition-colors cursor-pointer ${
+            className={`hidden md:flex flex-col text-left px-1.5 2xl:px-2 py-0.5 rounded-xl transition-colors cursor-pointer ${
               isLight ? 'hover:bg-slate-100/80' : 'hover:bg-white/5'
             }`}
             title="Editar forma y dimensiones de la habitación"
           >
-            <span className={`text-[11px] font-bold uppercase tracking-wider leading-tight ${
+            <span className={`text-[10.5px] 2xl:text-[11px] font-bold uppercase tracking-wider leading-tight ${
               isLight ? 'text-slate-800' : 'text-slate-100'
             }`}>Cocinas</span>
-            <span className={`text-[10px] leading-tight flex items-center gap-1 ${
+            <span className={`text-[9.5px] 2xl:text-[10px] leading-tight flex items-center gap-1 ${
               isLight ? 'text-slate-500' : 'text-slate-400'
             }`}>
               <span>Área: {currentAreaM2.toFixed(1)} m²</span>
@@ -1257,7 +1257,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             <button
               type="button"
               onClick={() => setIsBackofficeOpen(true)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition-all cursor-pointer select-none animate-in fade-in duration-150 ${
+              className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-full border text-[10.5px] 2xl:text-[11px] font-semibold transition-all cursor-pointer select-none animate-in fade-in duration-150 ${
                 livePriceQuote.mode === 'cost'
                   ? isLight
                     ? 'bg-amber-50/90 hover:bg-amber-100/80 border-amber-200/90 text-amber-800'
@@ -1357,13 +1357,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         </div>
 
         {/* Zona Central: Selector segmentado compacto (2D | 3D | Ver en AR) + Undo/Redo discreto */}
-        <div className="hidden lg:flex items-center gap-2">
-          <div className={`flex items-center p-1 rounded-xl border ${
+        <div className="hidden lg:flex items-center gap-1.5 2xl:gap-2">
+          <div className={`flex items-center p-0.5 2xl:p-1 rounded-xl border ${
             isLight ? 'bg-slate-100/90 border-slate-200/70' : 'bg-white/5 border-white/10'
           }`}>
             <button
               onClick={() => setViewMode('2d')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
                 viewMode === '2d'
                   ? isLight
                     ? 'bg-white text-slate-900 font-semibold shadow-xs'
@@ -1375,7 +1375,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </button>
             <button
               onClick={() => setViewMode('3d')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
                 viewMode === '3d'
                   ? isLight
                     ? 'bg-white text-slate-900 font-semibold shadow-xs'
@@ -1391,7 +1391,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeArchElementId) setActiveArchElement(null);
                 setIsArModalOpen(true);
               }}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                 isArModalOpen
                   ? isLight
                     ? 'bg-white text-orange-600 font-semibold shadow-xs'
@@ -1440,7 +1440,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         </div>
 
         {/* Zona Derecha: Módulo unificado AI PRO + Exportar/Cotizar + Guardar + Avatar */}
-        <div className="hidden lg:flex items-center gap-2">
+        <div className="hidden lg:flex items-center gap-1.5 2xl:gap-2">
           {/* Módulo unificado AI PRO */}
           <div className={`relative ${isLight ? 'arquify-ai-pro-shell' : 'arquify-ai-pro-shell-dark'}`}>
             <span className={`pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[8px] font-bold tracking-wider uppercase flex items-center gap-0.5 border whitespace-nowrap ${
@@ -1451,7 +1451,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               <Sparkles size={8} className="text-orange-500" />
               <span>AI PRO</span>
             </span>
-            <div className={`flex items-center gap-1 px-2 py-1 rounded-[11px] ${
+            <div className={`flex items-center gap-0.5 2xl:gap-1 px-1.5 2xl:px-2 py-0.5 2xl:py-1 rounded-[11px] ${
               isLight ? 'bg-white/95' : 'bg-zinc-950/95'
             }`}>
               {/* Toggle Render AI */}
@@ -1462,7 +1462,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   if (activeArchElementId) setActiveArchElement(null);
                   setIsNanoBananaModalOpen((prev) => !prev);
                 }}
-                className={`flex items-center gap-1.5 px-1.5 py-0.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`flex items-center gap-1 2xl:gap-1.5 px-1 2xl:px-1.5 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isLight ? 'text-slate-700 hover:text-slate-950' : 'text-slate-200 hover:text-white'
                 }`}
                 title="Generar render fotorrealista con IA"
@@ -1485,7 +1485,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               <button
                 type="button"
                 onClick={() => setIsAiChatOpen((prev) => !prev)}
-                className={`flex items-center gap-1.5 px-1.5 py-0.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`flex items-center gap-1 2xl:gap-1.5 px-1 2xl:px-1.5 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isLight ? 'text-slate-700 hover:text-slate-950' : 'text-slate-200 hover:text-white'
                 }`}
                 title={
@@ -1513,7 +1513,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           <div className="relative" ref={exportMenuRef}>
             <button
               onClick={() => setIsExportMenuOpen(!isExportMenuOpen)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
+              className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-xl border text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                 isExportMenuOpen
                   ? isLight ? 'bg-slate-100 border-slate-300 text-slate-900' : 'bg-white/15 border-white/25 text-white'
                   : isLight
@@ -1627,7 +1627,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           {/* Botón Primario Naranja: Guardar */}
           <button
             onClick={() => setIsSaveModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl transition-all text-xs font-semibold shadow-sm shadow-orange-500/25 cursor-pointer"
+            className="flex items-center gap-1.5 px-3 2xl:px-4 py-1 2xl:py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl transition-all text-[11px] 2xl:text-xs font-semibold shadow-sm shadow-orange-500/25 cursor-pointer whitespace-nowrap"
             title="Guardar diseño actual en el Backoffice"
           >
             <span>Guardar</span>
@@ -1880,7 +1880,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
       <main className="flex flex-col lg:block flex-1 overflow-hidden relative">
          {/* Menú Lateral Izquierdo (Flotante modular en Desktop, panel limpio en Móvil) */}
-         <div className={`${isLeftSidebarCollapsed ? 'hidden' : ((activeMobileTab === 'catalog' || activeMobileTab === 'scene') ? 'flex' : 'hidden lg:flex')} flex-col gap-2.5 z-20 order-3 lg:order-none flex-1 lg:flex-none w-full lg:w-[248px] xl:w-[260px] min-h-0 h-auto lg:h-auto lg:absolute lg:top-[74px] lg:bottom-3 lg:left-3 lg:pointer-events-none border-t lg:border-0 ${isLight ? 'bg-white lg:bg-transparent border-slate-200' : 'bg-zinc-900 lg:bg-transparent border-white/10'}`}>
+         <div className={`${isLeftSidebarCollapsed ? 'hidden' : ((activeMobileTab === 'catalog' || activeMobileTab === 'scene') ? 'flex' : 'hidden lg:flex')} flex-col gap-2 2xl:gap-2.5 z-20 order-3 lg:order-none flex-1 lg:flex-none w-full lg:w-[210px] xl:w-[224px] 2xl:w-[260px] min-h-0 h-auto lg:h-auto lg:absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:bottom-2 xl:bottom-2.5 2xl:bottom-3 lg:left-2 xl:left-2.5 2xl:left-3 lg:pointer-events-none border-t lg:border-0 ${isLight ? 'bg-white lg:bg-transparent border-slate-200' : 'bg-zinc-900 lg:bg-transparent border-white/10'}`}>
 
             {/* En móvil: Acceso a Dibujar Tramo Muro directo cuando se está en pestaña Catálogo */}
             {activeMobileTab === 'catalog' && (
@@ -1890,49 +1890,64 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             )}
 
             {/* Tarjeta Superior Separada: Selector segmentado Módulos / Escena (Desktop >= lg) */}
-            <div className={`hidden lg:grid grid-cols-2 p-1 rounded-2xl border backdrop-blur-xl pointer-events-auto shrink-0 transition-all ${
+            <div className={`hidden lg:flex items-center gap-1 p-1 rounded-2xl border backdrop-blur-xl pointer-events-auto shrink-0 transition-all ${
               isLight
                 ? 'bg-white/85 border-slate-200/85 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
                 : 'bg-zinc-950/80 border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
             }`}>
-              <button
-                onClick={() => setLeftTab('modules')}
-                className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  leftTab === 'modules'
-                    ? isLight
-                      ? 'bg-white text-slate-900 font-semibold shadow-xs border border-slate-200/70'
-                      : 'bg-zinc-800 text-white font-semibold shadow-xs border border-white/10'
-                    : isLight
-                      ? 'text-slate-500 hover:text-slate-800'
-                      : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Box size={14} strokeWidth={1.75} className={leftTab === 'modules' ? (isLight ? 'text-slate-800' : 'text-white') : 'text-slate-400'} />
-                <span>Módulos</span>
-              </button>
-              <button
-                onClick={() => setLeftTab('placed')}
-                className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  leftTab === 'placed'
-                    ? isLight
-                      ? 'bg-white text-slate-900 font-semibold shadow-xs border border-slate-200/70'
-                      : 'bg-zinc-800 text-white font-semibold shadow-xs border border-white/10'
-                    : isLight
-                      ? 'text-slate-500 hover:text-slate-800'
-                      : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <ListOrdered size={14} strokeWidth={1.75} className={leftTab === 'placed' ? (isLight ? 'text-slate-800' : 'text-white') : 'text-slate-400'} />
-                <span>Escena</span>
-                {cabinets.length > 0 && (
-                  <span className={`min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full text-[10px] font-semibold tabular-nums ${
+              <div className="grid grid-cols-2 flex-1 min-w-0">
+                <button
+                  onClick={() => setLeftTab('modules')}
+                  className={`flex items-center justify-center gap-1 2xl:gap-1.5 py-1.5 2xl:py-2 px-1.5 2xl:px-2 rounded-xl text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
+                    leftTab === 'modules'
+                      ? isLight
+                        ? 'bg-white text-slate-900 font-semibold shadow-xs border border-slate-200/70'
+                        : 'bg-zinc-800 text-white font-semibold shadow-xs border border-white/10'
+                      : isLight
+                        ? 'text-slate-500 hover:text-slate-800'
+                        : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Box size={13} strokeWidth={1.75} className={`shrink-0 ${leftTab === 'modules' ? (isLight ? 'text-slate-800' : 'text-white') : 'text-slate-400'}`} />
+                  <span className="truncate">Módulos</span>
+                </button>
+                <button
+                  onClick={() => setLeftTab('placed')}
+                  className={`flex items-center justify-center gap-1 2xl:gap-1.5 py-1.5 2xl:py-2 px-1.5 2xl:px-2 rounded-xl text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
                     leftTab === 'placed'
-                      ? isLight ? 'bg-orange-500/15 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                      : isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
-                  }`}>
-                    {cabinets.length}
-                  </span>
-                )}
+                      ? isLight
+                        ? 'bg-white text-slate-900 font-semibold shadow-xs border border-slate-200/70'
+                        : 'bg-zinc-800 text-white font-semibold shadow-xs border border-white/10'
+                      : isLight
+                        ? 'text-slate-500 hover:text-slate-800'
+                        : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <ListOrdered size={13} strokeWidth={1.75} className={`shrink-0 ${leftTab === 'placed' ? (isLight ? 'text-slate-800' : 'text-white') : 'text-slate-400'}`} />
+                  <span className="truncate">Escena</span>
+                  {cabinets.length > 0 && (
+                    <span className={`min-w-[16px] 2xl:min-w-[18px] h-[16px] 2xl:h-[18px] px-1 inline-flex items-center justify-center rounded-full text-[9.5px] 2xl:text-[10px] font-semibold tabular-nums shrink-0 ${
+                      leftTab === 'placed'
+                        ? isLight ? 'bg-orange-500/15 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                        : isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
+                    }`}>
+                      {cabinets.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLeftSidebarCollapsed(true)}
+                className={`shrink-0 p-1.5 rounded-xl transition-colors cursor-pointer ${
+                  isLight
+                    ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100/90'
+                    : 'text-slate-500 hover:text-white hover:bg-white/10'
+                }`}
+                title="Ocultar Catálogo de Módulos"
+                aria-label="Ocultar Catálogo de Módulos"
+              >
+                <ChevronLeft size={14} strokeWidth={1.75} />
               </button>
             </div>
 
@@ -1943,25 +1958,25 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 : 'lg:bg-zinc-950/80 lg:border-white/10 lg:shadow-[0_8px_30px_rgba(0,0,0,0.45)]'
             }`}>
               <div
-                className={`p-3 lg:p-3.5 flex-1 lg:flex-initial lg:min-h-0 overflow-y-auto ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}
+                className={`p-3 lg:p-2.5 2xl:p-3.5 flex-1 lg:flex-initial lg:min-h-0 overflow-y-auto ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}
                 onScroll={() => setHoveredModulePreview(null)}
                 onMouseLeave={() => setHoveredModulePreview(null)}
               >
                  {leftTab === 'modules' ? (
-                   <div className="flex flex-col gap-2">
-                     <div className={`text-[11px] font-semibold uppercase tracking-wider px-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                   <div className="flex flex-col gap-1.5 2xl:gap-2">
+                     <div className={`text-[10.5px] 2xl:text-[11px] font-semibold uppercase tracking-wider px-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                        Módulos
                      </div>
 
                      {/* Buscador Rápido de Módulos */}
-                     <div className="relative mb-1">
-                       <Search size={14} strokeWidth={1.75} className={`absolute left-3 top-1/2 -translate-y-1/2 ${isLight ? 'text-slate-400' : 'text-zinc-500'}`} />
+                     <div className="relative mb-0.5 2xl:mb-1">
+                       <Search size={13} strokeWidth={1.75} className={`absolute left-2.5 2xl:left-3 top-1/2 -translate-y-1/2 ${isLight ? 'text-slate-400' : 'text-zinc-500'}`} />
                        <input
                          type="text"
                          value={moduleSearchQuery}
                          onChange={(e) => setModuleSearchQuery(e.target.value)}
                          placeholder="Buscar módulo..."
-                         className={`w-full pl-8 pr-7 py-2 text-xs rounded-xl border outline-none transition-all ${
+                         className={`w-full pl-8 pr-7 py-1.5 2xl:py-2 text-[11px] 2xl:text-xs rounded-xl border outline-none transition-all ${
                            isLight
                              ? 'bg-white/90 border-slate-200/90 text-slate-700 placeholder-slate-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-500/10'
                              : 'bg-zinc-900/70 border-white/10 text-zinc-100 placeholder-zinc-500 focus:border-orange-500'
@@ -2408,7 +2423,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-white/5 border-white/10 text-slate-200'
                   }`}
                 >
-                  <Layers size={13} strokeWidth={1.75} />
+                  <ModuleMenuIcon kind="dock_room_area" size={13} />
                   <span>Área</span>
                 </button>
                 <button
@@ -2419,14 +2434,14 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       : isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-white/5 border-white/10 text-slate-300'
                   }`}
                 >
-                  <Sparkles size={13} strokeWidth={1.75} className="text-orange-500" />
+                  <ModuleMenuIcon kind="dock_countertop" size={13} className="text-orange-500" />
                   <span>Cubiertas</span>
                 </button>
                 <button
                   onClick={() => globalState.setIsPrinting(true)}
                   className="flex-[1.3] py-2 px-2 bg-orange-500 hover:bg-orange-600 text-white font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                 >
-                  <FileText size={13} strokeWidth={1.75} />
+                  <ModuleMenuIcon kind="dock_blueprints" size={13} />
                   <span>Planos</span>
                 </button>
               </div>
@@ -2481,7 +2496,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             {isLeftSidebarCollapsed && (
               <button
                 onClick={() => setIsLeftSidebarCollapsed(false)}
-                className={`hidden lg:flex absolute top-[74px] left-3 z-20 items-center gap-1.5 px-3 py-2 rounded-xl border backdrop-blur-xl text-xs font-medium transition-all cursor-pointer ${
+                className={`hidden lg:flex absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:left-2 xl:left-2.5 2xl:left-3 z-20 items-center gap-1.5 px-2.5 2xl:px-3 py-1.5 2xl:py-2 rounded-xl border backdrop-blur-xl text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
                   isLight
                     ? 'bg-white/88 hover:bg-white border-slate-200/90 hover:border-slate-300 text-slate-700 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
                     : 'bg-zinc-950/85 hover:bg-zinc-900 border-white/15 text-slate-200 shadow-black/50'
@@ -2497,7 +2512,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             {isRightSidebarCollapsed && (
               <button
                 onClick={() => setIsRightSidebarCollapsed(false)}
-                className={`hidden lg:flex absolute top-[74px] right-3 z-20 items-center gap-1.5 px-3 py-2 rounded-xl border backdrop-blur-xl text-xs font-medium transition-all cursor-pointer ${
+                className={`hidden lg:flex absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:right-2 xl:right-2.5 2xl:right-3 z-20 items-center gap-1.5 px-2.5 2xl:px-3 py-1.5 2xl:py-2 rounded-xl border backdrop-blur-xl text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
                   isLight
                     ? 'bg-white/88 hover:bg-white border-slate-200/90 hover:border-slate-300 text-slate-700 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
                     : 'bg-zinc-950/85 hover:bg-zinc-900 border-white/15 text-slate-200 shadow-black/50'
@@ -2511,25 +2526,53 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
             <KitchenScene theme={theme} />
 
-            {/* Avisos contextuales de herramienta (desplazados sobre el dock en Desktop) */}
+            {/* Avisos contextuales de herramienta (centrados entre ambos paneles en Desktop) */}
             {toolMode === 'draw_wall' && (
-              <div className={`absolute bottom-3 lg:bottom-[72px] left-1/2 -translate-x-1/2 backdrop-blur-xl px-4 py-2 rounded-full border text-[11px] font-medium pointer-events-none max-w-[90%] text-center z-20 ${
-                isLight ? 'bg-white/92 border-slate-200/90 text-slate-700 shadow-[0_6px_24px_rgba(15,23,42,0.08)]' : 'bg-zinc-900/90 border-white/15 text-slate-200'
+              <div className={`absolute bottom-3 lg:bottom-[58px] xl:bottom-[62px] 2xl:bottom-[72px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
+                isLeftSidebarCollapsed
+                  ? 'lg:left-2 xl:left-2.5 2xl:left-3'
+                  : 'lg:left-[226px] xl:left-[244px] 2xl:left-[284px]'
+              } ${
+                isRightSidebarCollapsed
+                  ? 'lg:right-2 xl:right-2.5 2xl:right-3'
+                  : 'lg:right-[292px] xl:right-[316px] 2xl:right-[368px]'
               }`}>
-                Haz clic en la grilla para iniciar un muro. Pulsa ESC para cancelar.
+                <div className={`backdrop-blur-xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
+                  isLight ? 'bg-white/92 border-slate-200/90 text-slate-700 shadow-[0_6px_24px_rgba(15,23,42,0.08)]' : 'bg-zinc-900/90 border-white/15 text-slate-200'
+                }`}>
+                  Haz clic en la grilla para iniciar un muro. Pulsa ESC para cancelar.
+                </div>
               </div>
             )}
             {(toolMode.startsWith('place_') || toolMode === 'move_active') && (
-              <div className={`absolute bottom-3 lg:bottom-[72px] left-1/2 -translate-x-1/2 backdrop-blur-xl px-4 py-2 rounded-full border text-[11px] font-medium pointer-events-none max-w-[90%] text-center z-20 ${
-                isLight ? 'bg-orange-50/95 border-orange-200 text-orange-800 shadow-[0_6px_24px_rgba(15,23,42,0.08)]' : 'bg-orange-500/20 border-orange-500/40 text-orange-200'
+              <div className={`absolute bottom-3 lg:bottom-[58px] xl:bottom-[62px] 2xl:bottom-[72px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
+                isLeftSidebarCollapsed
+                  ? 'lg:left-2 xl:left-2.5 2xl:left-3'
+                  : 'lg:left-[226px] xl:left-[244px] 2xl:left-[284px]'
+              } ${
+                isRightSidebarCollapsed
+                  ? 'lg:right-2 xl:right-2.5 2xl:right-3'
+                  : 'lg:right-[292px] xl:right-[316px] 2xl:right-[368px]'
               }`}>
-                {toolMode.startsWith('place_island') ? 'Mueve sobre el piso (imantación automática). Clic para fijar.' : 'Mueve sobre un muro para imantar. Clic para posicionar.'}
+                <div className={`backdrop-blur-xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
+                  isLight ? 'bg-orange-50/95 border-orange-200 text-orange-800 shadow-[0_6px_24px_rgba(15,23,42,0.08)]' : 'bg-orange-500/20 border-orange-500/40 text-orange-200'
+                }`}>
+                  {toolMode.startsWith('place_island') ? 'Mueve sobre el piso (imantación automática). Clic para fijar.' : 'Mueve sobre un muro para imantar. Clic para posicionar.'}
+                </div>
               </div>
             )}
 
-            {/* Menú Inferior Flotante (Dock de Acciones Rápidas - Desktop >= lg) */}
-            <div className="hidden lg:flex absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 items-center">
-              <div className={`flex items-center gap-0.5 px-2 py-1.5 rounded-2xl border backdrop-blur-xl transition-all ${
+            {/* Menú Inferior Flotante (Dock de Acciones Rápidas - Centrado en el espacio real entre paneles) */}
+            <div className={`hidden lg:flex absolute bottom-2 xl:bottom-2.5 2xl:bottom-3.5 z-20 items-center justify-center pointer-events-none transition-all ${
+              isLeftSidebarCollapsed
+                ? 'lg:left-2 xl:left-2.5 2xl:left-3'
+                : 'lg:left-[226px] xl:left-[244px] 2xl:left-[284px]'
+            } ${
+              isRightSidebarCollapsed
+                ? 'lg:right-2 xl:right-2.5 2xl:right-3'
+                : 'lg:right-[292px] xl:right-[316px] 2xl:right-[368px]'
+            }`}>
+              <div className={`pointer-events-auto max-w-full flex flex-wrap xl:flex-nowrap items-center justify-center gap-0.5 px-1.5 2xl:px-2 py-1 2xl:py-1.5 rounded-2xl border backdrop-blur-xl transition-all ${
                 isLight
                   ? 'bg-white/88 border-slate-200/85 shadow-[0_10px_30px_rgba(15,23,42,0.08)]'
                   : 'bg-zinc-950/85 border-white/15 shadow-[0_10px_30px_rgba(0,0,0,0.5)]'
@@ -2547,7 +2590,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       setViewMode('2d');
                     }
                   }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                     toolMode === 'draw_wall'
                       ? isLight
                         ? 'bg-orange-500/10 text-orange-700 font-semibold'
@@ -2558,7 +2601,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   }`}
                   title="Dibujar tramo de muro en planta 2D"
                 >
-                  <PenTool size={14} strokeWidth={1.75} className={toolMode === 'draw_wall' ? 'text-orange-500' : 'text-slate-400'} />
+                  <ModuleMenuIcon kind="dock_draw_wall" size={14} className={toolMode === 'draw_wall' ? 'text-orange-500' : 'text-slate-400'} />
                   <span>Dibujar Muro</span>
                 </button>
 
@@ -2570,14 +2613,14 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     if (activeArchElementId) setActiveArchElement(null);
                     setRoomPlannerOpen(true);
                   }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                     isLight
                       ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                       : 'text-slate-300 hover:text-white hover:bg-white/10'
                   }`}
                   title="Configurar planta, muros y área de cocina"
                 >
-                  <Maximize2 size={14} strokeWidth={1.75} className="text-slate-400" />
+                  <ModuleMenuIcon kind="dock_room_area" size={14} className="text-slate-400" />
                   <span>Área Cocina</span>
                 </button>
 
@@ -2585,7 +2628,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 <button
                   type="button"
                   onClick={() => setIsCountertopModalOpen(true)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                     countertopConfig.enabled
                       ? isLight
                         ? 'bg-orange-500/10 text-orange-700 font-semibold'
@@ -2596,7 +2639,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   }`}
                   title="Configurar cubiertas de cuarzo / sinterizado"
                 >
-                  <Layers size={14} strokeWidth={1.75} className={countertopConfig.enabled ? 'text-orange-500' : 'text-slate-400'} />
+                  <ModuleMenuIcon kind="dock_countertop" size={14} className={countertopConfig.enabled ? 'text-orange-500' : 'text-slate-400'} />
                   <span>Cubiertas</span>
                 </button>
 
@@ -2610,7 +2653,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                         globalState.toggleDimensions();
                         setIsCotasPopoverOpen(willEnable);
                       }}
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                      className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                         globalState.showDimensions
                           ? isLight
                             ? 'bg-orange-500/10 text-orange-700 font-semibold'
@@ -2621,7 +2664,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       }`}
                       title="Mostrar u ocultar cotas técnicas en el visor"
                     >
-                      <Ruler size={14} strokeWidth={1.75} className={globalState.showDimensions ? 'text-orange-500' : 'text-slate-400'} />
+                      <ModuleMenuIcon kind="dock_dimensions" size={14} className={globalState.showDimensions ? 'text-orange-500' : 'text-slate-400'} />
                       <span>Cotas</span>
                     </button>
                     {globalState.showDimensions && (
@@ -2680,7 +2723,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 <button
                   type="button"
                   onClick={globalState.toggleTransparent}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                     globalState.isTransparent
                       ? isLight
                         ? 'bg-orange-500/10 text-orange-700 font-semibold'
@@ -2691,11 +2734,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   }`}
                   title="Activar o desactivar modo transparente (Rayos X)"
                 >
-                  <Eye size={14} strokeWidth={1.75} className={globalState.isTransparent ? 'text-orange-500' : 'text-slate-400'} />
+                  <ModuleMenuIcon kind="dock_xray" size={14} className={globalState.isTransparent ? 'text-orange-500' : 'text-slate-400'} />
                   <span>Rayos X</span>
                 </button>
 
-                <div className={`h-4 w-px mx-1 ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
+                <div className={`h-4 w-px mx-0.5 2xl:mx-1 ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
 
                 {/* 6. Planos y Despiece */}
                 <button
@@ -2707,7 +2750,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       handleDirectCommercialPdfDownload();
                     }
                   }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                     isLight
                       ? 'text-slate-700 hover:text-orange-700 hover:bg-orange-500/10'
                       : 'text-slate-200 hover:text-orange-300 hover:bg-orange-500/15'
@@ -2718,7 +2761,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       : 'Descargar Cotización Comercial en PDF con Renders 3D y Precios'
                   }
                 >
-                  <FileText size={14} strokeWidth={1.75} className="text-slate-400" />
+                  <ModuleMenuIcon kind="dock_blueprints" size={14} className="text-slate-400" />
                   <span>{canAccessIndustrialOutputs ? 'Planos y Despiece' : 'Cotización PDF'}</span>
                 </button>
               </div>
@@ -2788,7 +2831,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                  : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
              }`}
            >
-             <Wrench size={14} />
+             <ModuleMenuIcon kind="eng_assembly" size={14} />
              <span>Herrajes</span>
            </button>
 
@@ -2803,7 +2846,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                  : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
              }`}
            >
-             <Wrench size={14} />
+             <ModuleMenuIcon kind="tab_mep" size={14} />
              <span>MEP</span>
              {mepClashes.length > 0 && (
                <span className="ml-1 px-1.5 py-0.2 bg-rose-600 text-white rounded-full text-[9px] font-black">
@@ -2828,22 +2871,35 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
            </button>
          </div>
       
-    <aside className={`${isRightSidebarCollapsed ? 'hidden' : ((activeMobileTab !== 'catalog' && activeMobileTab !== 'scene') ? 'flex' : 'hidden lg:flex')} flex-col relative lg:absolute lg:top-[74px] lg:bottom-3 lg:right-3 z-20 order-3 lg:order-none flex-1 lg:flex-none w-full lg:w-[324px] xl:w-[344px] min-h-0 backdrop-blur-xl border-t lg:border lg:rounded-2xl h-auto lg:h-auto pointer-events-auto transition-all overflow-hidden ${
+    <aside className={`${isRightSidebarCollapsed ? 'hidden' : ((activeMobileTab !== 'catalog' && activeMobileTab !== 'scene') ? 'flex' : 'hidden lg:flex')} flex-col relative lg:absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:bottom-2 xl:bottom-2.5 2xl:bottom-3 lg:right-2 xl:right-2.5 2xl:right-3 z-20 order-3 lg:order-none flex-1 lg:flex-none w-full lg:w-[276px] xl:w-[296px] 2xl:w-[344px] min-h-0 backdrop-blur-xl border-t lg:border lg:rounded-2xl h-auto lg:h-auto pointer-events-auto transition-all overflow-hidden ${
       isLight
         ? 'bg-white/88 border-slate-200/85 shadow-[0_8px_30px_rgba(15,23,42,0.07)] text-slate-800'
         : 'bg-zinc-950/85 border-white/10 shadow-[0_10px_34px_rgba(0,0,0,0.5)] text-slate-200'
     }`}>
       {/* Selector de Pestañas Superior Segmentado (Desktop >= lg) */}
-      <header className={`hidden lg:flex items-center p-2.5 pb-2 shrink-0 transition-colors ${
+      <header className={`hidden lg:flex items-center gap-1 2xl:gap-1.5 p-2 2xl:p-2.5 2xl:pb-2 shrink-0 transition-colors ${
         isLight ? 'border-b border-slate-100/90' : 'border-b border-white/10'
       }`}>
-        <nav className={`w-full p-1 rounded-xl border ${
+        <button
+          type="button"
+          onClick={() => setIsRightSidebarCollapsed(true)}
+          className={`shrink-0 p-1.5 rounded-xl transition-colors cursor-pointer ${
+            isLight
+              ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100/90'
+              : 'text-slate-500 hover:text-white hover:bg-white/10'
+          }`}
+          title="Ocultar Inspector de Propiedades"
+          aria-label="Ocultar Inspector de Propiedades"
+        >
+          <ChevronRight size={14} strokeWidth={1.75} />
+        </button>
+        <nav className={`flex-1 min-w-0 p-0.5 2xl:p-1 rounded-xl border ${
           isLight ? 'bg-slate-100/90 border-slate-200/60' : 'bg-white/[0.04] border-white/10'
         }`}>
           <div className="grid grid-cols-5 gap-0.5">
             <button
               onClick={() => setRightTab('module')}
-              className={`relative flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
                 rightTab === 'module'
                   ? isLight
                     ? 'bg-white text-orange-600 font-semibold shadow-xs'
@@ -2870,7 +2926,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeWallId) setActiveWall(null);
                 setRightTab('materials');
               }}
-              className={`relative flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
                 rightTab === 'materials'
                   ? isLight
                     ? 'bg-white text-orange-600 font-semibold shadow-xs'
@@ -2894,7 +2950,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeWallId) setActiveWall(null);
                 setRightTab('engineering');
               }}
-              className={`relative flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
                 rightTab === 'engineering'
                   ? isLight
                     ? 'bg-white text-orange-600 font-semibold shadow-xs'
@@ -2918,7 +2974,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeWallId) setActiveWall(null);
                 setRightTab('mep');
               }}
-              className={`relative flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
                 rightTab === 'mep'
                   ? isLight
                     ? 'bg-white text-orange-600 font-semibold shadow-xs'
@@ -2947,7 +3003,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeWallId) setActiveWall(null);
                 setRightTab('decoration');
               }}
-              className={`relative flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
                 rightTab === 'decoration'
                   ? isLight
                     ? 'bg-white text-orange-600 font-semibold shadow-xs'
@@ -2968,7 +3024,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       </header>
 
       {/* Contenido Scrollable según Pestaña */}
-      <div className={`flex-1 overflow-y-auto p-3.5 ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}>
+      <div className={`flex-1 overflow-y-auto p-2.5 xl:p-3 2xl:p-3.5 ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}>
         {rightTab === 'decoration' && (
           <DecorationSection theme={theme} />
         )}
@@ -3645,7 +3701,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Layers size={15} strokeWidth={1.75} className="text-slate-400 shrink-0" />
+                      <ModuleMenuIcon kind="eng_socle" size={15} className="text-slate-400 shrink-0" />
                       <span className={`text-xs font-medium truncate ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
                         Zócalo Continuo
                       </span>
@@ -3676,7 +3732,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Sliders size={15} strokeWidth={1.75} className="text-slate-400 shrink-0" />
+                      <ModuleMenuIcon kind="eng_gola" size={15} className="text-slate-400 shrink-0" />
                       <span className={`text-xs font-medium truncate ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
                         Sistema Riel Gola
                       </span>
@@ -3704,7 +3760,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Sparkles size={15} strokeWidth={1.75} className="text-slate-400 shrink-0" />
+                      <ModuleMenuIcon kind="dock_countertop" size={15} className="text-slate-400 shrink-0" />
                       <span className={`text-xs font-medium truncate ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
                         Cubiertas
                       </span>
@@ -3829,7 +3885,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Sliders size={14} strokeWidth={1.75} className={openAccordions.gola ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                  <ModuleMenuIcon kind="eng_gola" size={14} className={openAccordions.gola ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
                   <span className={`text-xs font-medium truncate ${
                     openAccordions.gola 
                       ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
@@ -3913,7 +3969,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Layers size={14} strokeWidth={1.75} className={openAccordions.socle ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                  <ModuleMenuIcon kind="eng_socle" size={14} className={openAccordions.socle ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
                   <span className={`text-xs font-medium truncate ${
                     openAccordions.socle 
                       ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
@@ -4066,7 +4122,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Sparkles size={14} strokeWidth={1.75} className={openAccordions.handles ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                  <ModuleMenuIcon kind="eng_handles" size={14} className={openAccordions.handles ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
                   <span className={`text-xs font-medium truncate ${
                     openAccordions.handles 
                       ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
@@ -4118,7 +4174,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Layers size={14} strokeWidth={1.75} className={openAccordions.tapacantos ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                  <ModuleMenuIcon kind="eng_tapacantos" size={14} className={openAccordions.tapacantos ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
                   <span className={`text-xs font-medium truncate ${
                     openAccordions.tapacantos 
                       ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
@@ -4214,7 +4270,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Wrench size={14} strokeWidth={1.75} className={openAccordions.assembly ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                  <ModuleMenuIcon kind="eng_assembly" size={14} className={openAccordions.assembly ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
                   <span className={`text-xs font-medium truncate ${
                     openAccordions.assembly 
                       ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
@@ -4370,7 +4426,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-xl shadow-sm shadow-orange-500/25 active:scale-[0.99] transition duration-150 cursor-pointer"
               title="Abrir planos interactivos 2D/A3, despiece de corte, cotizaciones, etiquetas QR y archivos DXF para CNC"
             >
-              <FileText size={16} strokeWidth={1.75} className="text-white" />
+              <ModuleMenuIcon kind="dock_blueprints" size={16} className="text-white" />
               <span>Planos y Despiece</span>
             </button>
           ) : (
@@ -4390,7 +4446,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             }`}
             title="Área de Cocina y Muros"
           >
-            <Layers size={16} strokeWidth={1.75} />
+            <ModuleMenuIcon kind="dock_room_area" size={16} />
           </button>
         </div>
       </footer>
@@ -4538,7 +4594,7 @@ function ToolButton({
           onHoverPreview(null);
         }
       }}
-      className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs transition-all border cursor-pointer ${
+      className={`flex items-center gap-2 2xl:gap-2.5 px-2 2xl:px-2.5 py-1.5 2xl:py-2 rounded-xl text-[11px] 2xl:text-xs transition-all border cursor-pointer ${
         active 
           ? isLight
             ? 'bg-orange-500/10 border-orange-400/80 text-orange-700 font-semibold'
@@ -4599,7 +4655,7 @@ function ModuleCategoryAccordion({
       <button
         type="button"
         onClick={onToggle}
-        className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-medium cursor-pointer select-none transition-colors ${
+        className={`w-full flex items-center justify-between px-2.5 2xl:px-3 py-1.5 xl:py-2 2xl:py-2.5 text-[11px] 2xl:text-xs font-medium cursor-pointer select-none transition-colors ${
           hasActiveTool
             ? isLight
               ? 'text-orange-700 font-semibold bg-orange-50/55'
@@ -4705,9 +4761,21 @@ type ModuleMenuIconKind =
   | 'closet_drawers'
   | 'closet_2_doors'
   | 'closet_walkin'
-  | 'closet_inner_drawers';
+  | 'closet_inner_drawers'
+  | 'dock_draw_wall'
+  | 'dock_room_area'
+  | 'dock_countertop'
+  | 'dock_dimensions'
+  | 'dock_xray'
+  | 'dock_blueprints'
+  | 'eng_gola'
+  | 'eng_socle'
+  | 'eng_handles'
+  | 'eng_tapacantos'
+  | 'eng_assembly'
+  | 'tab_mep';
 
-function ModuleMenuIcon({ kind, size = 14 }: { kind: ModuleMenuIconKind; size?: number }) {
+function ModuleMenuIcon({ kind, size = 14, className }: { kind: ModuleMenuIconKind; size?: number; className?: string }) {
   const common = {
     width: size,
     height: size,
@@ -4717,6 +4785,7 @@ function ModuleMenuIcon({ kind, size = 14 }: { kind: ModuleMenuIconKind; size?: 
     strokeWidth: 1.75,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
+    className,
     'aria-hidden': true,
   };
 
@@ -5245,6 +5314,117 @@ function ModuleMenuIcon({ kind, size = 14 }: { kind: ModuleMenuIconKind; size?: 
           <path d="M12 2.5V12.5" />
           <path d="M9.5 7V10M14.5 7V10" />
           <path d="M7.5 15H16.5M7.5 18.2H16.5" strokeDasharray="2 1.8" />
+        </svg>
+      );
+
+    /* ── Menú Inferior Flotante (Dock de Acciones Rápidas) ── */
+    case 'dock_draw_wall':
+      return (
+        <svg {...common}>
+          <path d="M3.5 19.5V6H8V15H16.5V19.5H3.5Z" />
+          <path d="M12.6 9.5L18.5 3.6L20.9 6L15 11.9L12 12.5L12.6 9.5Z" />
+        </svg>
+      );
+    case 'dock_room_area':
+      return (
+        <svg {...common}>
+          <path d="M3.5 20V4H20.5V20H15" />
+          <path d="M3.5 20H9" />
+          <path d="M8.5 15L15.5 8" />
+          <path d="M12.5 8H15.5V11" />
+          <path d="M11.5 15H8.5V12" />
+        </svg>
+      );
+    case 'dock_countertop':
+      return (
+        <svg {...common}>
+          <path d="M5.5 8.5V5.5H18.5V8.5" />
+          <path d="M5.5 8.5H18.5L21 14H3L5.5 8.5Z" />
+          <path d="M3 14V18H21V14" />
+        </svg>
+      );
+    case 'dock_dimensions':
+      return (
+        <svg {...common}>
+          <path d="M4.5 5V14.5M19.5 5V14.5" />
+          <path d="M2.5 9H21.5" />
+          <path d="M3 10.5L6 7.5M18 10.5L21 7.5" />
+          <rect x="4.5" y="15.5" width="15" height="4" rx="0.8" />
+        </svg>
+      );
+    case 'dock_xray':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="8.5" width="12" height="12" rx="0.8" />
+          <path d="M3.5 8.5L8.5 3.5H20.5V15.5L15.5 20.5" />
+          <path d="M15.5 8.5L20.5 3.5" />
+          <path d="M8.5 3.5V15.5H20.5" strokeDasharray="2 2" />
+          <path d="M3.5 20.5L8.5 15.5" strokeDasharray="2 2" />
+        </svg>
+      );
+    case 'dock_blueprints':
+      return (
+        <svg {...common}>
+          <rect x="2.5" y="4" width="19" height="16" rx="1.2" />
+          <path d="M13 15.5H21.5M13 15.5V20" />
+          <rect x="5.5" y="7" width="6" height="9.5" rx="0.6" />
+          <path d="M5.5 11.5H11.5" />
+          <path d="M14.5 7.5H19M14.5 11H19" />
+        </svg>
+      );
+
+    /* ── Menú Lateral Derecho (Configuración Global & Herrajes) ── */
+    case 'eng_gola':
+      return (
+        <svg {...common}>
+          <path d="M3 5H20.5" />
+          <path d="M5 5V20H12" />
+          <path d="M12.5 5V10H19" />
+          <rect x="15.5" y="13" width="4" height="7" rx="0.7" />
+        </svg>
+      );
+    case 'eng_socle':
+      return (
+        <svg {...common}>
+          <path d="M4 4.5H20V13.5H4V4.5Z" strokeDasharray="2.2 2" />
+          <rect x="6" y="13.5" width="12" height="5.5" rx="0.6" />
+          <path d="M2.5 19H21.5" />
+        </svg>
+      );
+    case 'eng_handles':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="7.5" width="15" height="4" rx="1.8" />
+          <path d="M8 11.5V17.5M16 11.5V17.5" />
+          <path d="M3 17.5H21" />
+        </svg>
+      );
+    case 'eng_tapacantos':
+      return (
+        <svg {...common}>
+          <circle cx="9.5" cy="10" r="5.5" />
+          <circle cx="9.5" cy="10" r="1.8" />
+          <path d="M9.5 15.5H21" />
+          <path d="M12.5 19H21" strokeDasharray="2 1.8" />
+        </svg>
+      );
+    case 'eng_assembly':
+      return (
+        <svg {...common}>
+          <path d="M4 5.5V18.5" />
+          <path d="M4 12H11" />
+          <path d="M7.5 9.5V14.5" />
+          <circle cx="15.5" cy="12" r="4.5" />
+          <path d="M13.8 12H17.2M15.5 10.3V13.7" />
+        </svg>
+      );
+    case 'tab_mep':
+      return (
+        <svg {...common}>
+          <path d="M4 7.5H12.5A2.5 2.5 0 0 1 15 10V19.5" />
+          <path d="M4 4.5V10.5" />
+          <path d="M12 19.5H18" />
+          <circle cx="19" cy="7.5" r="2" />
         </svg>
       );
   }
