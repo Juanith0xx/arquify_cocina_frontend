@@ -49,16 +49,28 @@ function AccordionSection({
   return (
     <div 
       id={`accordion-${id}`}
-      className={`rounded-xl border transition-all overflow-hidden ${
-        isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+      className={`relative rounded-xl border transition-all overflow-hidden ${
+        isOpen
+          ? isLight
+            ? 'bg-white border-orange-300/80 shadow-xs'
+            : 'bg-white/[0.04] border-orange-500/45'
+          : isLight
+            ? 'bg-white/95 border-slate-200/85'
+            : 'bg-white/[0.03] border-white/10'
       }`}
     >
+      {isOpen && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10"
+        />
+      )}
       <button
         type="button"
         onClick={onToggle}
         className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
           isOpen
-            ? (isLight ? (isDimensions ? 'bg-white border-b border-slate-100' : 'bg-slate-50/75 border-b border-slate-100') : 'bg-white/[0.05] border-b border-white/5')
+            ? (isLight ? 'bg-orange-50/45 border-b border-orange-100/80' : 'bg-orange-500/[0.07] border-b border-orange-500/15')
             : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
         }`}
       >
@@ -68,7 +80,7 @@ function AccordionSection({
           )}
           <span className={`truncate ${
             isDimensions
-              ? `text-[11px] font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-slate-400'}`
+              ? `text-[11px] font-semibold uppercase tracking-wider ${isOpen ? (isLight ? 'text-slate-800' : 'text-white') : (isLight ? 'text-slate-500' : 'text-slate-400')}`
               : `text-xs ${isOpen ? (isLight ? 'font-semibold text-slate-900' : 'font-semibold text-white') : (isLight ? 'font-medium text-slate-700' : 'font-medium text-slate-200')}`
           }`}>
             {title}
@@ -82,7 +94,7 @@ function AccordionSection({
             </div>
           )}
           {isOpen ? (
-            <ChevronDown size={14} className={isDimensions ? 'text-slate-400' : 'text-orange-500'} />
+            <ChevronDown size={14} className="text-orange-500" />
           ) : (
             <ChevronRight size={14} className={isLight ? "text-slate-400" : "text-slate-500"} />
           )}

@@ -2858,6 +2858,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               {(activeCabinetId || activeArchElementId || activeWallId) && (
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
               )}
+              {rightTab === 'module' && (
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+              )}
             </button>
 
             <button
@@ -2879,6 +2882,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               title="Acabados Globales de Cocina y Estancia"
             >
               <span className="truncate">Acabados</span>
+              {rightTab === 'materials' && (
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+              )}
             </button>
 
             <button
@@ -2888,7 +2894,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeWallId) setActiveWall(null);
                 setRightTab('engineering');
               }}
-              className={`flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
                 rightTab === 'engineering'
                   ? isLight
                     ? 'bg-white text-orange-600 font-semibold shadow-xs'
@@ -2900,6 +2906,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               title="Herrajes, Gola, Zócalos y Tapacantos"
             >
               <span className="truncate">Herrajes</span>
+              {rightTab === 'engineering' && (
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+              )}
             </button>
 
             <button
@@ -2926,6 +2935,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   {mepClashes.length}
                 </span>
               )}
+              {rightTab === 'mep' && (
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+              )}
             </button>
 
             <button
@@ -2935,7 +2947,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeWallId) setActiveWall(null);
                 setRightTab('decoration');
               }}
-              className={`flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
                 rightTab === 'decoration'
                   ? isLight
                     ? 'bg-white text-orange-600 font-semibold shadow-xs'
@@ -2947,6 +2959,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               title="Decoración & Remodelación Espacial"
             >
               <span className="truncate">Deco</span>
+              {rightTab === 'decoration' && (
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+              )}
             </button>
           </div>
         </nav>
@@ -3796,15 +3811,20 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </div>
 
             {/* 1. Sistema de Apertura (Perfil Gola) */}
-            <div className={`rounded-xl border overflow-hidden transition-all ${
-              isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+            <div className={`relative rounded-xl border overflow-hidden transition-all ${
+              openAccordions.gola
+                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
             }`}>
+              {openAccordions.gola && (
+                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+              )}
               <button
                 type="button"
                 onClick={() => toggleAccordion('gola')}
                 className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
                   openAccordions.gola 
-                    ? (isLight ? 'bg-slate-50/80' : 'bg-white/[0.05]') 
+                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
                     : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
                 }`}
               >
@@ -3875,15 +3895,20 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </div>
 
             {/* 1.1 Zócalo & Perfilería de Piso */}
-            <div className={`rounded-xl border overflow-hidden transition-all ${
-              isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+            <div className={`relative rounded-xl border overflow-hidden transition-all ${
+              openAccordions.socle
+                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
             }`}>
+              {openAccordions.socle && (
+                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+              )}
               <button
                 type="button"
                 onClick={() => toggleAccordion('socle')}
                 className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
                   openAccordions.socle 
-                    ? (isLight ? 'bg-slate-50/80' : 'bg-white/[0.05]') 
+                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
                     : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
                 }`}
               >
@@ -4023,15 +4048,20 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </div>
 
             {/* 2. Tiradores & Pomos de Mueble */}
-            <div className={`rounded-xl border overflow-hidden transition-all ${
-              isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+            <div className={`relative rounded-xl border overflow-hidden transition-all ${
+              openAccordions.handles
+                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
             }`}>
+              {openAccordions.handles && (
+                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+              )}
               <button
                 type="button"
                 onClick={() => toggleAccordion('handles')}
                 className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
                   openAccordions.handles 
-                    ? (isLight ? 'bg-slate-50/80' : 'bg-white/[0.05]') 
+                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
                     : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
                 }`}
               >
@@ -4070,15 +4100,20 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </div>
 
             {/* 3. Tapacantos Industriales */}
-            <div className={`rounded-xl border overflow-hidden transition-all ${
-              isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+            <div className={`relative rounded-xl border overflow-hidden transition-all ${
+              openAccordions.tapacantos
+                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
             }`}>
+              {openAccordions.tapacantos && (
+                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+              )}
               <button
                 type="button"
                 onClick={() => toggleAccordion('tapacantos')}
                 className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
                   openAccordions.tapacantos 
-                    ? (isLight ? 'bg-slate-50/80' : 'bg-white/[0.05]') 
+                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
                     : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
                 }`}
               >
@@ -4161,15 +4196,20 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </div>
 
             {/* 4. Armado y Sujeción */}
-            <div className={`rounded-xl border overflow-hidden transition-all ${
-              isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+            <div className={`relative rounded-xl border overflow-hidden transition-all ${
+              openAccordions.assembly
+                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
+                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
             }`}>
+              {openAccordions.assembly && (
+                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
+              )}
               <button
                 type="button"
                 onClick={() => toggleAccordion('assembly')}
                 className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
                   openAccordions.assembly 
-                    ? (isLight ? 'bg-slate-50/80' : 'bg-white/[0.05]') 
+                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
                     : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
                 }`}
               >
@@ -4537,31 +4577,37 @@ function ModuleCategoryAccordion({
   children,
 }: ModuleCategoryAccordionProps) {
   return (
-    <div className={`rounded-xl border transition-all overflow-hidden ${
+    <div className={`relative rounded-xl border transition-all overflow-hidden ${
       hasActiveTool
         ? isLight
-          ? 'border-orange-400/80 bg-orange-500/[0.05]'
+          ? 'border-orange-400/85 bg-orange-500/[0.05] shadow-xs'
           : 'border-orange-500/60 bg-orange-500/10'
         : isOpen
           ? isLight
-            ? 'border-slate-300/90 bg-white'
-            : 'border-white/20 bg-white/[0.04]'
+            ? 'border-orange-300/80 bg-white shadow-xs'
+            : 'border-orange-500/45 bg-white/[0.04]'
           : isLight
             ? 'border-slate-200/85 bg-white/95 hover:border-slate-300'
             : 'border-white/10 bg-white/[0.03] hover:border-white/20'
     }`}>
+      {(isOpen || hasActiveTool) && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10"
+        />
+      )}
       <button
         type="button"
         onClick={onToggle}
         className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-medium cursor-pointer select-none transition-colors ${
           hasActiveTool
             ? isLight
-              ? 'text-orange-700 font-semibold'
-              : 'text-orange-300 font-semibold'
+              ? 'text-orange-700 font-semibold bg-orange-50/55'
+              : 'text-orange-300 font-semibold bg-orange-500/10'
             : isOpen
               ? isLight
-                ? 'text-slate-900 font-semibold bg-slate-50/70'
-                : 'text-white font-semibold bg-white/[0.04]'
+                ? 'text-slate-900 font-semibold bg-orange-50/45'
+                : 'text-white font-semibold bg-orange-500/[0.07]'
               : isLight
                 ? 'text-slate-700 hover:bg-slate-50/70'
                 : 'text-slate-200 hover:bg-white/[0.04]'
@@ -4588,7 +4634,7 @@ function ModuleCategoryAccordion({
 
       {isOpen && (
         <div className={`p-2 flex flex-col gap-1.5 border-t ${
-          isLight ? 'border-slate-100 bg-slate-50/60' : 'border-white/10 bg-black/20'
+          isLight ? 'border-orange-100/80 bg-slate-50/60' : 'border-orange-500/15 bg-black/20'
         }`}>
           {children}
         </div>
