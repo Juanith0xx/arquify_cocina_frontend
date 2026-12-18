@@ -2758,8 +2758,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
          const shelfZ = (shelfZ_front + shelfZ_rear) / 2;
 
          const renderShelfWithJoints = (yPos: number, keySuffix: string | number, assemblyPartKey?: string) => {
+            const keyStr = String(keySuffix);
             const derivedShelfKey = assemblyPartKey || (() => {
-               const s = String(keySuffix);
+               const s = keyStr;
                if (s === 'div' || s === '1d1dr_div') return 'divider_base';
                if (s === 'wlud_div') return 'divider_mid';
                if (s === 'wmn_div') return 'divider_niche_base';
@@ -2780,11 +2781,76 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                const m = s.match(/(\d+)$/);
                return `shelf_${m ? m[1] : '0'}`;
             })();
+            const isFixedStructuralDivider =
+               derivedShelfKey.startsWith('divider_') ||
+               keyStr === 'drawer-top-cover';
+
+            if (isFixedStructuralDivider) {
+               return (
+                  <group key={`shelf-${keySuffix}`}>
+                     <Board position={[0, yPos, shelfZ]} args={[innerW, thickness, shelfDepth]} {...parseColor(cShelves, shelfMaterial, 'shelf')} assemblyPartKey={derivedShelfKey} />
+                     <AssemblyJoint position={[-innerW/2, yPos, shelfZ]} length={shelfDepth} axis="z" pointing="right" thickness={thickness} count={2} />
+                     <AssemblyJoint position={[innerW/2, yPos, shelfZ]} length={shelfDepth} axis="z" pointing="left" thickness={thickness} count={2} />
+                  </group>
+               );
+            }
+
+            // Soportes de repisa metálicos Ø5mm (pitones) + perforaciones de regulación extra a +64mm y -64mm
+            const pinRadius = 0.25; // Ø5 mm
+            const pinEmbed = 0.9; // 9 mm dentro del lateral
+            const pinProtrude = 0.8; // 8 mm de apoyo bajo la repisa
+            const pinY = yPos - thickness / 2 - pinRadius;
+            const minPinY = legsHeight + thickness + 3.0;
+            const maxPinY = legsHeight + cabH - thickness - 3.0;
+            const regulationOffsets = [-6.4, 0, 6.4]; // -64mm, posición base, +64mm
+            const zFrontPin = shelfZ + shelfDepth / 2 - Math.min(4.0, shelfDepth * 0.2);
+            const zBackPin = shelfZ - shelfDepth / 2 + Math.min(4.5, shelfDepth * 0.2);
+
             return (
                <group key={`shelf-${keySuffix}`}>
                   <Board position={[0, yPos, shelfZ]} args={[innerW, thickness, shelfDepth]} {...parseColor(cShelves, shelfMaterial, 'shelf')} assemblyPartKey={derivedShelfKey} />
-                  <AssemblyJoint position={[-innerW/2, yPos, shelfZ]} length={shelfDepth} axis="z" pointing="right" thickness={thickness} count={2} />
-                  <AssemblyJoint position={[innerW/2, yPos, shelfZ]} length={shelfDepth} axis="z" pointing="left" thickness={thickness} count={2} />
+                  {([-1, 1] as const).map((side) =>
+                     [zFrontPin, zBackPin].map((zPin, zIdx) =>
+                        regulationOffsets.map((dy) => {
+                           const holeY = pinY + dy;
+                           if (dy !== 0 && (holeY < minPinY || holeY > maxPinY)) return null;
+                           const pinKey = `${side < 0 ? 'L' : 'R'}-${zIdx}-${dy}`;
+                           if (dy === 0) {
+                              return (
+                                 <group key={`pin-${pinKey}`}>
+                                    {/* Pitón metálico niquelado Ø5mm insertado 9mm en lateral y apoyando bajo la repisa */}
+                                    <mesh
+                                       position={[side * (innerW / 2 + (pinEmbed - pinProtrude) / 2), holeY, zPin]}
+                                       rotation={[0, 0, Math.PI / 2]}
+                                    >
+                                       <cylinderGeometry args={[pinRadius, pinRadius, pinEmbed + pinProtrude, 12]} />
+                                       <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.25} />
+                                    </mesh>
+                                    {/* Retén / goma antiderrapante de apoyo bajo repisa */}
+                                    <mesh
+                                       position={[side * (innerW / 2 - 0.38), holeY, zPin]}
+                                       rotation={[0, 0, Math.PI / 2]}
+                                    >
+                                       <cylinderGeometry args={[0.34, 0.34, 0.65, 12]} />
+                                       <meshStandardMaterial color="#475569" roughness={0.65} />
+                                    </mesh>
+                                 </group>
+                              );
+                           }
+                           return (
+                              /* Perforación extra Ø5mm x 9mm en lateral para regulación ±64mm */
+                              <mesh
+                                 key={`hole-${pinKey}`}
+                                 position={[side * (innerW / 2 + pinEmbed / 2 - 0.02), holeY, zPin]}
+                                 rotation={[0, 0, Math.PI / 2]}
+                              >
+                                 <cylinderGeometry args={[pinRadius, pinRadius, pinEmbed, 10]} />
+                                 <meshStandardMaterial color="#1e293b" roughness={0.9} />
+                              </mesh>
+                           );
+                        })
+                     )
+                  )}
                </group>
             );
          };

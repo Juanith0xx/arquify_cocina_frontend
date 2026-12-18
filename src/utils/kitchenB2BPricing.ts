@@ -358,7 +358,10 @@ export function calculateKitchenDualQuote(
       const match = supplies.find((s) => s.id.includes('tarugo') || s.name.toLowerCase().includes('tarugo'));
       unitPrice = match ? getEffectiveSupplyPrice(match) : 35;
     } else if (itemLower.includes('soporte') && (itemLower.includes('repisa') || itemLower.includes('piton') || itemLower.includes('pitones'))) {
-      const match = supplies.find((s) => s.id.includes('repisa') || s.name.toLowerCase().includes('repisa'));
+      const match =
+        supplies.find((s) => s.id === 'soportes-repisa-5mm') ||
+        supplies.find((s) => s.id.includes('soporte') && s.id.includes('repisa')) ||
+        supplies.find((s) => s.name.toLowerCase().includes('soporte') && s.name.toLowerCase().includes('repisa') && !s.name.toLowerCase().includes('pelícano') && !s.name.toLowerCase().includes('cristal'));
       unitPrice = match ? getEffectiveSupplyPrice(match) : 45;
     } else if (itemLower.includes('clip') || itemLower.includes('pinza')) {
       const match = supplies.find((s) => s.id.includes('clip') || s.name.toLowerCase().includes('clip'));

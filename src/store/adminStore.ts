@@ -647,12 +647,12 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     category: 'herrajes',
     name: 'Soportes de Repisa Niquelados Ø5mm (Pitones con Retén/Goma)',
     code: 'HER-SOPORTE-REPISA-5',
-    spec: 'Pitón metálico niquelado Ø5mm con goma antiderrapante para repisas interiores',
+    spec: 'Pitón metálico niquelado Ø5mm con retén/goma antiderrapante (4 unid./repisa, regulación lateral ±64mm)',
     unit: 'Unid.',
     priceClp: 45,
     supplier: 'Häfele / Provelcar',
     stockRef: 4000,
-    notes: 'Soporte y regulación de repisas móviles'
+    notes: 'Soporte regulable de repisas (perforaciones Ø5mm base + extra ±64mm)'
   },
   {
     id: 'tornillo-35x16',

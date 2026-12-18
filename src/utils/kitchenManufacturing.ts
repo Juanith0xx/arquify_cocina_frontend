@@ -3116,9 +3116,9 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
         });
     }
 
-    // Soportes de Repisa Interior (Pitones Niquelados Ø5mm)
+    // Soportes de Repisa Interior (Pitones Niquelados Ø5mm, 4 unid. por repisa regulable)
     const totalShelvesCount = allParts
-        .filter(p => p.name.startsWith('Repisa'))
+        .filter(p => p.name.startsWith('Repisa') && !p.name.toLowerCase().includes('botellero'))
         .reduce((sum, p) => sum + p.qty, 0);
 
     if (totalShelvesCount > 0) {
@@ -3127,7 +3127,7 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
             Item: 'Soportes de Repisa Niquelados Ø5mm (Pitones con Retén/Goma)',
             Cantidad: totalShelvesCount * 4,
             Unidad: 'Unidades',
-            Detalles: `Montaje y fijación regulable de repisas interiores (${totalShelvesCount} repisas x 4 soportes)`
+            Detalles: `Montaje y fijación regulable de repisas (${totalShelvesCount} repisas x 4 soportes Ø5mm; perforación lateral ±64mm)`
         });
     }
 

@@ -14,6 +14,10 @@ import {
   computeDurolacBackRailCenterYsMm,
   isCabinetDurolacBack,
 } from './minifixSystemRules';
+import {
+  isCabinetWithDoors,
+  getResolvedCabinetShelfElevations,
+} from './kitchenManufacturing';
 
 export interface CncDrill {
   id: string;
@@ -390,6 +394,69 @@ export function calculateCncMachiningForPart(
               label: hardwareBrand === 'Hafele' ? 'Guía Häfele Matrix Runner Ø5' : 'Guía Corredera Oculta Ø5'
             });
           }
+        });
+      }
+    }
+
+    // 1.45 Perforaciones para Soportes de Repisa Regulables (Pitones Ø5mm + Regulación ±64mm)
+    if (cab && cab.type !== 'decoration' && !cab.variant?.startsWith('deco_') && !cab.variant?.includes('wine_rack')) {
+      const shelfElevationsCm = isCabinetWithDoors(cab)
+        ? getResolvedCabinetShelfElevations(cab, th / 10)
+        : (cab.variant === 'wall_open' || (cab.type === 'wall' && cab.variant === 'open'))
+          ? [(pl / 10) * 0.33, (pl / 10) * 0.66]
+          : cab.variant === 'tall_inner_drawers'
+            ? [115, 150, 180].filter((h) => h < pl / 10 - 5)
+            : (cab.variant === 'wall_lift_up' && pl / 10 > 50)
+              ? [(pl / 10) / 2]
+              : (cab.variant === 'wall_microwave_niche' && (pl / 10 - 38) > 45)
+                ? [38 + (pl / 10 - 38) / 2]
+                : (cab.variant === 'wall_hood_new_flow' && (pl / 10 - 17.6) > 40)
+                  ? [17.6 + (pl / 10 - 17.6) / 2]
+                  : [];
+
+      if (shelfElevationsCm.length > 0) {
+        const xFrontPin = pw - 37;
+        const xRearPin = isMelamineBackCabinet
+          ? Math.max(50, Math.round(computeMelamineBackBoltAxisXMm(th, resolvedBackThickMm) + 24))
+          : 50;
+        const pinXs = xFrontPin - xRearPin >= 60 ? [xRearPin, xFrontPin] : [Math.round(pw / 2)];
+        const pinDepth = Math.min(9, Math.max(6, th - 4));
+        const emittedPinKeys = new Set<string>();
+        const regOffsets = [
+          { dy: -64, tag: 'down64', desc: '-64mm Regulación' },
+          { dy: 0, tag: 'base', desc: 'Posición Base' },
+          { dy: 64, tag: 'up64', desc: '+64mm Regulación' },
+        ];
+
+        shelfElevationsCm.forEach((elevCm, sIdx) => {
+          const yCenter = Math.round(elevCm * 10 - th / 2 - 2.5);
+          regOffsets.forEach(({ dy, tag, desc }) => {
+            const yPin = yCenter + dy;
+            if (yPin < th + 25 || yPin > pl - th - 25) return;
+            pinXs.forEach((xPos, xIdx) => {
+              if (xPos < 15 || xPos > pw - 15) return;
+              const dupKey = `${xPos}:${yPin}`;
+              if (emittedPinKeys.has(dupKey)) return;
+              const collidesExisting = drills.some(
+                (d) =>
+                  d.face === 'face_A' &&
+                  Math.abs(d.x - xPos) < 10 &&
+                  Math.abs(d.y - yPin) < 14
+              );
+              if (collidesExisting) return;
+              emittedPinKeys.add(dupKey);
+              drills.push({
+                id: `dr-shelf-pin-${sIdx}-${tag}-${xIdx}`,
+                type: 'shelf_pin_5',
+                face: 'face_A',
+                x: xPos,
+                y: yPin,
+                diameter: 5,
+                depth: pinDepth,
+                label: `Soporte Repisa Ø5mm (${desc})`,
+              });
+            });
+          });
         });
       }
     }

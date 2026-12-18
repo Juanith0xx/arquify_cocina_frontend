@@ -712,7 +712,8 @@ export function KitchenBlueprint({
     const isPiso = part.name.includes("Piso") || (part.name.includes("Base") && !part.name.includes("Soporte Horno") && !part.name.includes("Puerta"));
     const isTecho = (part.name.includes("Techo") || isFullTopCover) && !isBackRail && !isFrontTopRail;
     const isBarraAmarre = isBackRail || isFrontTopRail || part.name.includes("Barra") || part.name.includes("Amarre");
-    const isRepisa = part.name.includes("Repisa") || part.name.includes("Divisor");
+    const isDivisorFijo = part.name.includes("Divisor") || partNameLower.includes("botellero");
+    const isRepisa = part.name.includes("Repisa") && !isDivisorFijo;
     const isPuerta = part.name.includes("Puerta");
     const isPanelCiego = partNameLower.includes("panel ciego");
     const isLateralCajon = part.name.includes("Lateral Cajón");
@@ -1235,24 +1236,32 @@ export function KitchenBlueprint({
               </g>
             )}
 
-            {/* Perforaciones para Soportes de Repisas Regulables (Pitones Ø5mm) con Evasión Anti-Colisión */}
+            {/* Perforaciones para Soportes de Repisas Regulables (Pitones Ø5mm + Regulación ±64mm) con Evasión Anti-Colisión */}
             {isCabinetWithDoors(cab) && (() => {
               const shelfElevations = getResolvedCabinetShelfElevations(cab, state.thickness);
               if (!shelfElevations || shelfElevations.length === 0) return null;
 
               const xFrontHole = 37;
               const xRearHole = Math.max(xFrontHole + 120, pw - 50);
+              const holeR = Math.max(4.5, Math.round(vMax * 0.012));
 
               return (
                 <g key="shelf-support-drilling">
                   {shelfElevations.map((elev, sIdx) => {
-                    const elevMm = Math.round(elev * 10);
-                    const yHole = pl - elevMm;
+                    const pinElevMm = Math.round(elev * 10 - partThickMm / 2 - 2.5);
+                    const yHole = pl - pinElevMm;
                     if (yHole <= 30 || yHole >= pl - 30) return null;
+
+                    const yUp = yHole - 64; // +64mm arriba en mueble
+                    const yDown = yHole + 64; // -64mm abajo en mueble
+                    const hasUp = yUp > 30 && yUp < pl - 30;
+                    const hasDown = yDown > 30 && yDown < pl - 30;
+                    const activeExtraCount = (hasUp ? 1 : 0) + (hasDown ? 1 : 0);
+                    const totalRows = 1 + activeExtraCount;
 
                     return (
                       <g key={`shelf-hole-${sIdx}`}>
-                        {/* Línea de eje horizontal de apoyo */}
+                        {/* Línea de eje horizontal de apoyo base */}
                         <line 
                           x1={xFrontHole - 12} 
                           y1={yHole} 
@@ -1263,11 +1272,35 @@ export function KitchenBlueprint({
                           strokeDasharray="4,2" 
                         />
 
-                        {/* Perforación Frontal Ø5 */}
+                        {/* Guías verticales de regulación ±64mm en ambos ejes */}
+                        {(hasUp || hasDown) && (
+                          <>
+                            <line
+                              x1={xFrontHole}
+                              y1={hasUp ? yUp : yHole}
+                              x2={xFrontHole}
+                              y2={hasDown ? yDown : yHole}
+                              stroke="#38bdf8"
+                              strokeWidth={strokeThin * 0.65}
+                              strokeDasharray="3,3"
+                            />
+                            <line
+                              x1={xRearHole}
+                              y1={hasUp ? yUp : yHole}
+                              x2={xRearHole}
+                              y2={hasDown ? yDown : yHole}
+                              stroke="#38bdf8"
+                              strokeWidth={strokeThin * 0.65}
+                              strokeDasharray="3,3"
+                            />
+                          </>
+                        )}
+
+                        {/* Perforación Frontal Base Ø5 (Soporte activo) */}
                         <circle 
                           cx={xFrontHole} 
                           cy={yHole} 
-                          r={Math.max(4.5, Math.round(vMax * 0.012))} 
+                          r={holeR} 
                           fill="#0284c7" 
                           stroke="#0369a1" 
                           strokeWidth={strokeThin} 
@@ -1275,17 +1308,42 @@ export function KitchenBlueprint({
                         <line x1={xFrontHole - 5} y1={yHole} x2={xFrontHole + 5} y2={yHole} stroke="#ffffff" strokeWidth={strokeThin} />
                         <line x1={xFrontHole} y1={yHole - 5} x2={xFrontHole} y2={yHole + 5} stroke="#ffffff" strokeWidth={strokeThin} />
 
-                        {/* Perforación Trasera Ø5 */}
+                        {/* Perforación Trasera Base Ø5 (Soporte activo) */}
                         <circle 
                           cx={xRearHole} 
                           cy={yHole} 
-                          r={Math.max(4.5, Math.round(vMax * 0.012))} 
+                          r={holeR} 
                           fill="#0284c7" 
                           stroke="#0369a1" 
                           strokeWidth={strokeThin} 
                         />
                         <line x1={xRearHole - 5} y1={yHole} x2={xRearHole + 5} y2={yHole} stroke="#ffffff" strokeWidth={strokeThin} />
                         <line x1={xRearHole} y1={yHole - 5} x2={xRearHole} y2={yHole + 5} stroke="#ffffff" strokeWidth={strokeThin} />
+
+                        {/* Perforaciones extra +64mm arriba y -64mm abajo */}
+                        {[
+                          ...(hasUp ? [{ yPos: yUp, tag: 'up64' }] : []),
+                          ...(hasDown ? [{ yPos: yDown, tag: 'down64' }] : []),
+                        ].map(({ yPos, tag }) => (
+                          <g key={`shelf-extra-${sIdx}-${tag}`}>
+                            <circle
+                              cx={xFrontHole}
+                              cy={yPos}
+                              r={holeR * 0.85}
+                              fill="#e0f2fe"
+                              stroke="#0284c7"
+                              strokeWidth={strokeThin}
+                            />
+                            <circle
+                              cx={xRearHole}
+                              cy={yPos}
+                              r={holeR * 0.85}
+                              fill="#e0f2fe"
+                              stroke="#0284c7"
+                              strokeWidth={strokeThin}
+                            />
+                          </g>
+                        ))}
 
                         {/* Etiqueta Técnica de Mecanizado */}
                         <text 
@@ -1303,8 +1361,8 @@ export function KitchenBlueprint({
                           textRendering="geometricPrecision"
                         >
                           {isCabinetWithSplitDoors(cab) 
-                            ? (elevMm <= 700 ? `2x Ø5 SOP. REPISA INF (H=${elevMm})` : `2x Ø5 SOP. REPISA SUP (H=${elevMm})`)
-                            : `2x Ø5 SOPORTE REPISA (H=${elevMm})`}
+                            ? (pinElevMm <= 700 ? `${totalRows}x2 Ø5 SOP. REPISA INF (H=${pinElevMm} ±64)` : `${totalRows}x2 Ø5 SOP. REPISA SUP (H=${pinElevMm} ±64)`)
+                            : `${totalRows}x2 Ø5 SOPORTE REPISA (H=${pinElevMm} ±64)`}
                         </text>
                       </g>
                     );
@@ -1315,8 +1373,8 @@ export function KitchenBlueprint({
           </g>
         )}
 
-        {/* Perforaciones en Piso / Techo / Barra de Amarre / Repisa */}
-        {(isPiso || isTecho || isBarraAmarre || isRepisa) && (
+        {/* Perforaciones en Piso / Techo / Barra de Amarre / Divisor Fijo (Repisas regulables van sobre soportes Ø5mm, sin Minifix) */}
+        {(isPiso || isTecho || isBarraAmarre || isDivisorFijo) && (
           <g key="machining-horizontal">
             {isMinifix ? (() => {
               const mfBoxR = Math.min(16, Math.max(7, Math.round(vMax * 0.015)));
@@ -1333,7 +1391,7 @@ export function KitchenBlueprint({
               const lastX = mappedPts[mappedPts.length - 1]?.xSvg;
               const firstMinifixX = mappedPts.find(pt => pt.kind === 'minifix')?.xSvg ?? firstX;
 
-              const showMelamineBackMirror = isMelamineBackCab && (isPiso || isTecho) && !isBarraAmarre && !isRepisa;
+              const showMelamineBackMirror = isMelamineBackCab && (isPiso || isTecho) && !isBarraAmarre && !isRepisa && !isDivisorFijo;
               const backAxisFromBack = computeMelamineBackBoltAxisXMm(partThickMm, resolvedBackThickMm);
               const xBackSvg = pw - backAxisFromBack;
               const backHorizLayout = showMelamineBackMirror ? computeEdgeMinifixLayout(pl, 'dowel_outer') : null;
