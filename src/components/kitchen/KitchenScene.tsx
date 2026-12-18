@@ -2393,6 +2393,10 @@ export function KitchenScene({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cameraBridgeRef = useRef<THREE.Camera | null>(null);
   const multiSelectMode = useKitchenStore((s) => s.multiSelectMode);
+  const hasMultiSelection = useKitchenStore((s) => s.selectedCabinetIds.length > 0);
+  const isDraggingMultiSelected = useKitchenStore(
+    (s) => Boolean(s.draggingCabinetId && s.selectedCabinetIds.includes(s.draggingCabinetId))
+  );
   const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
   const handleMarqueePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2522,11 +2526,21 @@ export function KitchenScene({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     window.addEventListener('pointerup', handleUp);
   };
 
+  const containerCursorClass = !multiSelectMode
+    ? ''
+    : marqueeRect
+      ? 'cursor-crosshair'
+      : isDraggingMultiSelected
+        ? 'cursor-grabbing'
+        : hasMultiSelection
+          ? 'cursor-grab'
+          : 'cursor-crosshair';
+
   return (
     <div
       ref={containerRef}
       onPointerDown={handleMarqueePointerDown}
-      className={`relative w-full h-full select-none ${multiSelectMode ? 'cursor-crosshair' : ''}`}
+      className={`relative w-full h-full select-none ${containerCursorClass}`}
     >
       <Canvas 
         shadows={{ type: THREE.PCFSoftShadowMap }}
