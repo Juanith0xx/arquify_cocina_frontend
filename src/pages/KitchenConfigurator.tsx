@@ -245,7 +245,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       currentCabinets,
       effectiveWalls,
       state.roomConfig?.vertices,
-      state.architecturalElements
+      state.architecturalElements,
+      state.spaceDecoration?.wallDecorations,
+      useAdminStore.getState().textures
     );
 
     const effectiveType = placement.dockedAsPeninsula ? 'island' : specs.type;
@@ -6321,6 +6323,9 @@ function MultiSelectBatchPanel({
     let effDx = dx;
     let effDz = dz;
 
+    const wallDecorations = useKitchenStore.getState().spaceDecoration?.wallDecorations;
+    const adminTextures = useAdminStore.getState().textures;
+
     if (groupMoveConstraint.mode === 'wall_axis') {
       const { uX, uZ } = groupMoveConstraint;
       let effSlide = dx * uX + dz * uZ;
@@ -6342,7 +6347,9 @@ function MultiSelectBatchPanel({
           cab.height,
           effectiveWalls,
           roomPoly,
-          architecturalElements
+          architecturalElements,
+          wallDecorations,
+          adminTextures
         );
         const tanCorrection = (clampedPos[0] - candPos[0]) * uX + (clampedPos[2] - candPos[2]) * uZ;
         effSlide += tanCorrection;
@@ -6364,7 +6371,9 @@ function MultiSelectBatchPanel({
           cab.height,
           effectiveWalls,
           roomPoly,
-          architecturalElements
+          architecturalElements,
+          wallDecorations,
+          adminTextures
         );
         effDx += clampedPos[0] - candPos[0];
         effDz += clampedPos[2] - candPos[2];
@@ -6399,7 +6408,9 @@ function MultiSelectBatchPanel({
           cab.height,
           effectiveWalls,
           roomPoly,
-          architecturalElements
+          architecturalElements,
+          wallDecorations,
+          adminTextures
         );
         const startOffset = Math.hypot(startClamped[0] - cab.position[0], startClamped[2] - cab.position[2]);
         const verifyClamped = constrainInsideRoomAndWalls(
@@ -6410,7 +6421,9 @@ function MultiSelectBatchPanel({
           cab.height,
           effectiveWalls,
           roomPoly,
-          architecturalElements
+          architecturalElements,
+          wallDecorations,
+          adminTextures
         );
         const nextOffset = Math.hypot(verifyClamped[0] - nextPos[0], verifyClamped[2] - nextPos[2]);
         if (nextOffset > Math.max(1.0, startOffset + 0.5)) {

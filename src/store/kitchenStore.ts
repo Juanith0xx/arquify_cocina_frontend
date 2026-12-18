@@ -13,7 +13,9 @@ import {
   getCabinetBox2D,
   checkOBBCollision,
   detectPeninsulaWings,
-  getPeninsulaConnectorFrame
+  getPeninsulaConnectorFrame,
+  getWallCladdingOffsetForSpan,
+  adjustCabinetsForWallDecoration
 } from '../utils/kitchenCollision';
 import {
   findConflictingOpenElements,
@@ -1261,15 +1263,35 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   },
 
   setWallDecoration: (wallId: string, item: WallDecorationItem) => {
-    set((state) => ({
-      spaceDecoration: {
-        ...state.spaceDecoration,
-        wallDecorations: {
-          ...state.spaceDecoration.wallDecorations,
-          [wallId]: item,
-        }
-      }
-    }));
+    set((state) => {
+      const prevWallDecorations = state.spaceDecoration.wallDecorations;
+      const nextWallDecorations = {
+        ...prevWallDecorations,
+        [wallId]: item,
+      };
+      const effectiveWalls =
+        state.walls && state.walls.length > 0
+          ? state.walls
+          : state.roomConfig?.vertices && state.roomConfig.vertices.length >= 3
+            ? generateWallsFromRoom(state.roomConfig)
+            : [];
+      const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
+      const nextCabinets = adjustCabinetsForWallDecoration(
+        state.cabinets,
+        effectiveWalls,
+        roomPoly,
+        state.architecturalElements,
+        prevWallDecorations,
+        nextWallDecorations
+      );
+      return {
+        spaceDecoration: {
+          ...state.spaceDecoration,
+          wallDecorations: nextWallDecorations,
+        },
+        cabinets: nextCabinets,
+      };
+    });
   },
 
   setFloorZoneDecoration: (zoneId: string, item: Partial<FloorZoneDecoration>) => {
@@ -1472,7 +1494,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         cabinet.height,
         walls,
         roomPoly,
-        state.architecturalElements
+        state.architecturalElements,
+        state.spaceDecoration?.wallDecorations
       );
       const newCabList = [...state.cabinets, { ...cabinet, width: finalWidth, position: constrainedPos }];
       for (const cab of newCabList) {
@@ -1526,7 +1549,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           targetCab.height,
           effectiveWalls,
           roomPoly,
-          state.architecturalElements
+          state.architecturalElements,
+          state.spaceDecoration?.wallDecorations
         );
         const valid = isCandidateValid(
           {
@@ -1541,7 +1565,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           effectiveWalls,
           null,
           roomPoly,
-          state.architecturalElements
+          state.architecturalElements,
+          state.spaceDecoration?.wallDecorations
         );
         return valid ? { position: constrained, rotation: candidateRot } : null;
       };
@@ -1577,7 +1602,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           state.cabinets,
           effectiveWalls,
           state.roomConfig?.vertices || [],
-          state.architecturalElements
+          state.architecturalElements,
+          state.spaceDecoration?.wallDecorations
         );
         chosen = tryPlacement(smart.position, smart.rotation);
       }
@@ -1599,7 +1625,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             targetCab.height,
             effectiveWalls,
             roomPoly,
-            state.architecturalElements
+            state.architecturalElements,
+            state.spaceDecoration?.wallDecorations
           ),
           rotation: rot,
         };
@@ -1841,7 +1868,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             c.height,
             effectiveWalls,
             roomPoly,
-            state.architecturalElements
+            state.architecturalElements,
+            state.spaceDecoration?.wallDecorations
           ),
         };
       });
@@ -1901,6 +1929,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           let bestS = 0;
           let bestNormal: [number, number] = [0, 1];
           let bestWallLen = 0;
+          let bestDir = 1;
 
           const cabSin = Math.sin(c.rotation || 0);
           const cabCos = Math.cos(c.rotation || 0);
@@ -1940,13 +1969,23 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
                 bestS = sClamped;
                 bestNormal = [curNX, curNZ];
                 bestWallLen = wallLen;
+                bestDir = dir;
               }
             }
           }
 
           if (bestWall && bestDist < 120) {
             const wallThickness = bestWall.thickness || state.roomConfig?.wallThickness || 20;
-            const flushDist = wallThickness / 2 + c.depth / 2;
+            const claddingOffset = getWallCladdingOffsetForSpan(
+              bestWall,
+              bestS - c.width / 2,
+              bestS + c.width / 2,
+              state.spaceDecoration?.wallDecorations,
+              roomPoly,
+              undefined,
+              bestDir
+            );
+            const flushDist = wallThickness / 2 + claddingOffset + c.depth / 2;
             const uX = (bestWall.end[0] - bestWall.start[0]) / bestWallLen;
             const uZ = (bestWall.end[1] - bestWall.start[1]) / bestWallLen;
             const newX = bestWall.start[0] + bestS * uX + flushDist * bestNormal[0];
@@ -1987,7 +2026,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           c.height,
           effectiveWalls,
           roomPoly,
-          state.architecturalElements
+          state.architecturalElements,
+          state.spaceDecoration?.wallDecorations
         ),
       }));
 
@@ -2179,6 +2219,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           let bestS = 0;
           let bestNormal: [number, number] = [0, 1];
           let bestWallLen = 0;
+          let bestDir = 1;
           let alreadyFlush = false;
 
           const cabSin = Math.sin(c.rotation || 0);
@@ -2200,7 +2241,6 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
             const isInteriorWall = Boolean(w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id)));
             const candidateDirs = isInteriorWall ? [1, -1] : [1];
             const wallThick = w.thickness || state.roomConfig?.wallThickness || 20;
-            const expectedFlush = wallThick / 2 + c.depth / 2;
 
             const s = (c.position[0] - x1) * uX + (c.position[2] - z1) * uZ;
             const sClamped = Math.max(c.width / 2 + 0.5, Math.min(wallLen - c.width / 2 - 0.5, s));
@@ -2216,6 +2256,16 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
               if (updates.depth !== undefined && dot <= 0.7) {
                 continue;
               }
+              const dirCladOffset = getWallCladdingOffsetForSpan(
+                w,
+                sClamped - c.width / 2,
+                sClamped + c.width / 2,
+                state.spaceDecoration?.wallDecorations,
+                roomPoly,
+                undefined,
+                dir
+              );
+              const expectedFlush = wallThick / 2 + dirCladOffset + c.depth / 2;
               const normDist = (c.position[0] - x1) * curNX + (c.position[2] - z1) * curNZ;
               if (
                 updates.depth === undefined &&
@@ -2235,13 +2285,23 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
                 bestS = sClamped;
                 bestNormal = [curNX, curNZ];
                 bestWallLen = wallLen;
+                bestDir = dir;
               }
             }
           }
 
           if (!alreadyFlush && bestWall && bestDist < 120) {
             const wallThickness = bestWall.thickness || state.roomConfig?.wallThickness || 20;
-            const flushDist = wallThickness / 2 + c.depth / 2;
+            const claddingOffset = getWallCladdingOffsetForSpan(
+              bestWall,
+              bestS - c.width / 2,
+              bestS + c.width / 2,
+              state.spaceDecoration?.wallDecorations,
+              roomPoly,
+              undefined,
+              bestDir
+            );
+            const flushDist = wallThickness / 2 + claddingOffset + c.depth / 2;
             const uX = (bestWall.end[0] - bestWall.start[0]) / bestWallLen;
             const uZ = (bestWall.end[1] - bestWall.start[1]) / bestWallLen;
             const newX = bestWall.start[0] + bestS * uX + flushDist * bestNormal[0];
@@ -2284,7 +2344,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
           c.height,
           effectiveWalls,
           roomPoly,
-          state.architecturalElements
+          state.architecturalElements,
+          state.spaceDecoration?.wallDecorations
         ),
       }));
       return { history, cabinets: clamped, countertopConfig: nextCountertopConfig };
@@ -2930,7 +2991,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         state.cabinets,
         state.walls,
         state.roomConfig?.vertices,
-        state.architecturalElements
+        state.architecturalElements,
+        state.spaceDecoration?.wallDecorations
       );
 
       const newCabinet: CabinetType = {
@@ -3017,7 +3079,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         state.cabinets,
         state.walls,
         state.roomConfig?.vertices,
-        state.architecturalElements
+        state.architecturalElements,
+        state.spaceDecoration?.wallDecorations
       );
 
       const newCabinet: CabinetType = {

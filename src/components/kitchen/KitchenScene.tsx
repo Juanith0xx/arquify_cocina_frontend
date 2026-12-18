@@ -11,6 +11,7 @@ try {
   // Ignorar en entornos sin soporte de workers
 }
 import { useKitchenStore } from '../../store/kitchenStore';
+import { useAdminStore } from '../../store/adminStore';
 import { useStore } from '../../store';
 import { Wall } from './Wall';
 import { Cabinet } from './Cabinet';
@@ -1152,6 +1153,9 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                 let effDeltaX = rawDeltaX;
                 let effDeltaZ = rawDeltaZ;
 
+                const wallDecorations = useKitchenStore.getState().spaceDecoration?.wallDecorations;
+                const adminTextures = useAdminStore.getState().textures;
+
                 if (wallAxisMode === 'wall_axis') {
                    // Proyectar estrictamente sobre el eje tangente del muro (impide despegar muebles base/muro hacia el centro)
                    let effSlide = rawDeltaX * wallUX + rawDeltaZ * wallUZ;
@@ -1170,7 +1174,9 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                          gc.height,
                          effectiveWalls,
                          roomPoly,
-                         architecturalElements
+                         architecturalElements,
+                         wallDecorations,
+                         adminTextures
                       );
                       const tanCorrection = (clampedPos[0] - candPos[0]) * wallUX + (clampedPos[2] - candPos[2]) * wallUZ;
                       effSlide += tanCorrection;
@@ -1190,7 +1196,9 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                          gc.height,
                          effectiveWalls,
                          roomPoly,
-                         architecturalElements
+                         architecturalElements,
+                         wallDecorations,
+                         adminTextures
                       );
                       effDeltaX += clampedPos[0] - candPos[0];
                       effDeltaZ += clampedPos[2] - candPos[2];
@@ -1225,7 +1233,9 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                          gc.height,
                          effectiveWalls,
                          roomPoly,
-                         architecturalElements
+                         architecturalElements,
+                         wallDecorations,
+                         adminTextures
                       );
                       const startOffset = Math.hypot(startClamped[0] - sp[0], startClamped[2] - sp[2]);
                       const verifyClamped = constrainInsideRoomAndWalls(
@@ -1236,7 +1246,9 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                          gc.height,
                          effectiveWalls,
                          roomPoly,
-                         architecturalElements
+                         architecturalElements,
+                         wallDecorations,
+                         adminTextures
                       );
                       const nextOffset = Math.hypot(verifyClamped[0] - nextPos[0], verifyClamped[2] - nextPos[2]);
                       if (nextOffset > Math.max(1.0, startOffset + 0.5)) {
@@ -1315,6 +1327,8 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                 walls: effectiveWalls,
                 roomVertices: roomConfig?.vertices,
                 architecturalElements,
+                wallDecorations: useKitchenStore.getState().spaceDecoration?.wallDecorations,
+                adminTextures: useAdminStore.getState().textures,
              });
 
              if (!result.isColliding) {
@@ -1838,6 +1852,8 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
            walls: effectiveWalls,
            roomVertices: roomConfig?.vertices,
            architecturalElements,
+           wallDecorations: useKitchenStore.getState().spaceDecoration?.wallDecorations,
+           adminTextures: useAdminStore.getState().textures,
          });
 
          setGhostCabinet({ pos: result.position, rot: result.rotation, isColliding: result.isColliding });
@@ -1927,6 +1943,8 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
         walls: effectiveWalls,
         roomVertices: roomConfig?.vertices,
         architecturalElements,
+        wallDecorations: useKitchenStore.getState().spaceDecoration?.wallDecorations,
+        adminTextures: useAdminStore.getState().textures,
       });
 
       setGhostCabinet({ pos: result.position, rot: result.rotation, isColliding: result.isColliding });

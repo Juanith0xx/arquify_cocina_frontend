@@ -1,4 +1,234 @@
-import { CabinetType, ArchitecturalElement } from '../store/kitchenStore';
+import { CabinetType, ArchitecturalElement, WallDecorationItem } from '../store/kitchenStore';
+import { resolveRibbedCladdingSpec, CustomTextureLike } from './ribbedCladdingTextures';
+
+export interface WallCladdingSpan {
+  wallId: string;
+  sMin: number;
+  sMax: number;
+  offsetCm: number;
+}
+
+function findWallDecorationForWall(
+  wallId?: string,
+  wallDecorations?: Record<string, WallDecorationItem>
+): WallDecorationItem | undefined {
+  if (!wallId || !wallDecorations) return undefined;
+  if (wallDecorations[wallId]) {
+    return wallDecorations[wallId];
+  }
+  const idMatch = wallId.match(/wall_v?_?(\d+)/i) || wallId.match(/\d+/);
+  if (idMatch) {
+    const idx = idMatch[1] || idMatch[0];
+    for (const [key, val] of Object.entries(wallDecorations)) {
+      const keyMatch = key.match(/wall_v?_?(\d+)/i) || key.match(/\d+/);
+      if (keyMatch && (keyMatch[1] || keyMatch[0]) === idx) {
+        return val;
+      }
+    }
+  }
+  return undefined;
+}
+
+function resolveWallCladdingThicknessMm(
+  wallDeco?: WallDecorationItem,
+  adminTextures?: CustomTextureLike[]
+): number {
+  if (!wallDeco) return 0;
+  const spec = resolveRibbedCladdingSpec(
+    wallDeco.textureId || wallDeco.supplyId || wallDeco.imageUrl,
+    adminTextures
+  );
+  if (spec) return spec.thicknessMm;
+  if (wallDeco.finishType === 'revestimiento') {
+    const combined = `${wallDeco.supplyName || ''} ${wallDeco.textureId || ''} ${wallDeco.supplyId || ''}`.toLowerCase();
+    if (combined.includes('ripado')) {
+      return combined.includes('micro') ? 12 : 15;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Calcula el tramo longitudinal [sMin, sMax] y el espesor sobresaliente (cm) del revestimiento
+ * volumétrico (ej. ripado/micro ripado) sobre la cara interior (+inwardNormal) de un muro.
+ * Replica exactamente la geometría renderizada por Wall.tsx.
+ */
+export function getWallCladdingSpan(
+  wall: { id?: string; start: [number, number]; end: [number, number]; thickness?: number },
+  wallDecorations?: Record<string, WallDecorationItem>,
+  roomPoly: [number, number][] = [],
+  adminTextures?: CustomTextureLike[]
+): WallCladdingSpan | null {
+  if (!wall?.id || !wallDecorations) return null;
+  const wallDeco = findWallDecorationForWall(wall.id, wallDecorations);
+  const thicknessMm = resolveWallCladdingThicknessMm(wallDeco, adminTextures);
+  if (thicknessMm <= 0 || !wallDeco) return null;
+
+  const [x1, z1] = wall.start;
+  const [x2, z2] = wall.end;
+  const wallLen = Math.hypot(x2 - x1, z2 - z1);
+  if (wallLen < 1) return null;
+
+  const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+  const inwardSign = (-(z2 - z1) * nX + (x2 - x1) * nZ) >= 0 ? 1 : -1;
+  const panelThickCm = Math.max(0.8, thicknessMm / 10);
+  const offsetCm = Math.round((panelThickCm + 0.05) * 100) / 100;
+
+  const isPartial = wallDeco.coverageMode === 'partial';
+  const coverWidthCm = isPartial
+    ? Math.max(10, Math.min(wallLen, wallDeco.sectionWidthCm ?? wallLen))
+    : wallLen;
+  const maxOffsetCm = Math.max(0, wallLen - coverWidthCm);
+  const offsetFromLeft = isPartial
+    ? Math.max(0, Math.min(maxOffsetCm, wallDeco.sectionOffsetCm ?? 0))
+    : 0;
+
+  const sMin = inwardSign >= 0 ? offsetFromLeft : wallLen - offsetFromLeft - coverWidthCm;
+  const sMax = sMin + coverWidthCm;
+
+  return {
+    wallId: wall.id,
+    sMin,
+    sMax,
+    offsetCm,
+  };
+}
+
+/**
+ * Devuelve el espesor físico sobresaliente (cm) del revestimiento de un muro en el tramo [sStart, sEnd].
+ * Retorna 0 si el tramo no intersecta el revestimiento (tolerancia de 2 mm en bordes) o en cara trasera de tabique.
+ */
+export function getWallCladdingOffsetForSpan(
+  wall: { id?: string; start: [number, number]; end: [number, number]; thickness?: number },
+  sStart: number,
+  sEnd: number,
+  wallDecorations?: Record<string, WallDecorationItem>,
+  roomPoly: [number, number][] = [],
+  adminTextures?: CustomTextureLike[],
+  normalDir: number = 1
+): number {
+  if (normalDir < 0) return 0;
+  const span = getWallCladdingSpan(wall, wallDecorations, roomPoly, adminTextures);
+  if (!span) return 0;
+  const lo = Math.min(sStart, sEnd);
+  const hi = Math.max(sStart, sEnd);
+  const overlap = Math.min(hi, span.sMax) - Math.max(lo, span.sMin);
+  return overlap > 0.2 ? span.offsetCm : 0;
+}
+
+function getWallCladdingBox2D(
+  wall: { id?: string; start: [number, number]; end: [number, number]; thickness?: number; height?: number },
+  span: WallCladdingSpan,
+  roomPoly: [number, number][] = []
+): Box2D | null {
+  const [x1, z1] = wall.start;
+  const [x2, z2] = wall.end;
+  const wallLen = Math.hypot(x2 - x1, z2 - z1);
+  if (wallLen < 1) return null;
+  const uX = (x2 - x1) / wallLen;
+  const uZ = (z2 - z1) / wallLen;
+  const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+  const wallThick = wall.thickness || 20;
+  const spanLen = span.sMax - span.sMin;
+  if (spanLen <= 0.1) return null;
+
+  const sMid = (span.sMin + span.sMax) / 2;
+  const nMid = wallThick / 2 + span.offsetCm / 2;
+  const cx = x1 + sMid * uX + nMid * nX;
+  const cz = z1 + sMid * uZ + nMid * nZ;
+  const hs = spanLen / 2;
+  const hn = span.offsetCm / 2;
+
+  const corners: [number, number][] = [
+    [cx - hs * uX - hn * nX, cz - hs * uZ - hn * nZ],
+    [cx + hs * uX - hn * nX, cz + hs * uZ - hn * nZ],
+    [cx + hs * uX + hn * nX, cz + hs * uZ + hn * nZ],
+    [cx - hs * uX + hn * nX, cz - hs * uZ + hn * nZ],
+  ];
+
+  return {
+    corners,
+    center: [cx, cz],
+    axes: [
+      [uX, uZ],
+      [nX, nZ],
+    ],
+    width: spanLen,
+    depth: span.offsetCm,
+    rotation: Math.atan2(nX, nZ),
+    yMin: 0,
+    yMax: wall.height || 250,
+  };
+}
+
+/**
+ * Ajusta un candidato adosado a muro (ej. en snap flanco-a-flanco) para que su trasera apoye
+ * exactamente en la superficie real del muro (muro desnudo o revestimiento ripado según su tramo).
+ */
+function alignWallBackedCandidateToCladding(
+  candidatePos: [number, number, number],
+  rot: number,
+  cabWidth: number,
+  cabDepth: number,
+  walls: any[] = [],
+  roomPoly: [number, number][] = [],
+  wallDecorations?: Record<string, WallDecorationItem>,
+  adminTextures?: CustomTextureLike[]
+): [number, number, number] {
+  if (!wallDecorations || Object.keys(wallDecorations).length === 0 || !walls || walls.length === 0) {
+    return candidatePos;
+  }
+
+  const cabSin = Math.sin(rot);
+  const cabCos = Math.cos(rot);
+
+  for (const w of walls) {
+    const span = getWallCladdingSpan(w, wallDecorations, roomPoly, adminTextures);
+    if (!span) continue;
+
+    const [x1, z1] = w.start;
+    const [x2, z2] = w.end;
+    const wallLen = Math.hypot(x2 - x1, z2 - z1);
+    if (wallLen < 1) continue;
+
+    const uX = (x2 - x1) / wallLen;
+    const uZ = (z2 - z1) / wallLen;
+    const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+    if (nX * cabSin + nZ * cabCos <= 0.92) continue;
+
+    const s = (candidatePos[0] - x1) * uX + (candidatePos[2] - z1) * uZ;
+    if (s < -cabWidth / 2 || s > wallLen + cabWidth / 2) continue;
+
+    const wallThick = w.thickness || 20;
+    const normDist = (candidatePos[0] - x1) * nX + (candidatePos[2] - z1) * nZ;
+    const bareFlush = wallThick / 2 + cabDepth / 2;
+    const cladFlush = bareFlush + span.offsetCm;
+
+    // Solo intervenir si el candidato está apoyado contra este muro (ya sea a ras del muro o a ras del ripado)
+    if (normDist >= bareFlush - 2.0 && normDist <= cladFlush + 2.0) {
+      const targetOffset = getWallCladdingOffsetForSpan(
+        w,
+        s - cabWidth / 2,
+        s + cabWidth / 2,
+        wallDecorations,
+        roomPoly,
+        adminTextures,
+        1
+      );
+      const targetFlush = bareFlush + targetOffset;
+      const delta = targetFlush - normDist;
+      if (Math.abs(delta) > 0.02) {
+        return [
+          candidatePos[0] + delta * nX,
+          candidatePos[1],
+          candidatePos[2] + delta * nZ,
+        ];
+      }
+    }
+  }
+
+  return candidatePos;
+}
 
 export function isCornerBlindVariant(variant?: string): boolean {
   if (!variant) return false;
@@ -698,7 +928,9 @@ export function constrainInsideRoomAndWalls(
   cabHeight: number,
   walls: any[] = [],
   roomPoly: [number, number][] = [],
-  architecturalElements: ArchitecturalElement[] = []
+  architecturalElements: ArchitecturalElement[] = [],
+  wallDecorations?: Record<string, WallDecorationItem>,
+  adminTextures?: CustomTextureLike[]
 ): [number, number, number] {
   let [cx, cy, cz] = pos;
 
@@ -745,31 +977,62 @@ export function constrainInsideRoomAndWalls(
           }
         }
 
-        // Check if any corner penetrates THIS finite wall segment
+        const claddingSpan = getWallCladdingSpan(w, wallDecorations, roomPoly, adminTextures);
+        let cabCladdingOffset = 0;
+        if (claddingSpan) {
+          let cabSMin = Infinity;
+          let cabSMax = -Infinity;
+          for (const [px, pz] of box.corners) {
+            const sC = (px - x1) * uX + (pz - z1) * uZ;
+            if (sC < cabSMin) cabSMin = sC;
+            if (sC > cabSMax) cabSMax = sC;
+          }
+          if (Math.min(cabSMax, claddingSpan.sMax) - Math.max(cabSMin, claddingSpan.sMin) > 0.2) {
+            cabCladdingOffset = claddingSpan.offsetCm;
+          }
+        }
+
+        // Check if any corner penetrates THIS finite wall segment (or its physical cladding)
+        let maxPerimeterPush = 0;
+        let maxInteriorPosPush = 0;
+        let maxInteriorNegPush = 0;
         for (const [px, pz] of box.corners) {
           const s = (px - x1) * uX + (pz - z1) * uZ;
           // Only apply if the point is within this finite wall segment span
           if (s >= -2 && s <= wallLen + 2) {
             const distFromWallLine = (px - x1) * nX + (pz - z1) * nZ;
-            const requiredDist = thickness / 2;
 
             if (isInteriorWall) {
-              // Muro interior: sólo empujar si el vértice penetra físicamente dentro del espesor del tabique
+              // Muro interior: sólo empujar si el vértice penetra físicamente dentro del espesor del tabique o su revestimiento
+              const requiredDist = thickness / 2 + (distFromWallLine >= 0 ? cabCladdingOffset : 0);
               if (Math.abs(distFromWallLine) < requiredDist - 0.02) {
-                const pushDir = distFromWallLine >= 0 ? 1 : -1;
                 const push = requiredDist - Math.abs(distFromWallLine);
-                cx += push * pushDir * nX;
-                cz += push * pushDir * nZ;
+                if (distFromWallLine >= 0) {
+                  if (push > maxInteriorPosPush) maxInteriorPosPush = push;
+                } else {
+                  if (push > maxInteriorNegPush) maxInteriorNegPush = push;
+                }
               }
             } else {
               // Muro perimetral exterior: empuje hacia el interior de la habitación sin despegar si ya está a ras
+              const requiredDist = thickness / 2 + cabCladdingOffset;
               if (distFromWallLine < requiredDist - 0.02) {
                 const push = requiredDist - distFromWallLine;
-                cx += push * nX;
-                cz += push * nZ;
+                if (push > maxPerimeterPush) maxPerimeterPush = push;
               }
             }
           }
+        }
+        if (maxPerimeterPush > 0) {
+          cx += maxPerimeterPush * nX;
+          cz += maxPerimeterPush * nZ;
+        }
+        if (maxInteriorPosPush > 0) {
+          cx += maxInteriorPosPush * nX;
+          cz += maxInteriorPosPush * nZ;
+        } else if (maxInteriorNegPush > 0) {
+          cx -= maxInteriorNegPush * nX;
+          cz -= maxInteriorNegPush * nZ;
         }
       }
     }
@@ -1008,7 +1271,9 @@ export function isCandidateValid(
   walls: any[] = [],
   ignoreId?: string | null,
   roomPoly: [number, number][] = [],
-  architecturalElements: ArchitecturalElement[] = []
+  architecturalElements: ArchitecturalElement[] = [],
+  wallDecorations?: Record<string, WallDecorationItem>,
+  adminTextures?: CustomTextureLike[]
 ): boolean {
   const candBox = getCabinetBox2D(candidate);
 
@@ -1025,12 +1290,19 @@ export function isCandidateValid(
     }
   }
 
-  // 2. Validar colisión contra tabiques/muros
+  // 2. Validar colisión contra tabiques/muros y revestimientos físicos (ripado)
   for (const wall of walls) {
     const wallBox = getWallBox2D(wall);
     const result = checkOBBCollision(candBox, wallBox, 0.8);
     if (result.colliding) {
       return false;
+    }
+    const claddingSpan = getWallCladdingSpan(wall, wallDecorations, roomPoly, adminTextures);
+    if (claddingSpan) {
+      const claddingBox = getWallCladdingBox2D(wall, claddingSpan, roomPoly);
+      if (claddingBox && checkOBBCollision(candBox, claddingBox, 0.4).colliding) {
+        return false;
+      }
     }
   }
 
@@ -1221,6 +1493,8 @@ export function resolvePlacement({
   walls = [],
   roomVertices = [],
   architecturalElements = [],
+  wallDecorations,
+  adminTextures,
 }: {
   mouseX: number;
   mouseZ: number;
@@ -1236,6 +1510,8 @@ export function resolvePlacement({
   walls?: any[];
   roomVertices?: { x: number; y: number }[];
   architecturalElements?: ArchitecturalElement[];
+  wallDecorations?: Record<string, WallDecorationItem>;
+  adminTextures?: CustomTextureLike[];
 }): SnapAndCollisionResult {
   // Altura estándar según tipología o altura personalizada
   const defaultY =
@@ -1401,8 +1677,12 @@ export function resolvePlacement({
 
         const distR = Math.hypot(mouseX - candidateRight[0], mouseZ - candidateRight[2]);
         if (distR < snapThreshold) {
-          // Validate that candidate does not breach walls or pillars
-          const constrained = constrainInsideRoomAndWalls(candidateRight, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+          // Validate that candidate does not breach walls, physical cladding, or pillars
+          const alignedRight =
+            cabType !== 'island' && cab.type !== 'island'
+              ? alignWallBackedCandidateToCladding(candidateRight, rot, cabWidth, cabDepth, effectiveWalls, roomPoly, wallDecorations, adminTextures)
+              : candidateRight;
+          const constrained = constrainInsideRoomAndWalls(alignedRight, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements, wallDecorations, adminTextures);
           const isCandValid = isCandidateValid({
             position: constrained,
             width: cabWidth,
@@ -1410,7 +1690,7 @@ export function resolvePlacement({
             height: cabHeight,
             rotation: rot,
             type: cabType,
-          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
+          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements, wallDecorations, adminTextures);
 
           if (isCandValid && (!bestSnap || distR < bestSnap.dist)) {
             bestSnap = { pos: constrained, rot, dist: distR };
@@ -1419,7 +1699,11 @@ export function resolvePlacement({
 
         const distL = Math.hypot(mouseX - candidateLeft[0], mouseZ - candidateLeft[2]);
         if (distL < snapThreshold) {
-          const constrained = constrainInsideRoomAndWalls(candidateLeft, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+          const alignedLeft =
+            cabType !== 'island' && cab.type !== 'island'
+              ? alignWallBackedCandidateToCladding(candidateLeft, rot, cabWidth, cabDepth, effectiveWalls, roomPoly, wallDecorations, adminTextures)
+              : candidateLeft;
+          const constrained = constrainInsideRoomAndWalls(alignedLeft, rot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements, wallDecorations, adminTextures);
           const isCandValid = isCandidateValid({
             position: constrained,
             width: cabWidth,
@@ -1427,7 +1711,7 @@ export function resolvePlacement({
             height: cabHeight,
             rotation: rot,
             type: cabType,
-          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements);
+          }, otherCabinets, effectiveWalls, ignoreId, roomPoly, architecturalElements, wallDecorations, adminTextures);
 
           if (isCandValid && (!bestSnap || distL < bestSnap.dist)) {
             bestSnap = { pos: constrained, rot, dist: distL };
@@ -1662,8 +1946,18 @@ export function resolvePlacement({
 
             for (const candS of candidateSList) {
               if (candS >= halfW + 0.5 && candS <= wallLen - halfW - 0.5) {
-                const candX = x1 + candS * uX + flushDist * curNormX;
-                const candZ = z1 + candS * uZ + flushDist * curNormZ;
+                const pillarCladOffset = getWallCladdingOffsetForSpan(
+                  w,
+                  candS - halfW,
+                  candS + halfW,
+                  wallDecorations,
+                  roomPoly,
+                  adminTextures,
+                  dir
+                );
+                const effFlushDist = flushDist + pillarCladOffset;
+                const candX = x1 + candS * uX + effFlushDist * curNormX;
+                const candZ = z1 + candS * uZ + effFlushDist * curNormZ;
                 const dist = Math.hypot(mouseX - candX, mouseZ - candZ);
 
                 if (dist < snapThreshold) {
@@ -1681,7 +1975,9 @@ export function resolvePlacement({
                     effectiveWalls,
                     ignoreId,
                     roomPoly,
-                    architecturalElements
+                    architecturalElements,
+                    wallDecorations,
+                    adminTextures
                   );
 
                   if (isCandValid && (!bestSnap || dist < bestSnap.dist)) {
@@ -1712,7 +2008,9 @@ export function resolvePlacement({
       cabDepth,
       defaultY,
       effectiveWalls,
-      roomPoly
+      roomPoly,
+      wallDecorations,
+      adminTextures
     );
     let bestCornerSnap: { pos: [number, number, number]; rot: number; dist: number } | null = null;
     const cornerPullRadius = Math.max(65, Math.max(cabWidth, cabDepth) * 0.72);
@@ -1736,7 +2034,9 @@ export function resolvePlacement({
         effectiveWalls,
         ignoreId,
         roomPoly,
-        architecturalElements
+        architecturalElements,
+        wallDecorations,
+        adminTextures
       );
       if (valid && (!bestCornerSnap || dist < bestCornerSnap.dist)) {
         bestCornerSnap = { pos: cand.position, rot: cand.rotation, dist };
@@ -1819,7 +2119,18 @@ export function resolvePlacement({
           if (dStart < 30) {
             const sideProj = (oMidX - x1) * curNormX + (oMidZ - z1) * curNormZ;
             if (sideProj > -5) {
-              startMargin = Math.max(startMargin, perpThick / 2);
+              const otherStartsAtCorner = Math.hypot(ox1 - x1, oz1 - z1) < Math.hypot(ox2 - x1, oz2 - z1);
+              const cornerSpanLen = (w.thickness || 20) / 2 + cabDepth;
+              const perpClad = getWallCladdingOffsetForSpan(
+                otherW,
+                otherStartsAtCorner ? 0 : Math.max(0, oLen - cornerSpanLen),
+                otherStartsAtCorner ? Math.min(oLen, cornerSpanLen) : oLen,
+                wallDecorations,
+                roomPoly,
+                adminTextures,
+                1
+              );
+              startMargin = Math.max(startMargin, perpThick / 2 + perpClad);
               hasPerpStart = true;
             }
           }
@@ -1828,7 +2139,18 @@ export function resolvePlacement({
           if (dEnd < 30) {
             const sideProj = (oMidX - x2) * curNormX + (oMidZ - z2) * curNormZ;
             if (sideProj > -5) {
-              endMargin = Math.max(endMargin, perpThick / 2);
+              const otherStartsAtCorner = Math.hypot(ox1 - x2, oz1 - z2) < Math.hypot(ox2 - x2, oz2 - z2);
+              const cornerSpanLen = (w.thickness || 20) / 2 + cabDepth;
+              const perpClad = getWallCladdingOffsetForSpan(
+                otherW,
+                otherStartsAtCorner ? 0 : Math.max(0, oLen - cornerSpanLen),
+                otherStartsAtCorner ? Math.min(oLen, cornerSpanLen) : oLen,
+                wallDecorations,
+                roomPoly,
+                adminTextures,
+                1
+              );
+              endMargin = Math.max(endMargin, perpThick / 2 + perpClad);
               hasPerpEnd = true;
             }
           }
@@ -1884,6 +2206,9 @@ export function resolvePlacement({
           }
         }
 
+        const wallCladdingSpan = dir > 0 ? getWallCladdingSpan(w, wallDecorations, roomPoly, adminTextures) : null;
+        const maxWallCladdingCm = wallCladdingSpan ? wallCladdingSpan.offsetCm : 0;
+
         // La posición de enganche siempre queda exactamente en la cara correspondiente del tabique
         let snapPosX = x1 + sClamped * uX + flushDist * curNormX;
         let snapPosZ = z1 + sClamped * uZ + flushDist * curNormZ;
@@ -1894,7 +2219,7 @@ export function resolvePlacement({
         const candYMin = defaultY - cabHeight / 2;
         const candYMax = defaultY + cabHeight / 2;
         const stripBackLimit = wallThickness / 2 + 0.5;
-        const stripFrontLimit = flushDist + wallDepthD / 2 - 0.5;
+        const stripFrontLimit = flushDist + wallDepthD / 2 + maxWallCladdingCm - 0.5;
 
         for (const otherCab of otherCabinets) {
           // Verificar si se solapan verticalmente (Y)
@@ -2006,11 +2331,25 @@ export function resolvePlacement({
           resolvedS = sClamped;
         }
 
-        snapPosX = x1 + resolvedS * uX + flushDist * curNormX;
-        snapPosZ = z1 + resolvedS * uZ + flushDist * curNormZ;
+        const claddingOffsetAtSlot =
+          flushDist > 0
+            ? getWallCladdingOffsetForSpan(
+                w,
+                resolvedS - wallSpanW / 2,
+                resolvedS + wallSpanW / 2,
+                wallDecorations,
+                roomPoly,
+                adminTextures,
+                dir
+              )
+            : 0;
+        const effectiveFlushDist = flushDist + claddingOffsetAtSlot;
+
+        snapPosX = x1 + resolvedS * uX + effectiveFlushDist * curNormX;
+        snapPosZ = z1 + resolvedS * uZ + effectiveFlushDist * curNormZ;
 
         let snapCandidatePos: [number, number, number] = [snapPosX, defaultY, snapPosZ];
-        snapCandidatePos = constrainInsideRoomAndWalls(snapCandidatePos, wallRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+        snapCandidatePos = constrainInsideRoomAndWalls(snapCandidatePos, wallRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements, wallDecorations, adminTextures);
 
         // Comprobar colisión volumétrica precisa OBB
         const finalCandBox = getCabinetBox2D({
@@ -2137,7 +2476,7 @@ export function resolvePlacement({
     if (!hadCollision) break;
   }
 
-  candidatePos = constrainInsideRoomAndWalls(candidatePos, curRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements);
+  candidatePos = constrainInsideRoomAndWalls(candidatePos, curRot, cabWidth, cabDepth, cabHeight, effectiveWalls, roomPoly, architecturalElements, wallDecorations, adminTextures);
 
   // Verificación final de colisión
   const finalCandBox = getCabinetBox2D({
@@ -2363,7 +2702,9 @@ export function findSmartWallPlacement(
   currentCabinets: CabinetType[],
   walls: any[] = [],
   roomVertices: { x: number; y: number }[] = [],
-  architecturalElements: ArchitecturalElement[] = []
+  architecturalElements: ArchitecturalElement[] = [],
+  wallDecorations?: Record<string, WallDecorationItem>,
+  adminTextures?: CustomTextureLike[]
 ): { position: [number, number, number]; rotation: number; peninsulaBackSide?: 'left' | 'right'; dockedAsPeninsula?: boolean } {
   let roomPoly: [number, number][] = [];
   if (roomVertices && roomVertices.length >= 3) {
@@ -2670,7 +3011,7 @@ export function findSmartWallPlacement(
       rotation: currentCabinets.length > 0 ? (currentCabinets[currentCabinets.length - 1].rotation || 0) : 0,
       type: specs.type,
     };
-    const cornerSnap = findCornerSnapForCabinet(dummyCab, currentCabinets, effectiveWalls, roomPoly);
+    const cornerSnap = findCornerSnapForCabinet(dummyCab, currentCabinets, effectiveWalls, roomPoly, 'auto', wallDecorations, adminTextures);
     if (cornerSnap) {
       return { position: cornerSnap.position, rotation: cornerSnap.rotation };
     }
@@ -2781,11 +3122,21 @@ export function findSmartWallPlacement(
     const rightDist = (lastCab.width + specs.width) / 2 + 0.1;
 
     // Intentar a la derecha
-    const candRight: [number, number, number] = [
+    const rawCandRight: [number, number, number] = [
       lastCab.position[0] + rightDist * cos,
       defaultY,
       lastCab.position[2] - rightDist * sin,
     ];
+    const candRight = alignWallBackedCandidateToCladding(
+      rawCandRight,
+      rot,
+      specs.width,
+      specs.depth,
+      effectiveWalls,
+      roomPoly,
+      wallDecorations,
+      adminTextures
+    );
     if (
       isCandidateValid(
         { position: candRight, width: specs.width, depth: specs.depth, height: specs.height, rotation: rot, type: specs.type },
@@ -2793,18 +3144,30 @@ export function findSmartWallPlacement(
         effectiveWalls,
         null,
         roomPoly,
-        architecturalElements
+        architecturalElements,
+        wallDecorations,
+        adminTextures
       )
     ) {
       return { position: candRight, rotation: rot };
     }
 
     // Intentar a la izquierda
-    const candLeft: [number, number, number] = [
+    const rawCandLeft: [number, number, number] = [
       lastCab.position[0] - rightDist * cos,
       defaultY,
       lastCab.position[2] + rightDist * sin,
     ];
+    const candLeft = alignWallBackedCandidateToCladding(
+      rawCandLeft,
+      rot,
+      specs.width,
+      specs.depth,
+      effectiveWalls,
+      roomPoly,
+      wallDecorations,
+      adminTextures
+    );
     if (
       isCandidateValid(
         { position: candLeft, width: specs.width, depth: specs.depth, height: specs.height, rotation: rot, type: specs.type },
@@ -2812,7 +3175,9 @@ export function findSmartWallPlacement(
         effectiveWalls,
         null,
         roomPoly,
-        architecturalElements
+        architecturalElements,
+        wallDecorations,
+        adminTextures
       )
     ) {
       return { position: candLeft, rotation: rot };
@@ -2937,8 +3302,18 @@ export function findSmartWallPlacement(
         }
       }
 
-      const candX = x1 + preferredS * uX + flushDist * nX;
-      const candZ = z1 + preferredS * uZ + flushDist * nZ;
+      const claddingOffset = getWallCladdingOffsetForSpan(
+        w,
+        preferredS - specs.width / 2,
+        preferredS + specs.width / 2,
+        wallDecorations,
+        roomPoly,
+        adminTextures,
+        1
+      );
+      const effFlushDist = flushDist + claddingOffset;
+      const candX = x1 + preferredS * uX + effFlushDist * nX;
+      const candZ = z1 + preferredS * uZ + effFlushDist * nZ;
       const candPos: [number, number, number] = [candX, defaultY, candZ];
 
       if (
@@ -2948,7 +3323,9 @@ export function findSmartWallPlacement(
           effectiveWalls,
           null,
           roomPoly,
-          architecturalElements
+          architecturalElements,
+          wallDecorations,
+          adminTextures
         )
       ) {
         return { position: candPos, rotation: wallRot };
@@ -2973,8 +3350,18 @@ export function findSmartWallPlacement(
     const maxS = wallLen - cornerMargin - specs.width / 2;
     if (maxS >= minS) {
       for (let s = minS; s <= maxS + 0.1; s += 15) {
-        const candX = wx1 + s * uX + flushDist * nX;
-        const candZ = wz1 + s * uZ + flushDist * nZ;
+        const claddingOffset = getWallCladdingOffsetForSpan(
+          w,
+          s - specs.width / 2,
+          s + specs.width / 2,
+          wallDecorations,
+          roomPoly,
+          adminTextures,
+          1
+        );
+        const effFlushDist = flushDist + claddingOffset;
+        const candX = wx1 + s * uX + effFlushDist * nX;
+        const candZ = wz1 + s * uZ + effFlushDist * nZ;
         const candPos: [number, number, number] = [candX, defaultY, candZ];
         if (
           isCandidateValid(
@@ -2983,7 +3370,9 @@ export function findSmartWallPlacement(
             effectiveWalls,
             null,
             roomPoly,
-            architecturalElements
+            architecturalElements,
+            wallDecorations,
+            adminTextures
           )
         ) {
           return { position: candPos, rotation: wallRot };
@@ -3008,6 +3397,8 @@ export function findSmartWallPlacement(
     walls: effectiveWalls,
     roomVertices,
     architecturalElements,
+    wallDecorations,
+    adminTextures,
   });
   return { position: fallbackResult.position, rotation: fallbackResult.rotation };
 }
@@ -3029,7 +3420,9 @@ function computeCornerLInteriorCornerCandidates(
   cabDepth: number,
   defaultY: number,
   walls: any[],
-  roomPoly: [number, number][] = []
+  roomPoly: [number, number][] = [],
+  wallDecorations?: Record<string, WallDecorationItem>,
+  adminTextures?: CustomTextureLike[]
 ): Array<{
   vertex: [number, number];
   position: [number, number, number];
@@ -3101,26 +3494,64 @@ function computeCornerLInteriorCornerCandidates(
           // En corner_l: +Z (nBack) y +X (nLeft) cumplen nLeft = (nBack_z, -nBack_x)
           // Seleccionamos cuál muro recibe el respaldo -Z (depth) y cuál el respaldo -X (width)
           const handedness = n1z * n2x - n1x * n2z;
+          let wBack: any;
+          let dBack: number;
+          let lenBack: number;
           let nBackX: number;
           let nBackZ: number;
           let tBack: number;
+          let wLeft: any;
+          let dLeft: number;
+          let lenLeft: number;
           let nLeftX: number;
           let nLeftZ: number;
           let tLeft: number;
 
           if (handedness > 0.5) {
+            wBack = w1; dBack = d1; lenBack = len1;
             nBackX = n1x; nBackZ = n1z; tBack = t1;
+            wLeft = w2; dLeft = d2; lenLeft = len2;
             nLeftX = n2x; nLeftZ = n2z; tLeft = t2;
           } else if (handedness < -0.5) {
+            wBack = w2; dBack = d2; lenBack = len2;
             nBackX = n2x; nBackZ = n2z; tBack = t2;
+            wLeft = w1; dLeft = d1; lenLeft = len1;
             nLeftX = n1x; nLeftZ = n1z; tLeft = t1;
           } else {
             continue;
           }
 
+          const backStartsAtVertex =
+            Math.hypot(wBack.start[0] - sharedVertex[0], wBack.start[1] - sharedVertex[1]) <
+            Math.hypot(wBack.end[0] - sharedVertex[0], wBack.end[1] - sharedVertex[1]);
+          const backSpanEnd = tLeft / 2 + cabWidth;
+          const claddingBack = getWallCladdingOffsetForSpan(
+            wBack,
+            backStartsAtVertex ? tLeft / 2 : Math.max(0, lenBack - backSpanEnd),
+            backStartsAtVertex ? Math.min(lenBack, backSpanEnd) : Math.max(0, lenBack - tLeft / 2),
+            wallDecorations,
+            roomPoly,
+            adminTextures,
+            dBack
+          );
+
+          const leftStartsAtVertex =
+            Math.hypot(wLeft.start[0] - sharedVertex[0], wLeft.start[1] - sharedVertex[1]) <
+            Math.hypot(wLeft.end[0] - sharedVertex[0], wLeft.end[1] - sharedVertex[1]);
+          const leftSpanEnd = tBack / 2 + cabDepth;
+          const claddingLeft = getWallCladdingOffsetForSpan(
+            wLeft,
+            leftStartsAtVertex ? tBack / 2 : Math.max(0, lenLeft - leftSpanEnd),
+            leftStartsAtVertex ? Math.min(lenLeft, leftSpanEnd) : Math.max(0, lenLeft - tBack / 2),
+            wallDecorations,
+            roomPoly,
+            adminTextures,
+            dLeft
+          );
+
           const rot = Math.atan2(nBackX, nBackZ);
-          const cx = sharedVertex[0] + (tBack / 2 + cabDepth / 2) * nBackX + (tLeft / 2 + cabWidth / 2) * nLeftX;
-          const cz = sharedVertex[1] + (tBack / 2 + cabDepth / 2) * nBackZ + (tLeft / 2 + cabWidth / 2) * nLeftZ;
+          const cx = sharedVertex[0] + (tBack / 2 + claddingBack + cabDepth / 2) * nBackX + (tLeft / 2 + claddingLeft + cabWidth / 2) * nLeftX;
+          const cz = sharedVertex[1] + (tBack / 2 + claddingBack + cabDepth / 2) * nBackZ + (tLeft / 2 + claddingLeft + cabWidth / 2) * nLeftZ;
 
           results.push({
             vertex: sharedVertex,
@@ -3151,7 +3582,9 @@ export function findCornerSnapForCabinet(
   allCabinets: any[],
   walls: any[],
   roomPoly: [number, number][] = [],
-  preferredCorner: 'auto' | 'right' | 'left' = 'auto'
+  preferredCorner: 'auto' | 'right' | 'left' = 'auto',
+  wallDecorations?: Record<string, WallDecorationItem>,
+  adminTextures?: CustomTextureLike[]
 ): {
   position: [number, number, number];
   rotation: number;
@@ -3171,7 +3604,9 @@ export function findCornerSnapForCabinet(
       cabDepth,
       defaultY,
       walls,
-      roomPoly
+      roomPoly,
+      wallDecorations,
+      adminTextures
     );
     if (candidates.length === 0) return null;
 
@@ -3192,7 +3627,10 @@ export function findCornerSnapForCabinet(
           otherCabs,
           walls,
           cab.id,
-          roomPoly
+          roomPoly,
+          [],
+          wallDecorations,
+          adminTextures
         ),
       }))
       .sort((a, b) => a.dist - b.dist);
@@ -3282,20 +3720,41 @@ export function findCornerSnapForCabinet(
   if (!bestPerpWall) return null;
 
   const perpThickness = bestPerpWall.thickness || 20;
+  const perpLenCheck = Math.hypot(bestPerpWall.end[0] - bestPerpWall.start[0], bestPerpWall.end[1] - bestPerpWall.start[1]);
+  const perpStartsAtCorner =
+    Math.hypot(bestPerpWall.start[0] - cornerVertex[0], bestPerpWall.start[1] - cornerVertex[1]) <
+    Math.hypot(bestPerpWall.end[0] - cornerVertex[0], bestPerpWall.end[1] - cornerVertex[1]);
+  const perpCladCorner = getWallCladdingOffsetForSpan(
+    bestPerpWall,
+    perpStartsAtCorner ? 0 : Math.max(0, perpLenCheck - (hostThickness / 2 + cabDepth)),
+    perpStartsAtCorner ? Math.min(perpLenCheck, hostThickness / 2 + cabDepth) : perpLenCheck,
+    wallDecorations,
+    roomPoly,
+    adminTextures,
+    1
+  );
 
-  // 4. Calcular el punto de tope contra la cara interior del muro perpendicular:
-  // En la esquina, la cara interna de bestPerpWall está a una distancia (perpThickness / 2) hacia el interior.
-  const perpInnerOffsetAlongHost = (perpThickness / 2) * (bestPerpNormal[0] * uHostX + bestPerpNormal[1] * uHostZ);
+  // 4. Calcular el punto de tope contra la cara interior del muro perpendicular (incluyendo revestimiento si existe):
+  const perpInnerOffsetAlongHost = (perpThickness / 2 + perpCladCorner) * (bestPerpNormal[0] * uHostX + bestPerpNormal[1] * uHostZ);
   let sCorner = isRightBlind ? hostLen + perpInnerOffsetAlongHost : 0 + perpInnerOffsetAlongHost;
 
   if (isRightBlind && sCorner > hostLen - 0.5) {
-    sCorner = hostLen - perpThickness / 2;
+    sCorner = hostLen - (perpThickness / 2 + perpCladCorner);
   } else if (!isRightBlind && sCorner < 0.5) {
-    sCorner = perpThickness / 2;
+    sCorner = perpThickness / 2 + perpCladCorner;
   }
 
   const sCenter = isRightBlind ? sCorner - cabWidth / 2 : sCorner + cabWidth / 2;
-  const flushDistHost = hostThickness / 2 + cabDepth / 2;
+  const hostCladOffset = getWallCladdingOffsetForSpan(
+    bestHostWall,
+    sCenter - cabWidth / 2,
+    sCenter + cabWidth / 2,
+    wallDecorations,
+    roomPoly,
+    adminTextures,
+    1
+  );
+  const flushDistHost = hostThickness / 2 + hostCladOffset + cabDepth / 2;
   const newCabX = x1 + sCenter * uHostX + flushDistHost * nHostX;
   const newCabZ = z1 + sCenter * uHostZ + flushDistHost * nHostZ;
   const newCabPos: [number, number, number] = [
@@ -3544,4 +4003,169 @@ export function findCornerCabinetForPerpendicular(
     }
   }
   return null;
+}
+
+/**
+ * Reajusta automáticamente los muebles apoyados en un muro cuando se activa, modifica, mueve
+ * o quita un revestimiento volumétrico (ej. ripado/micro ripado) en el menú Deco.
+ */
+export function adjustCabinetsForWallDecoration(
+  cabinets: CabinetType[],
+  walls: any[],
+  roomPoly: [number, number][] = [],
+  architecturalElements: ArchitecturalElement[] = [],
+  prevWallDecorations?: Record<string, WallDecorationItem>,
+  nextWallDecorations?: Record<string, WallDecorationItem>,
+  adminTextures?: CustomTextureLike[]
+): CabinetType[] {
+  if (!cabinets || cabinets.length === 0 || !walls || walls.length === 0) {
+    return cabinets;
+  }
+
+  let anyWallCladdingChanged = false;
+  for (const w of walls) {
+    const prevSpan = getWallCladdingSpan(w, prevWallDecorations, roomPoly, adminTextures);
+    const nextSpan = getWallCladdingSpan(w, nextWallDecorations, roomPoly, adminTextures);
+    const same =
+      (!prevSpan && !nextSpan) ||
+      (prevSpan &&
+        nextSpan &&
+        Math.abs(prevSpan.sMin - nextSpan.sMin) < 0.05 &&
+        Math.abs(prevSpan.sMax - nextSpan.sMax) < 0.05 &&
+        Math.abs(prevSpan.offsetCm - nextSpan.offsetCm) < 0.01);
+    if (!same) {
+      anyWallCladdingChanged = true;
+      break;
+    }
+  }
+  if (!anyWallCladdingChanged) {
+    return cabinets;
+  }
+
+  const peninsulaWingIds = new Set<string>();
+  for (const wing of detectPeninsulaWings(cabinets)) {
+    wing.wingCabinetIds.forEach((id) => peninsulaWingIds.add(id));
+  }
+
+  return cabinets.map((cab) => {
+    if (
+      cab.type === 'island' ||
+      cab.variant === 'deco_plant' ||
+      cab.variant === 'deco_barstool' ||
+      peninsulaWingIds.has(cab.id) ||
+      (cab.isPeninsulaConnector && cab.peninsulaConnectorMode !== 'corner_blind')
+    ) {
+      return cab;
+    }
+
+    let posX = cab.position[0];
+    const posY = cab.position[1];
+    let posZ = cab.position[2];
+    const rot = cab.rotation || 0;
+    const cabSin = Math.sin(rot);
+    const cabCos = Math.cos(rot);
+    const isCornerL = cab.variant === 'corner_l' || cab.variant === 'base_corner_l';
+
+    const backAxes: Array<{ nx: number; nz: number; halfSupport: number; spanWidth: number }> = [
+      { nx: cabSin, nz: cabCos, halfSupport: cab.depth / 2, spanWidth: cab.width },
+    ];
+    if (isCornerL) {
+      backAxes.push({ nx: cabCos, nz: -cabSin, halfSupport: cab.width / 2, spanWidth: cab.depth });
+    }
+
+    for (const w of walls) {
+      const prevSpan = getWallCladdingSpan(w, prevWallDecorations, roomPoly, adminTextures);
+      const nextSpan = getWallCladdingSpan(w, nextWallDecorations, roomPoly, adminTextures);
+      if (!prevSpan && !nextSpan) continue;
+
+      const [x1, z1] = w.start;
+      const [x2, z2] = w.end;
+      const wallLen = Math.hypot(x2 - x1, z2 - z1);
+      if (wallLen < 1) continue;
+
+      const uX = (x2 - x1) / wallLen;
+      const uZ = (z2 - z1) / wallLen;
+      const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+      const wallThick = w.thickness || 20;
+
+      for (const axis of backAxes) {
+        if (axis.nx * nX + axis.nz * nZ <= 0.92) continue;
+
+        const sCenter = (posX - x1) * uX + (posZ - z1) * uZ;
+        const sMin = sCenter - axis.spanWidth / 2;
+        const sMax = sCenter + axis.spanWidth / 2;
+        if (sMax < -1 || sMin > wallLen + 1) continue;
+
+        const normDist = (posX - x1) * nX + (posZ - z1) * nZ;
+        const bareFlush = wallThick / 2 + axis.halfSupport;
+        const prevOffset = getWallCladdingOffsetForSpan(w, sMin, sMax, prevWallDecorations, roomPoly, adminTextures, 1);
+        const prevFlush = bareFlush + prevOffset;
+
+        const wasOnWall =
+          Math.abs(normDist - prevFlush) <= 2.5 ||
+          Math.abs(normDist - bareFlush) <= 2.5;
+        if (!wasOnWall) continue;
+
+        const nextOffset = getWallCladdingOffsetForSpan(w, sMin, sMax, nextWallDecorations, roomPoly, adminTextures, 1);
+        const targetFlush = bareFlush + nextOffset;
+        const delta = targetFlush - normDist;
+
+        if (Math.abs(delta) > 0.02) {
+          const candPos: [number, number, number] = [
+            Math.round((posX + delta * nX) * 100) / 100,
+            posY,
+            Math.round((posZ + delta * nZ) * 100) / 100,
+          ];
+          if (delta < 0) {
+            const candBox = getCabinetBox2D({
+              position: candPos,
+              width: cab.width,
+              depth: cab.depth,
+              height: cab.height,
+              rotation: rot,
+              type: cab.type,
+            });
+            const collidesOther = cabinets.some(
+              (other) => other.id !== cab.id && checkOBBCollision(candBox, getCabinetBox2D(other), 0.5).colliding
+            );
+            if (!collidesOther) {
+              posX = candPos[0];
+              posZ = candPos[2];
+            }
+          } else {
+            posX = candPos[0];
+            posZ = candPos[2];
+          }
+        }
+      }
+    }
+
+    const constrained = constrainInsideRoomAndWalls(
+      [posX, posY, posZ],
+      rot,
+      cab.width,
+      cab.depth,
+      cab.height,
+      walls,
+      roomPoly,
+      architecturalElements,
+      nextWallDecorations,
+      adminTextures
+    );
+
+    if (
+      Math.abs(constrained[0] - cab.position[0]) > 0.01 ||
+      Math.abs(constrained[2] - cab.position[2]) > 0.01
+    ) {
+      return {
+        ...cab,
+        position: [
+          Math.round(constrained[0] * 100) / 100,
+          cab.position[1],
+          Math.round(constrained[2] * 100) / 100,
+        ] as [number, number, number],
+      };
+    }
+    return cab;
+  });
 }
