@@ -17,13 +17,20 @@ export const TexturesSection = ({
   title = "Catálogo de Materiales",
   badgeText,
   isLight = false,
+  hidePartSelector = false,
+  activePart,
+  selectedColorUrl,
 }: { 
   onSelectTexture?: (url: string, mat: 'hpl' | 'melamina' | 'durolac', thicknessMm?: number) => void;
   title?: string;
   badgeText?: string;
   isLight?: boolean;
+  hidePartSelector?: boolean;
+  activePart?: PartType;
+  selectedColorUrl?: string | null;
 }) => {
   const state = useStore();
+  const effectiveTargetPart: PartType = activePart ?? state.targetPart;
   const adminTextures = useAdminStore((s) => s.textures);
   const [thicknessFilter, setThicknessFilter] = useState<'all' | 15 | 18>('all');
   const [openBrand, setOpenBrand] = useState<'masisa' | 'arauco' | 'rehau' | 'abet' | 'other' | null>(null);
@@ -260,7 +267,10 @@ export const TexturesSection = ({
 
   const isTextureSelected = (url: string) => {
     if (!url) return false;
-    const target = state.targetPart;
+    if (selectedColorUrl !== undefined) {
+      return Boolean(selectedColorUrl && selectedColorUrl.toLowerCase() === url.toLowerCase());
+    }
+    const target = effectiveTargetPart;
     if (target === 'doors') return state.doorColor?.toLowerCase() === url.toLowerCase();
     if (target === 'structure') return state.structureColor?.toLowerCase() === url.toLowerCase();
     if (target === 'drawerFronts') return state.drawerFrontColor?.toLowerCase() === url.toLowerCase();
@@ -354,13 +364,13 @@ export const TexturesSection = ({
         setStockAlert({
           textureName: tex.name,
           stock: 0,
-          required: calculateRequiredSheetsForTarget(state.targetPart, tex.sheetFormat),
+          required: calculateRequiredSheetsForTarget(effectiveTargetPart, tex.sheetFormat),
         });
         return;
       }
 
       // 2. Si no alcanza el stock para el proyecto, bloquear y alertar
-      const requiredSheets = calculateRequiredSheetsForTarget(state.targetPart, tex.sheetFormat);
+      const requiredSheets = calculateRequiredSheetsForTarget(effectiveTargetPart, tex.sheetFormat);
       if (stockCount < requiredSheets) {
         setStockAlert({
           textureName: tex.name,
@@ -382,15 +392,16 @@ export const TexturesSection = ({
       }
 
       // 3. Stock suficiente: aplicar normalmente
-      const isBack = state.targetPart === 'back';
+      const isBack = effectiveTargetPart === 'back';
       const specificMat = isBack ? (tex.category === 'hpl_autor' ? 'hpl' : 'melamina') : undefined;
       applyTexture(tex.url, tex.name, tex.thicknessMm, specificMat);
 
-      // Solo ajustar espesor global de la estructura si se está configurando la estructura o todo el mueble
+      // Solo ajustar espesor global de la estructura si no está en modo bloque/aislado y se configura estructura o todo
       if (
+        !hidePartSelector &&
         tex.thicknessMm &&
         tex.thicknessMm >= 12 &&
-        (state.targetPart === 'structure' || state.targetPart === 'all') &&
+        (effectiveTargetPart === 'structure' || effectiveTargetPart === 'all') &&
         state.setThickness
       ) {
         state.setThickness(Number((tex.thicknessMm / 10).toFixed(2)));
@@ -541,6 +552,7 @@ export const TexturesSection = ({
       </div>
 
       {/* Step 1: Zone Selection */}
+      {!hidePartSelector && (
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <label className={`text-xs font-bold flex items-center gap-1.5 ${
@@ -563,7 +575,7 @@ export const TexturesSection = ({
             { id: 'shelves' as PartType, label: 'Repisas' },
             { id: 'back' as PartType, label: 'Trasera / Fondo' },
           ].map((part) => {
-            const isSelected = state.targetPart === part.id;
+            const isSelected = effectiveTargetPart === part.id;
             return (
               <button
                 key={part.id}
@@ -592,9 +604,10 @@ export const TexturesSection = ({
           })}
         </div>
       </div>
+      )}
 
         {/* Opciones Especiales de Trasera / Fondo (Durolac Blanco 3mm vs Melamina 15/18mm) */}
-        {state.targetPart === 'back' && (
+        {effectiveTargetPart === 'back' && (
           <div className={`p-2.5 rounded-xl border flex flex-col gap-2 ${
             isLight ? 'bg-orange-50/80 border-orange-200 shadow-xs' : 'bg-black/40 border-orange-500/30'
           }`}>
@@ -662,7 +675,7 @@ export const TexturesSection = ({
         )}
 
         {/* Opciones Especiales de Cajas Cajón / Fondo de Cajón */}
-        {state.targetPart === 'drawerInner' && (() => {
+        {!hidePartSelector && effectiveTargetPart === 'drawerInner' && (() => {
           const innerColor = state.drawerInnerColor || state.structureColor || '#ffffff';
           const isWhite = isWhiteMelamine(innerColor);
           const kitchenCabinets = useKitchenStore.getState().cabinets || [];

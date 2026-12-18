@@ -5943,7 +5943,6 @@ function MultiSelectBatchPanel({
     setGolaSystem,
     handleConfig: storeHandleConfig,
   } = useKitchenStore();
-  const globalState = useStore();
 
   const [batchPart, setBatchPart] = useState<BatchFinishPart>('all');
   const [moveStepCm, setMoveStepCm] = useState<number>(5);
@@ -6212,39 +6211,163 @@ function MultiSelectBatchPanel({
     updateCabinetsBatch(selectedCabinetIds, { depth: attemptedMm / 10 });
   };
 
+  const groupMoveConstraint = (() => {
+    const isWallBoundCab = (c: CabinetType) => {
+      if (c.type === 'island') return false;
+      if (c.variant === 'deco_barstool' || c.variant === 'deco_plant') return false;
+      return (
+        c.type === 'base' ||
+        c.type === 'tall' ||
+        c.type === 'wall' ||
+        c.type === 'closet' ||
+        c.type === 'decoration' ||
+        c.variant === 'deco_hood' ||
+        c.variant === 'deco_stove' ||
+        c.variant === 'deco_fridge' ||
+        c.variant === 'deco_dishwasher'
+      );
+    };
+    const wallBound = effectiveWalls.length > 0 ? selectedCabinets.filter(isWallBoundCab) : [];
+    if (wallBound.length === 0) {
+      return { mode: 'free' as const, uX: 1, uZ: 0 };
+    }
+    const getWallAngle = (c: CabinetType) => {
+      const rawRot = c.rotation || 0;
+      if (c.isPeninsulaConnector && c.peninsulaConnectorMode !== 'corner_blind') {
+        const backSide = c.peninsulaBackSide || (c.variant === 'corner_blind_left' ? 'left' : 'right');
+        return rawRot - (backSide === 'left' ? -Math.PI / 2 : Math.PI / 2);
+      }
+      return rawRot;
+    };
+    const refRot = getWallAngle(wallBound[0]);
+    const refNX = Math.sin(refRot);
+    const refNZ = Math.cos(refRot);
+    const allParallel = wallBound.every((wc) => {
+      const r = getWallAngle(wc);
+      return Math.abs(Math.sin(r) * refNX + Math.cos(r) * refNZ) > 0.98;
+    });
+    if (!allParallel) {
+      return { mode: 'conflict' as const, uX: 0, uZ: 0 };
+    }
+    return { mode: 'wall_axis' as const, uX: Math.cos(refRot), uZ: -Math.sin(refRot) };
+  })();
+
+  const canNudgeDir = (dx: number, dz: number) => {
+    if (groupMoveConstraint.mode === 'free') return true;
+    if (groupMoveConstraint.mode === 'conflict') return false;
+    return Math.abs(dx * groupMoveConstraint.uX + dz * groupMoveConstraint.uZ) > 0.05;
+  };
+
   const handleBatchNudge = (dx: number, dz: number) => {
     const selectedSet = new Set(selectedCabinetIds);
     const roomPoly = roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
-    let effDx = dx;
-    let effDz = dz;
 
-    for (const cab of selectedCabinets) {
-      const candPos: [number, number, number] = [cab.position[0] + effDx, cab.position[1], cab.position[2] + effDz];
-      const clampedPos = constrainInsideRoomAndWalls(
-        candPos,
-        cab.rotation || 0,
-        cab.width,
-        cab.depth,
-        cab.height,
-        effectiveWalls,
-        roomPoly,
-        architecturalElements
-      );
-      effDx += clampedPos[0] - candPos[0];
-      effDz += clampedPos[2] - candPos[2];
-    }
-
-    if (Math.abs(effDx) < 0.05 && Math.abs(effDz) < 0.05) {
-      setMoveError('Tope de muro o límite de habitación alcanzado.');
+    if (groupMoveConstraint.mode === 'conflict') {
+      setMoveError('Los muebles seleccionados están en muros con distinta orientación. Selecciona módulos de un mismo muro para desplazarlos.');
       return;
     }
 
+    let effDx = dx;
+    let effDz = dz;
+
+    if (groupMoveConstraint.mode === 'wall_axis') {
+      const { uX, uZ } = groupMoveConstraint;
+      let effSlide = dx * uX + dz * uZ;
+      if (Math.abs(effSlide) < 0.05) {
+        setMoveError('Los muebles anclados a muro solo pueden desplazarse a lo largo de su muro.');
+        return;
+      }
+      for (const cab of selectedCabinets) {
+        const candPos: [number, number, number] = [
+          cab.position[0] + effSlide * uX,
+          cab.position[1],
+          cab.position[2] + effSlide * uZ,
+        ];
+        const clampedPos = constrainInsideRoomAndWalls(
+          candPos,
+          cab.rotation || 0,
+          cab.width,
+          cab.depth,
+          cab.height,
+          effectiveWalls,
+          roomPoly,
+          architecturalElements
+        );
+        const tanCorrection = (clampedPos[0] - candPos[0]) * uX + (clampedPos[2] - candPos[2]) * uZ;
+        effSlide += tanCorrection;
+      }
+      if (Math.abs(effSlide) < 0.05) {
+        setMoveError('Tope de muro o límite de habitación alcanzado.');
+        return;
+      }
+      effDx = effSlide * uX;
+      effDz = effSlide * uZ;
+    } else {
+      for (const cab of selectedCabinets) {
+        const candPos: [number, number, number] = [cab.position[0] + effDx, cab.position[1], cab.position[2] + effDz];
+        const clampedPos = constrainInsideRoomAndWalls(
+          candPos,
+          cab.rotation || 0,
+          cab.width,
+          cab.depth,
+          cab.height,
+          effectiveWalls,
+          roomPoly,
+          architecturalElements
+        );
+        effDx += clampedPos[0] - candPos[0];
+        effDz += clampedPos[2] - candPos[2];
+      }
+
+      if (Math.abs(effDx) < 0.05 && Math.abs(effDz) < 0.05) {
+        setMoveError('Tope de muro o límite de habitación alcanzado.');
+        return;
+      }
+    }
+
     for (const cab of selectedCabinets) {
-      const nextPos: [number, number, number] = [
-        Math.round((cab.position[0] + effDx) * 10) / 10,
-        cab.position[1],
-        Math.round((cab.position[2] + effDz) * 10) / 10,
-      ];
+      const nextPos: [number, number, number] =
+        groupMoveConstraint.mode === 'wall_axis'
+          ? [
+              Math.round((cab.position[0] + effDx) * 100) / 100,
+              cab.position[1],
+              Math.round((cab.position[2] + effDz) * 100) / 100,
+            ]
+          : [
+              Math.round((cab.position[0] + effDx) * 10) / 10,
+              cab.position[1],
+              Math.round((cab.position[2] + effDz) * 10) / 10,
+            ];
+
+      if (groupMoveConstraint.mode === 'wall_axis') {
+        const startClamped = constrainInsideRoomAndWalls(
+          cab.position,
+          cab.rotation || 0,
+          cab.width,
+          cab.depth,
+          cab.height,
+          effectiveWalls,
+          roomPoly,
+          architecturalElements
+        );
+        const startOffset = Math.hypot(startClamped[0] - cab.position[0], startClamped[2] - cab.position[2]);
+        const verifyClamped = constrainInsideRoomAndWalls(
+          nextPos,
+          cab.rotation || 0,
+          cab.width,
+          cab.depth,
+          cab.height,
+          effectiveWalls,
+          roomPoly,
+          architecturalElements
+        );
+        const nextOffset = Math.hypot(verifyClamped[0] - nextPos[0], verifyClamped[2] - nextPos[2]);
+        if (nextOffset > Math.max(1.0, startOffset + 0.5)) {
+          setMoveError('Movimiento detenido por pilar o tope de muro.');
+          return;
+        }
+      }
+
       const candBox = getCabinetBox2D({
         position: nextPos,
         width: cab.width,
@@ -6265,11 +6388,18 @@ function MultiSelectBatchPanel({
 
     setMoveError(null);
     updateCabinetsBatch(selectedCabinetIds, (cab) => ({
-      position: [
-        Math.round((cab.position[0] + effDx) * 10) / 10,
-        cab.position[1],
-        Math.round((cab.position[2] + effDz) * 10) / 10,
-      ],
+      position:
+        groupMoveConstraint.mode === 'wall_axis'
+          ? [
+              Math.round((cab.position[0] + effDx) * 100) / 100,
+              cab.position[1],
+              Math.round((cab.position[2] + effDz) * 100) / 100,
+            ]
+          : [
+              Math.round((cab.position[0] + effDx) * 10) / 10,
+              cab.position[1],
+              Math.round((cab.position[2] + effDz) * 10) / 10,
+            ],
     }));
   };
 
@@ -6405,6 +6535,36 @@ function MultiSelectBatchPanel({
       },
     }));
   };
+
+  const batchSelectedColorUrl = (() => {
+    const editableCabs = selectedCabinets.filter(
+      (c) => c.type !== 'decoration' && !c.variant?.startsWith('deco_')
+    );
+    if (editableCabs.length === 0) return null;
+    const getCabPartColor = (cab: CabinetType): string | null => {
+      const baseFallback = cab.color || '#f8fafc';
+      const structColor = cab.structureColor || baseFallback;
+      const doorColor = cab.doorColor || baseFallback;
+      if (batchPart === 'doors') return doorColor;
+      if (batchPart === 'structure') return structColor;
+      if (batchPart === 'drawerFronts') return cab.drawerFrontColor || baseFallback;
+      if (batchPart === 'drawerInner') return cab.drawerInnerColor || structColor;
+      if (batchPart === 'shelves') return cab.shelfColor || structColor;
+      if (batchPart === 'back') return cab.backColor || structColor;
+      if (batchPart === 'socle') return cab.socleColor || structColor;
+      if (batchPart === 'coverPanels') {
+        const left = cab.leftCoverPanel?.enabled ? (cab.leftCoverPanel.color || doorColor) : null;
+        const right = cab.rightCoverPanel?.enabled ? (cab.rightCoverPanel.color || doorColor) : null;
+        if (left && right) return left.toLowerCase() === right.toLowerCase() ? left : null;
+        return left || right;
+      }
+      // 'all'
+      return doorColor.toLowerCase() === structColor.toLowerCase() ? doorColor : null;
+    };
+    const first = getCabPartColor(editableCabs[0]);
+    if (!first) return null;
+    return editableCabs.every((c) => getCabPartColor(c)?.toLowerCase() === first.toLowerCase()) ? first : null;
+  })();
 
   const sectionCardCls = `rounded-xl border overflow-hidden ${
     isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
@@ -6837,9 +6997,15 @@ function MultiSelectBatchPanel({
                 type="button"
                 onClick={() => handleBatchNudge(0, -moveStepCm)}
                 className={`p-2 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
-                  isLight ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
+                  !canNudgeDir(0, -moveStepCm)
+                    ? isLight
+                      ? 'bg-slate-100/80 border-slate-200/80 text-slate-400 opacity-45'
+                      : 'bg-white/[0.02] border-white/5 text-slate-500 opacity-45'
+                    : isLight
+                      ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700'
+                      : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
                 }`}
-                title={`Mover -Z (${moveStepCm} cm)`}
+                title={canNudgeDir(0, -moveStepCm) ? `Mover -Z (${moveStepCm} cm)` : 'Dirección bloqueada: muebles anclados a muro'}
               >
                 <ArrowUp size={14} />
               </button>
@@ -6848,9 +7014,15 @@ function MultiSelectBatchPanel({
                 type="button"
                 onClick={() => handleBatchNudge(-moveStepCm, 0)}
                 className={`p-2 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
-                  isLight ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
+                  !canNudgeDir(-moveStepCm, 0)
+                    ? isLight
+                      ? 'bg-slate-100/80 border-slate-200/80 text-slate-400 opacity-45'
+                      : 'bg-white/[0.02] border-white/5 text-slate-500 opacity-45'
+                    : isLight
+                      ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700'
+                      : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
                 }`}
-                title={`Mover Izquierda -X (${moveStepCm} cm)`}
+                title={canNudgeDir(-moveStepCm, 0) ? `Mover Izquierda -X (${moveStepCm} cm)` : 'Dirección bloqueada: muebles anclados a muro'}
               >
                 <ArrowLeft size={14} />
               </button>
@@ -6863,9 +7035,15 @@ function MultiSelectBatchPanel({
                 type="button"
                 onClick={() => handleBatchNudge(moveStepCm, 0)}
                 className={`p-2 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
-                  isLight ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
+                  !canNudgeDir(moveStepCm, 0)
+                    ? isLight
+                      ? 'bg-slate-100/80 border-slate-200/80 text-slate-400 opacity-45'
+                      : 'bg-white/[0.02] border-white/5 text-slate-500 opacity-45'
+                    : isLight
+                      ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700'
+                      : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
                 }`}
-                title={`Mover Derecha +X (${moveStepCm} cm)`}
+                title={canNudgeDir(moveStepCm, 0) ? `Mover Derecha +X (${moveStepCm} cm)` : 'Dirección bloqueada: muebles anclados a muro'}
               >
                 <ArrowRight size={14} />
               </button>
@@ -6874,14 +7052,31 @@ function MultiSelectBatchPanel({
                 type="button"
                 onClick={() => handleBatchNudge(0, moveStepCm)}
                 className={`p-2 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
-                  isLight ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
+                  !canNudgeDir(0, moveStepCm)
+                    ? isLight
+                      ? 'bg-slate-100/80 border-slate-200/80 text-slate-400 opacity-45'
+                      : 'bg-white/[0.02] border-white/5 text-slate-500 opacity-45'
+                    : isLight
+                      ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700'
+                      : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
                 }`}
-                title={`Mover +Z (${moveStepCm} cm)`}
+                title={canNudgeDir(0, moveStepCm) ? `Mover +Z (${moveStepCm} cm)` : 'Dirección bloqueada: muebles anclados a muro'}
               >
                 <ArrowDown size={14} />
               </button>
               <div />
             </div>
+
+            {groupMoveConstraint.mode === 'wall_axis' && (
+              <p className={`text-[9.5px] leading-snug text-center ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                Desplazamiento restringido a lo largo del muro (muebles anclados).
+              </p>
+            )}
+            {groupMoveConstraint.mode === 'conflict' && (
+              <p className={`text-[9.5px] leading-snug text-center ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
+                Selección en muros de distinta orientación: selecciona módulos de un mismo muro para moverlos.
+              </p>
+            )}
 
             {hasWallSelected && (
               <div className={`pt-2 border-t flex items-center justify-between gap-2 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
@@ -6943,26 +7138,28 @@ function MultiSelectBatchPanel({
 
         {openSections.finishes && (
           <div className={`p-2.5 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
-            <div className="flex flex-wrap gap-1">
-              {BATCH_FINISH_PART_LABELS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setBatchPart(item.id);
-                    globalState.setTargetPart(item.id as any);
-                  }}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors ${
-                    batchPart === item.id
-                      ? 'bg-orange-500 text-white'
-                      : isLight
-                        ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+            <div className="flex flex-col gap-1.5">
+              <span className={`text-[10.5px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                Zona a modificar ({selectedEntries.length} seleccionados):
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {BATCH_FINISH_PART_LABELS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setBatchPart(item.id)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors ${
+                      batchPart === item.id
+                        ? 'bg-orange-500 text-white'
+                        : isLight
+                          ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <TexturesSection
@@ -6970,6 +7167,9 @@ function MultiSelectBatchPanel({
               title={`Aplicar a: ${BATCH_FINISH_PART_LABELS.find((p) => p.id === batchPart)?.label || 'Todo'}`}
               badgeText={`${selectedEntries.length} módulos`}
               isLight={isLight}
+              hidePartSelector={true}
+              activePart={batchPart as any}
+              selectedColorUrl={batchSelectedColorUrl}
             />
           </div>
         )}

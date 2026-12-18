@@ -1089,23 +1089,112 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                 const groupCabs = currentCabinets.filter((c) => selectedSet.has(c.id));
                 const roomPoly = roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
 
+                // Determinar si el grupo contiene muebles anclados a muro (base, wall, tall, closet, electrodomésticos)
+                const isWallBoundCab = (c: typeof groupCabs[number]) => {
+                   if (c.type === 'island') return false;
+                   if (c.variant === 'deco_barstool' || c.variant === 'deco_plant') return false;
+                   return (
+                      c.type === 'base' ||
+                      c.type === 'tall' ||
+                      c.type === 'wall' ||
+                      c.type === 'closet' ||
+                      c.type === 'decoration' ||
+                      c.variant === 'deco_hood' ||
+                      c.variant === 'deco_stove' ||
+                      c.variant === 'deco_fridge' ||
+                      c.variant === 'deco_dishwasher'
+                   );
+                };
+                const wallBoundCabs = effectiveWalls.length > 0 ? groupCabs.filter(isWallBoundCab) : [];
+
+                let wallAxisMode: 'free' | 'wall_axis' | 'conflict' = 'free';
+                let wallUX = 1;
+                let wallUZ = 0;
+
+                if (wallBoundCabs.length > 0) {
+                   const getWallAngle = (c: typeof groupCabs[number]) => {
+                      const rawRot = c.rotation || 0;
+                      if (c.isPeninsulaConnector && c.peninsulaConnectorMode !== 'corner_blind') {
+                         const backSide = c.peninsulaBackSide || (c.variant === 'corner_blind_left' ? 'left' : 'right');
+                         return rawRot - (backSide === 'left' ? -Math.PI / 2 : Math.PI / 2);
+                      }
+                      return rawRot;
+                   };
+                   const refRot = getWallAngle(wallBoundCabs[0]);
+                   const refNX = Math.sin(refRot);
+                   const refNZ = Math.cos(refRot);
+                   const allParallel = wallBoundCabs.every((wc) => {
+                      const r = getWallAngle(wc);
+                      const dotN = Math.abs(Math.sin(r) * refNX + Math.cos(r) * refNZ);
+                      return dotN > 0.98;
+                   });
+                   if (allParallel) {
+                      wallAxisMode = 'wall_axis';
+                      wallUX = Math.cos(refRot);
+                      wallUZ = -Math.sin(refRot);
+                   } else {
+                      wallAxisMode = 'conflict';
+                   }
+                }
+
+                if (wallAxisMode === 'conflict') {
+                   dragBlockedRef.current = true;
+                   setDragBlockedState({
+                      pos: cab.position,
+                      rot: cab.rotation || 0,
+                      width: cab.width,
+                      height: cab.height,
+                      depth: cab.depth,
+                   });
+                   return;
+                }
+
                 let effDeltaX = rawDeltaX;
                 let effDeltaZ = rawDeltaZ;
-                for (const gc of groupCabs) {
-                   const sp = drag.groupStartPositions[gc.id] || gc.position;
-                   const candPos: [number, number, number] = [sp[0] + effDeltaX, sp[1], sp[2] + effDeltaZ];
-                   const clampedPos = constrainInsideRoomAndWalls(
-                      candPos,
-                      gc.rotation || 0,
-                      gc.width,
-                      gc.depth,
-                      gc.height,
-                      effectiveWalls,
-                      roomPoly,
-                      architecturalElements
-                   );
-                   effDeltaX += clampedPos[0] - candPos[0];
-                   effDeltaZ += clampedPos[2] - candPos[2];
+
+                if (wallAxisMode === 'wall_axis') {
+                   // Proyectar estrictamente sobre el eje tangente del muro (impide despegar muebles base/muro hacia el centro)
+                   let effSlide = rawDeltaX * wallUX + rawDeltaZ * wallUZ;
+                   for (const gc of groupCabs) {
+                      const sp = drag.groupStartPositions[gc.id] || gc.position;
+                      const candPos: [number, number, number] = [
+                         sp[0] + effSlide * wallUX,
+                         sp[1],
+                         sp[2] + effSlide * wallUZ,
+                      ];
+                      const clampedPos = constrainInsideRoomAndWalls(
+                         candPos,
+                         gc.rotation || 0,
+                         gc.width,
+                         gc.depth,
+                         gc.height,
+                         effectiveWalls,
+                         roomPoly,
+                         architecturalElements
+                      );
+                      const tanCorrection = (clampedPos[0] - candPos[0]) * wallUX + (clampedPos[2] - candPos[2]) * wallUZ;
+                      effSlide += tanCorrection;
+                   }
+                   effSlide = Math.round(effSlide * 2) / 2;
+                   effDeltaX = effSlide * wallUX;
+                   effDeltaZ = effSlide * wallUZ;
+                } else {
+                   for (const gc of groupCabs) {
+                      const sp = drag.groupStartPositions[gc.id] || gc.position;
+                      const candPos: [number, number, number] = [sp[0] + effDeltaX, sp[1], sp[2] + effDeltaZ];
+                      const clampedPos = constrainInsideRoomAndWalls(
+                         candPos,
+                         gc.rotation || 0,
+                         gc.width,
+                         gc.depth,
+                         gc.height,
+                         effectiveWalls,
+                         roomPoly,
+                         architecturalElements
+                      );
+                      effDeltaX += clampedPos[0] - candPos[0];
+                      effDeltaZ += clampedPos[2] - candPos[2];
+                   }
                 }
 
                 const nextPositionsById: Record<string, [number, number, number]> = {};
@@ -1114,11 +1203,54 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
 
                 for (const gc of groupCabs) {
                    const sp = drag.groupStartPositions[gc.id] || gc.position;
-                   const nextPos: [number, number, number] = [
-                      Math.round((sp[0] + effDeltaX) * 2) / 2,
-                      sp[1],
-                      Math.round((sp[2] + effDeltaZ) * 2) / 2,
-                   ];
+                   const nextPos: [number, number, number] =
+                      wallAxisMode === 'wall_axis'
+                         ? [
+                              Math.round((sp[0] + effDeltaX) * 100) / 100,
+                              sp[1],
+                              Math.round((sp[2] + effDeltaZ) * 100) / 100,
+                           ]
+                         : [
+                              Math.round((sp[0] + effDeltaX) * 2) / 2,
+                              sp[1],
+                              Math.round((sp[2] + effDeltaZ) * 2) / 2,
+                           ];
+
+                   if (wallAxisMode === 'wall_axis') {
+                      const startClamped = constrainInsideRoomAndWalls(
+                         sp,
+                         gc.rotation || 0,
+                         gc.width,
+                         gc.depth,
+                         gc.height,
+                         effectiveWalls,
+                         roomPoly,
+                         architecturalElements
+                      );
+                      const startOffset = Math.hypot(startClamped[0] - sp[0], startClamped[2] - sp[2]);
+                      const verifyClamped = constrainInsideRoomAndWalls(
+                         nextPos,
+                         gc.rotation || 0,
+                         gc.width,
+                         gc.depth,
+                         gc.height,
+                         effectiveWalls,
+                         roomPoly,
+                         architecturalElements
+                      );
+                      const nextOffset = Math.hypot(verifyClamped[0] - nextPos[0], verifyClamped[2] - nextPos[2]);
+                      if (nextOffset > Math.max(1.0, startOffset + 0.5)) {
+                         blockedCab = {
+                            pos: nextPos,
+                            rot: gc.rotation || 0,
+                            width: gc.width,
+                            height: gc.height,
+                            depth: gc.depth,
+                         };
+                         break;
+                      }
+                   }
+
                    const candBox = getCabinetBox2D({
                       position: nextPos,
                       width: gc.width,
