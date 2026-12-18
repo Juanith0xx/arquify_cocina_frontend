@@ -10,9 +10,15 @@ import {
 } from './auxiliaryCountertopGeometry';
 import { IGNIS_TERRA_LENGA_SPECS } from '../types/auxiliaryCountertop';
 import { CABINET_ACCESSORY_CATALOG } from '../types/accessories';
+import {
+  DEFAULT_QUOTE_SERVICE_CONFIG,
+  PURCHASE_SERVICE_MODE_META,
+  PurchaseServiceMode,
+  QuoteServiceConfig,
+} from '../types/purchaseQuote';
 
 export interface B2BQuoteItem {
-  category: 'tableros' | 'tapacantos' | 'herrajes' | 'manufactura' | 'cubierta' | 'armado' | 'decoracion';
+  category: 'tableros' | 'tapacantos' | 'herrajes' | 'manufactura' | 'cubierta' | 'armado' | 'decoracion' | 'instalacion' | 'visita';
   name: string;
   detail: string;
   qty: number;
@@ -41,6 +47,18 @@ export interface DualQuoteCalculation {
   manufacturingRatePerM2: number;
   enablePreAssembly: boolean;
   preAssemblyRatePerCabinet: number;
+  serviceMode: PurchaseServiceMode;
+  serviceModeLabel: string;
+  subtotalInstallationClp: number;
+  subtotalAccessSurchargeClp: number;
+  subtotalSiteMeasurementClp: number;
+  providerPayoutNetoClp: number;
+  freeUserMarkupPercent: number;
+  proUserMarkupPercent: number;
+  freeUserTotalNetoClp: number;
+  freeUserTotalBrutoClp: number;
+  proUserTotalNetoClp: number;
+  proUserTotalBrutoClp: number;
 
   // Desglose de Costos B2B (Costo directo para el Arquitecto / Diseñador)
   b2bItems: B2BQuoteItem[];
@@ -69,7 +87,8 @@ export function calculateKitchenDualQuote(
   customMarginPercent?: number,
   customAdditionalFee?: number,
   overrideCabinets?: any[],
-  customCountertopMarginPercent?: number
+  customCountertopMarginPercent?: number,
+  serviceConfigOverride?: Partial<QuoteServiceConfig>
 ): DualQuoteCalculation {
   const kState = useKitchenStore.getState();
   const state = useStore.getState();
@@ -262,7 +281,28 @@ export function calculateKitchenDualQuote(
   // 4. PRE-ARMADO / ENSAMBLE EN FÁBRICA
   const cabinetsCount = cabinets.filter((c) => c.variant !== 'deco_barstool').length;
   const preAssemblyRatePerCabinet = rates.preAssemblyPricePerCabinet || 8500;
-  const subtotalPreAssemblyClp = rates.enablePreAssembly ? cabinetsCount * preAssemblyRatePerCabinet : 0;
+  const serviceCfg: QuoteServiceConfig = {
+    ...(adminState.quoteServiceConfig || DEFAULT_QUOTE_SERVICE_CONFIG),
+    ...(serviceConfigOverride || {}),
+  };
+  const serviceMode = serviceCfg.serviceMode;
+  const serviceModeMeta = PURCHASE_SERVICE_MODE_META[serviceMode] || PURCHASE_SERVICE_MODE_META.cut_and_edge;
+  const includesPreAssembly = serviceModeMeta.includesAssembly;
+  const includesInstallation = serviceModeMeta.includesInstallation;
+  const subtotalPreAssemblyClp = includesPreAssembly ? cabinetsCount * preAssemblyRatePerCabinet : 0;
+  const installationRatePerCabinet = rates.installationPricePerCabinet ?? 25000;
+  const subtotalInstallationClp = includesInstallation ? cabinetsCount * installationRatePerCabinet : 0;
+  const accessRatePerCabinet =
+    includesInstallation && serviceCfg.propertyType === 'building'
+      ? serviceCfg.buildingAccess === 'stairs'
+        ? (rates.buildingStairsSurchargePerCabinet ?? 6500)
+        : (rates.buildingElevatorSurchargePerCabinet ?? 2000)
+      : 0;
+  const subtotalAccessSurchargeClp = includesInstallation ? cabinetsCount * accessRatePerCabinet : 0;
+  const subtotalSiteMeasurementClp =
+    includesInstallation && serviceCfg.includeSiteMeasurement
+      ? (rates.siteMeasurementVisitFeeClp ?? 45000)
+      : 0;
 
   // 5. COSTO DE TABLEROS & MELAMINA (solo m² de melamina, sin duplicar paneles de madera)
   // En base al área y factor de aprovechamiento estándar de nesting (82%)
@@ -674,7 +714,7 @@ export function calculateKitchenDualQuote(
     },
   ];
 
-  if (rates.enablePreAssembly && subtotalPreAssemblyClp > 0) {
+  if (includesPreAssembly && subtotalPreAssemblyClp > 0) {
     b2bItems.push({
       category: 'armado',
       name: 'Servicio de Pre-Armado y Escuadrado en Taller',
@@ -683,6 +723,43 @@ export function calculateKitchenDualQuote(
       unit: 'Módulos',
       unitCostClp: preAssemblyRatePerCabinet,
       totalCostClp: subtotalPreAssemblyClp,
+    });
+  }
+
+  if (includesInstallation && subtotalInstallationClp > 0) {
+    b2bItems.push({
+      category: 'instalacion',
+      name: 'Servicio de Instalación en Obra',
+      detail: `Montaje, nivelación y ajuste de ${cabinetsCount} módulos (${[serviceCfg.commune, serviceCfg.city, serviceCfg.region].filter(Boolean).join(', ') || 'Ubicación por definir'})`,
+      qty: cabinetsCount,
+      unit: 'Módulos',
+      unitCostClp: installationRatePerCabinet,
+      totalCostClp: subtotalInstallationClp,
+    });
+  }
+  if (includesInstallation && subtotalAccessSurchargeClp > 0) {
+    b2bItems.push({
+      category: 'instalacion',
+      name:
+        serviceCfg.buildingAccess === 'stairs'
+          ? 'Logística de Acceso — Edificio por Escalera'
+          : 'Logística de Acceso — Edificio con Ascensor',
+      detail: `Subida de ${cabinetsCount} módulos${serviceCfg.buildingFloor ? ` (Piso ${serviceCfg.buildingFloor})` : ''}`,
+      qty: cabinetsCount,
+      unit: 'Módulos',
+      unitCostClp: accessRatePerCabinet,
+      totalCostClp: subtotalAccessSurchargeClp,
+    });
+  }
+  if (includesInstallation && subtotalSiteMeasurementClp > 0) {
+    b2bItems.push({
+      category: 'visita',
+      name: 'Visita Técnica de Rectificación de Medidas',
+      detail: 'Verificación presencial de plomos, escuadras e instalaciones antes de cortar',
+      qty: 1,
+      unit: 'Visita',
+      unitCostClp: subtotalSiteMeasurementClp,
+      totalCostClp: subtotalSiteMeasurementClp,
     });
   }
 
@@ -848,7 +925,17 @@ export function calculateKitchenDualQuote(
   }
 
   // TOTAL B2B
-  const totalB2BNetoClp = subtotalMaterialsClp + subtotalEdgeBandingClp + subtotalHardwareClp + subtotalManufacturingClp + subtotalPreAssemblyClp + subtotalCountertopClp + subtotalDecorationClp;
+  const totalB2BNetoClp =
+    subtotalMaterialsClp +
+    subtotalEdgeBandingClp +
+    subtotalHardwareClp +
+    subtotalManufacturingClp +
+    subtotalPreAssemblyClp +
+    subtotalInstallationClp +
+    subtotalAccessSurchargeClp +
+    subtotalSiteMeasurementClp +
+    subtotalCountertopClp +
+    subtotalDecorationClp;
   const ivaB2BClp = Math.round(totalB2BNetoClp * 0.19);
   const totalB2BBrutoClp = totalB2BNetoClp + ivaB2BClp;
 
@@ -859,6 +946,10 @@ export function calculateKitchenDualQuote(
   const basePvpHardware = Math.round(subtotalHardwareClp * marginMultiplier);
   const basePvpCountertop = subtotalCountertopClp > 0 ? Math.round(subtotalCountertopClp * countertopMarginMultiplier) : 0;
   const basePvpAssembly = subtotalPreAssemblyClp > 0 ? Math.round(subtotalPreAssemblyClp * marginMultiplier) : 0;
+  const basePvpInstallation =
+    subtotalInstallationClp + subtotalAccessSurchargeClp + subtotalSiteMeasurementClp > 0
+      ? Math.round((subtotalInstallationClp + subtotalAccessSurchargeClp + subtotalSiteMeasurementClp) * marginMultiplier)
+      : 0;
   const basePvpDecoration = subtotalDecorationClp > 0 ? Math.round(subtotalDecorationClp * marginMultiplier) : 0;
 
   const clientItems: ClientQuoteItem[] = [
@@ -914,8 +1005,8 @@ export function calculateKitchenDualQuote(
     });
   }
 
-  if (basePvpAssembly > 0 || designerAdditionalFeeClp > 0) {
-    const serviceTotal = basePvpAssembly + designerAdditionalFeeClp;
+  if (basePvpAssembly > 0 || basePvpInstallation > 0 || designerAdditionalFeeClp > 0) {
+    const serviceTotal = basePvpAssembly + basePvpInstallation + designerAdditionalFeeClp;
     clientItems.push({
       id: 'pvp-4',
       category: 'Servicios Profesionales',
@@ -929,6 +1020,18 @@ export function calculateKitchenDualQuote(
   const ivaPvpClp = Math.round(totalPvpNetoClp * 0.19);
   const totalPvpBrutoClp = totalPvpNetoClp + ivaPvpClp;
   const designerProfitClp = totalPvpNetoClp - totalB2BNetoClp;
+  const providerPayoutNetoClp =
+    subtotalManufacturingClp +
+    subtotalPreAssemblyClp +
+    subtotalInstallationClp +
+    subtotalAccessSurchargeClp +
+    subtotalSiteMeasurementClp;
+  const freeUserMarkupPercent = rates.freeUserMarkupPercent ?? 35;
+  const proUserMarkupPercent = rates.proUserMarkupPercent ?? 0;
+  const freeUserTotalNetoClp = Math.round(totalB2BNetoClp * (1 + freeUserMarkupPercent / 100));
+  const freeUserTotalBrutoClp = freeUserTotalNetoClp + Math.round(freeUserTotalNetoClp * 0.19);
+  const proUserTotalNetoClp = Math.round(totalB2BNetoClp * (1 + proUserMarkupPercent / 100));
+  const proUserTotalBrutoClp = proUserTotalNetoClp + Math.round(proUserTotalNetoClp * 0.19);
 
   return {
     netPanelsAreaM2,
@@ -937,8 +1040,20 @@ export function calculateKitchenDualQuote(
     boardCountEstimated,
     edgeBandingTotalMeters,
     manufacturingRatePerM2,
-    enablePreAssembly: rates.enablePreAssembly,
+    enablePreAssembly: includesPreAssembly,
     preAssemblyRatePerCabinet,
+    serviceMode,
+    serviceModeLabel: serviceModeMeta.label,
+    subtotalInstallationClp,
+    subtotalAccessSurchargeClp,
+    subtotalSiteMeasurementClp,
+    providerPayoutNetoClp,
+    freeUserMarkupPercent,
+    proUserMarkupPercent,
+    freeUserTotalNetoClp,
+    freeUserTotalBrutoClp,
+    proUserTotalNetoClp,
+    proUserTotalBrutoClp,
 
     b2bItems,
     subtotalMaterialsClp,

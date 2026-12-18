@@ -23,6 +23,19 @@ export interface CommercialPdfOptions {
   };
   screenshotUrl?: string; // Vista Isométrica 3D en base64
   estimatedTotalClp?: number;
+  serviceDetails?: {
+    serviceModeLabel: string;
+    region?: string;
+    city?: string;
+    commune?: string;
+    propertyTypeLabel?: string;
+    buildingAccessLabel?: string;
+    includeSiteMeasurement?: boolean;
+    subtotalPreAssemblyClp?: number;
+    subtotalInstallationClp?: number;
+    subtotalAccessSurchargeClp?: number;
+    subtotalSiteMeasurementClp?: number;
+  };
 }
 
 export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
@@ -34,7 +47,8 @@ export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
     qstoneCatalog = DEFAULT_QSTONE_CATALOG,
     userInfo,
     screenshotUrl,
-    estimatedTotalClp
+    estimatedTotalClp,
+    serviceDetails
   } = options;
 
   const doc = new jsPDF({
@@ -365,9 +379,11 @@ export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
   const finalPriceIva = Math.round(finalPriceNeto * 0.19);
   const finalPriceTotal = finalPriceNeto + finalPriceIva;
 
+  const hasServiceDetails = Boolean(serviceDetails?.serviceModeLabel);
+  const quoteBoxHeight = hasServiceDetails ? 42 : 30;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(14, yPos, pageWidth - 28, 30, 2, 2, 'FD');
+  doc.roundedRect(14, yPos, pageWidth - 28, quoteBoxHeight, 2, 2, 'FD');
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
@@ -377,9 +393,32 @@ export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Subtotal Mobiliario (${realCabinets.length} módulos): $${rawCabinetPrice.toLocaleString('es-CL')} CLP`, 18, yPos + 13);
-  doc.text(`Subtotal Cubierta (${countertopSummary.areaM2} m²): $${countertopPrice.toLocaleString('es-CL')} CLP`, 18, yPos + 19);
-  doc.text('Garantía: 3 años en estructura y quincallería.', 18, yPos + 25);
+  if (hasServiceDetails && serviceDetails) {
+    const locStr = [serviceDetails.commune, serviceDetails.city, serviceDetails.region]
+      .filter(Boolean)
+      .join(', ');
+    doc.text(`Modalidad: ${serviceDetails.serviceModeLabel}`, 18, yPos + 13);
+    if (locStr) {
+      doc.text(`Ubicación: ${locStr}`, 18, yPos + 18.5);
+    }
+    if (serviceDetails.propertyTypeLabel) {
+      doc.text(
+        `Acceso: ${serviceDetails.propertyTypeLabel}${serviceDetails.buildingAccessLabel ? ` (${serviceDetails.buildingAccessLabel})` : ''}`,
+        18,
+        yPos + 24
+      );
+    }
+    doc.text(
+      `Rectificación de medidas: ${serviceDetails.includeSiteMeasurement ? 'Incluida en cotización' : 'No incluida'}`,
+      18,
+      yPos + 29.5
+    );
+    doc.text('Garantía: 3 años en estructura y quincallería.', 18, yPos + 35.5);
+  } else {
+    doc.text(`Subtotal Mobiliario (${realCabinets.length} módulos): $${rawCabinetPrice.toLocaleString('es-CL')} CLP`, 18, yPos + 13);
+    doc.text(`Subtotal Cubierta (${countertopSummary.areaM2} m²): $${countertopPrice.toLocaleString('es-CL')} CLP`, 18, yPos + 19);
+    doc.text('Garantía: 3 años en estructura y quincallería.', 18, yPos + 25);
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);

@@ -24,6 +24,7 @@ import { useKitchenStore } from '../../store/kitchenStore';
 import { useAdminStore } from '../../store/adminStore';
 import { calculateKitchenDualQuote, DualQuoteCalculation } from '../../utils/kitchenB2BPricing';
 import { exportClientQuotePdf, exportB2BQuoteExcel, QuoteExportMetadata } from '../../utils/kitchenQuoteExporter';
+import { PURCHASE_SERVICE_MODE_META, PurchaseServiceMode } from '../../types/purchaseQuote';
 
 interface KitchenB2BQuoteModalProps {
   isOpen: boolean;
@@ -32,7 +33,7 @@ interface KitchenB2BQuoteModalProps {
 
 export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalProps) {
   const [activeTab, setActiveTab] = useState<'b2b' | 'pvp'>('b2b');
-  const { manufacturingRates, adminEmail, themeMode } = useAdminStore();
+  const { manufacturingRates, adminEmail, themeMode, quoteServiceConfig, updateQuoteServiceConfig } = useAdminStore();
   const isLight = themeMode === 'light';
 
   // Controles comerciales del diseñador
@@ -59,8 +60,8 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
 
   // Cálculo en tiempo real
   const quote: DualQuoteCalculation = useMemo(() => {
-    return calculateKitchenDualQuote(designerMargin, additionalFee);
-  }, [designerMargin, additionalFee, manufacturingRates]);
+    return calculateKitchenDualQuote(designerMargin, additionalFee, undefined, undefined, quoteServiceConfig);
+  }, [designerMargin, additionalFee, manufacturingRates, quoteServiceConfig]);
 
   if (!isOpen) return null;
 
@@ -172,6 +173,26 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
                 <span className="px-2 py-0.5 bg-orange-500/20 text-orange-400 text-[10px] font-mono font-bold rounded-full uppercase">
                   B2B Platform
                 </span>
+                <select
+                  value={quoteServiceConfig.serviceMode}
+                  onChange={(e) =>
+                    updateQuoteServiceConfig({ serviceMode: e.target.value as PurchaseServiceMode })
+                  }
+                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                    isLight
+                      ? 'bg-zinc-100 border-zinc-300 text-zinc-800'
+                      : 'bg-zinc-800 border-zinc-700 text-orange-300'
+                  }`}
+                  title="Modalidad de servicio de manufactura"
+                >
+                  {(['cut_and_edge', 'fabricated', 'fabricated_and_installed'] as PurchaseServiceMode[]).map(
+                    (m) => (
+                      <option key={m} value={m}>
+                        {PURCHASE_SERVICE_MODE_META[m].label}
+                      </option>
+                    )
+                  )}
+                </select>
               </div>
               <p className="text-xs text-slate-400">
                 Plataforma para diseñadores y arquitectos: costo de fábrica vs. venta al cliente final.

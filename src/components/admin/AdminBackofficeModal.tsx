@@ -28,6 +28,7 @@ import {
   Wrench,
   Maximize2,
   Minimize2,
+  Factory,
 } from 'lucide-react';
 import { useAdminStore } from '../../store/adminStore';
 import { useSupabaseAuthStore } from '../../store/supabaseAuthStore';
@@ -39,6 +40,7 @@ import { TexturesManagerTab } from './TexturesManagerTab';
 import { UsersAndProvidersTab } from './UsersAndProvidersTab';
 import { ProviderAnalyticsTab } from './ProviderAnalyticsTab';
 import { ManufacturingRatesTab } from './ManufacturingRatesTab';
+import { ManufacturingOrdersTab } from './ManufacturingOrdersTab';
 
 const CONFIGURATOR_FULLSCREEN_STORAGE_KEY = 'arquify_configurator_fullscreen';
 
@@ -82,7 +84,7 @@ interface AdminBackofficeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onNavigateToModule: (route: 'kitchen' | 'closet' | 'special' | 'hpl-bathroom' | 'office' | 'chair') => void;
-  initialTab?: 'projects' | 'supplies' | 'textures' | 'users' | 'analytics' | 'manufacturing';
+  initialTab?: 'projects' | 'supplies' | 'textures' | 'users' | 'analytics' | 'manufacturing' | 'manufacturing_orders';
 }
 
 export function AdminBackofficeModal({
@@ -112,7 +114,7 @@ export function AdminBackofficeModal({
   const currentTenantId = supabaseUser?.tenant_id || currentUser?.tenant_id || '';
   const currentTenantName = supabaseTenant?.name || currentUser?.tenant_name || '';
 
-  const [activeTab, setActiveTab] = useState<'projects' | 'supplies' | 'textures' | 'users' | 'analytics' | 'manufacturing'>(
+  const [activeTab, setActiveTab] = useState<'projects' | 'supplies' | 'textures' | 'users' | 'analytics' | 'manufacturing' | 'manufacturing_orders'>(
     isFreeUser ? 'projects' : isProvider ? 'supplies' : 'projects'
   );
 
@@ -125,7 +127,7 @@ export function AdminBackofficeModal({
   useEffect(() => {
     if (isFreeUser) {
       setActiveTab('projects');
-    } else if (isProvider && (activeTab === 'projects' || activeTab === 'users' || activeTab === 'manufacturing')) {
+    } else if (isProvider && (activeTab === 'projects' || activeTab === 'users' || activeTab === 'manufacturing' || activeTab === 'manufacturing_orders')) {
       setActiveTab('supplies');
     }
   }, [isFreeUser, isProvider, activeTab]);
@@ -378,6 +380,8 @@ export function AdminBackofficeModal({
         return 'Usuarios & Empresas Proveedoras';
       case 'manufacturing':
         return 'Tarifas B2B & Parámetros de Manufactura';
+      case 'manufacturing_orders':
+        return 'Órdenes de Compra & Red de Fabricantes';
       default:
         return 'Dashboard';
     }
@@ -638,6 +642,25 @@ export function AdminBackofficeModal({
                   <ChevronRight size={16} className="opacity-60" />
                 </button>
               )}
+
+              {isSuperAdmin && (
+                <button
+                  onClick={() => setActiveTab('manufacturing_orders')}
+                  className={`w-full py-3 px-4 rounded-xl font-semibold text-sm flex items-center justify-between transition-all cursor-pointer ${
+                    activeTab === 'manufacturing_orders'
+                      ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
+                      : isLight
+                      ? 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
+                      : 'text-slate-300 hover:bg-zinc-800/70 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Factory size={18} />
+                    <span>Órdenes & Fabricantes</span>
+                  </div>
+                  <ChevronRight size={16} className="opacity-60" />
+                </button>
+              )}
             </>
           )}
         </nav>
@@ -820,6 +843,7 @@ export function AdminBackofficeModal({
           )}
           {isSuperAdmin && activeTab === 'users' && <UsersAndProvidersTab />}
           {isSuperAdmin && activeTab === 'manufacturing' && <ManufacturingRatesTab />}
+          {isSuperAdmin && activeTab === 'manufacturing_orders' && <ManufacturingOrdersTab />}
         </main>
       </div>
 

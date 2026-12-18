@@ -14,6 +14,10 @@ import {
   deleteCloudSupply,
 } from '../utils/suppliesApiService';
 import { MASISA_RIBBED_CLADDING_SPECS, getRibbedPreviewUrl, extractRibbedIdFromString } from '../utils/ribbedCladdingTextures';
+import {
+  QuoteServiceConfig,
+  DEFAULT_QUOTE_SERVICE_CONFIG,
+} from '../types/purchaseQuote';
 
 export type ProjectType = 'closet' | 'kitchen' | 'special' | 'hpl-bathroom' | 'office' | 'chair';
 export type ProjectStatus = 'designed' | 'quoted' | 'sold' | 'in_production';
@@ -103,6 +107,12 @@ export interface ManufacturingRateConfig {
   enablePreAssembly: boolean; // Si el pre-armado en fábrica está activo por defecto
   minifixMachiningPrice: number; // Tarifa opcional de perforación minifix por mueble
   defaultDesignerMarginPercent: number; // Margen comercial sugerido al diseñador/arquitecto (ej: 35%)
+  installationPricePerCabinet: number; // Tarifa base de instalación en obra por módulo
+  siteMeasurementVisitFeeClp: number; // Costo de visita técnica para rectificación de medidas
+  buildingElevatorSurchargePerCabinet: number; // Recargo por módulo en edificio con ascensor
+  buildingStairsSurchargePerCabinet: number; // Recargo por módulo en edificio por escalera
+  freeUserMarkupPercent: number; // Tarifa/margen Arquify para usuarios Gratis (B2C)
+  proUserMarkupPercent: number; // Tarifa/margen Arquify para usuarios Pro (B2B)
 }
 
 export const DEFAULT_MANUFACTURING_RATES: ManufacturingRateConfig = {
@@ -111,6 +121,12 @@ export const DEFAULT_MANUFACTURING_RATES: ManufacturingRateConfig = {
   enablePreAssembly: false,
   minifixMachiningPrice: 2500,
   defaultDesignerMarginPercent: 35, // 35% de margen comercial sobre costo B2B
+  installationPricePerCabinet: 25000, // $25.000 CLP por módulo instalado
+  siteMeasurementVisitFeeClp: 45000, // $45.000 CLP visita de rectificación de medidas
+  buildingElevatorSurchargePerCabinet: 2000, // $2.000 CLP por módulo en edificio con ascensor
+  buildingStairsSurchargePerCabinet: 6500, // $6.500 CLP por módulo subiendo por escalera
+  freeUserMarkupPercent: 35, // Tarifa Arquify Usuario Gratis (diferenciable en backoffice)
+  proUserMarkupPercent: 0, // Tarifa Arquify Usuario Pro (diferenciable en backoffice)
 };
 
 export interface CustomTextureItem {
@@ -420,6 +436,8 @@ export interface AdminState {
   manufacturingRates: ManufacturingRateConfig;
   updateManufacturingRates: (updates: Partial<ManufacturingRateConfig>) => void;
   resetManufacturingRates: () => void;
+  quoteServiceConfig: QuoteServiceConfig;
+  updateQuoteServiceConfig: (updates: Partial<QuoteServiceConfig>) => void;
 }
 
 export const DEFAULT_SUPPLIES: SupplyItem[] = [
@@ -3215,6 +3233,9 @@ const getInitialState = () => {
             ? Math.max(0, Math.min(500, Math.round(parsed.liveSaleMarginPercent)))
             : 35,
         differentiateMargins: Boolean(parsed.differentiateMargins),
+        quoteServiceConfig: parsed.quoteServiceConfig
+          ? { ...DEFAULT_QUOTE_SERVICE_CONFIG, ...parsed.quoteServiceConfig }
+          : DEFAULT_QUOTE_SERVICE_CONFIG,
       };
     }
   } catch (e) {
@@ -3235,6 +3256,7 @@ const getInitialState = () => {
     liveSaleMarginFurniturePercent: 35,
     liveSaleMarginCountertopPercent: 35,
     differentiateMargins: false,
+    quoteServiceConfig: DEFAULT_QUOTE_SERVICE_CONFIG,
   };
 };
 
@@ -3289,6 +3311,7 @@ const saveToLocalStorage = (state: {
   liveSaleMarginFurniturePercent?: number;
   liveSaleMarginCountertopPercent?: number;
   differentiateMargins?: boolean;
+  quoteServiceConfig?: QuoteServiceConfig;
 }) => {
   if (typeof window === 'undefined' || !window.localStorage) return;
 
@@ -3514,6 +3537,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         liveSaleMarginFurniturePercent: updated.liveSaleMarginFurniturePercent,
         liveSaleMarginCountertopPercent: updated.liveSaleMarginCountertopPercent,
         differentiateMargins: updated.differentiateMargins,
+        quoteServiceConfig: updated.quoteServiceConfig,
       });
       return updated;
     });
@@ -4641,6 +4665,11 @@ export const useAdminStore = create<AdminState>((set, get) => {
     },
 
     // Visualización en Vivo de Precios / Modo Cliente
+    quoteServiceConfig: initial.quoteServiceConfig || DEFAULT_QUOTE_SERVICE_CONFIG,
+    updateQuoteServiceConfig: (updates) => {
+      const current = get().quoteServiceConfig;
+      persist({ quoteServiceConfig: { ...current, ...updates } });
+    },
     livePriceDisplayMode: initial.livePriceDisplayMode || 'none',
     setLivePriceDisplayMode: (mode) => {
       persist({ livePriceDisplayMode: mode });

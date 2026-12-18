@@ -37,6 +37,8 @@ import { CountertopConfigModal } from '../components/kitchen/CountertopConfigMod
 import { GolaRegruesoIncompatibilityModal } from '../components/kitchen/GolaRegruesoIncompatibilityModal';
 import { AuxCountertopIslandFlushModal } from '../components/kitchen/AuxCountertopIslandFlushModal';
 import { KitchenB2BQuoteModal } from '../components/kitchen/KitchenB2BQuoteModal';
+import { QuoteServiceEditorPopover } from '../components/kitchen/QuoteServiceEditorPopover';
+import { PURCHASE_SERVICE_MODE_META } from '../types/purchaseQuote';
 import { ExportBimModal } from '../components/kitchen/ExportBimModal';
 import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
 import { calculatePolygonArea } from '../utils/roomGeometry';
@@ -148,14 +150,23 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const liveSaleMarginFurniturePercent = useAdminStore((state) => state.liveSaleMarginFurniturePercent);
   const liveSaleMarginCountertopPercent = useAdminStore((state) => state.liveSaleMarginCountertopPercent);
   const differentiateMargins = useAdminStore((state) => state.differentiateMargins);
+  const quoteServiceConfig = useAdminStore((state) => state.quoteServiceConfig);
+  const manufacturingRates = useAdminStore((state) => state.manufacturingRates);
+  const liveCurrentUserRole = useAdminStore((state) => state.currentUser?.role);
+  const liveSupabaseRole = useSupabaseAuthStore((state) => state.user?.role);
+  const isLiveFreeUser = (liveCurrentUserRole || liveSupabaseRole || 'designer') === 'free_user';
 
   // Cálculo reactivo en vivo del costo de fabricación o valor de venta al cliente (unificado para el cliente)
   const livePriceQuote = useMemo(() => {
-    if (livePriceDisplayMode === 'none') return null;
+    const effectiveDisplayMode = isLiveFreeUser ? 'sale' : livePriceDisplayMode;
+    if (effectiveDisplayMode === 'none') return null;
+    const shortModeLabel =
+      PURCHASE_SERVICE_MODE_META[quoteServiceConfig.serviceMode]?.shortLabel || 'Cotización';
     if (!cabinets || cabinets.length === 0) {
       return {
         formatted: '$0',
-        mode: livePriceDisplayMode,
+        mode: effectiveDisplayMode,
+        shortModeLabel,
       };
     }
     const marginFurniture = differentiateMargins
@@ -165,23 +176,41 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       ? liveSaleMarginCountertopPercent
       : liveSaleMarginPercent;
 
-    const quote = calculateKitchenDualQuote(marginFurniture, 0, cabinets, marginCountertop);
-    if (livePriceDisplayMode === 'cost') {
+    const quote = calculateKitchenDualQuote(
+      marginFurniture,
+      0,
+      cabinets,
+      marginCountertop,
+      quoteServiceConfig
+    );
+    if (isLiveFreeUser) {
       return {
-        formatted: `$${(quote.totalB2BBrutoClp || 0).toLocaleString('es-CL')}`,
+        formatted: `$${(quote.freeUserTotalBrutoClp || 0).toLocaleString('es-CL')}`,
+        mode: 'sale' as const,
+        shortModeLabel,
+      };
+    }
+    if (effectiveDisplayMode === 'cost') {
+      return {
+        formatted: `$${(quote.proUserTotalBrutoClp || 0).toLocaleString('es-CL')}`,
         mode: 'cost' as const,
+        shortModeLabel,
       };
     }
     return {
       formatted: `$${(quote.totalPvpBrutoClp || 0).toLocaleString('es-CL')}`,
       mode: 'sale' as const,
+      shortModeLabel,
     };
   }, [
+    isLiveFreeUser,
     livePriceDisplayMode,
     liveSaleMarginPercent,
     liveSaleMarginFurniturePercent,
     liveSaleMarginCountertopPercent,
     differentiateMargins,
+    quoteServiceConfig,
+    manufacturingRates,
     cabinets,
     countertopConfig,
     auxiliaryCountertops,
@@ -375,6 +404,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isCountertopModalOpen, setIsCountertopModalOpen] = useState(false);
   const [isB2BQuoteOpen, setIsB2BQuoteOpen] = useState(false);
+  const [isQuoteEditorOpen, setIsQuoteEditorOpen] = useState(false);
   const [isBimModalOpen, setIsBimModalOpen] = useState(false);
   const [isArModalOpen, setIsArModalOpen] = useState(false);
   const [isNanoBananaModalOpen, setIsNanoBananaModalOpen] = useState(false);
@@ -541,6 +571,23 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         console.warn('No se pudo capturar imagen del canvas 3D:', e);
       }
 
+      const marginFurniture = differentiateMargins
+        ? liveSaleMarginFurniturePercent
+        : liveSaleMarginPercent;
+      const marginCountertop = differentiateMargins
+        ? liveSaleMarginCountertopPercent
+        : liveSaleMarginPercent;
+      const activeDualQuote = calculateKitchenDualQuote(
+        marginFurniture,
+        0,
+        cabinets,
+        marginCountertop,
+        quoteServiceConfig
+      );
+      const pdfEstimatedNetoClp = isFreeUser
+        ? activeDualQuote.freeUserTotalNetoClp
+        : activeDualQuote.totalPvpNetoClp;
+
       exportKitchenCommercialPdf({
         projectName: 'Proyecto Cocina Integral 3D',
         cabinets,
@@ -552,11 +599,33 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           email: currentUser?.email,
           phone: currentUser?.phone,
           rubro: currentUser?.rubro,
-          city: currentUser?.city,
-          commune: currentUser?.commune,
+          city: quoteServiceConfig.city || currentUser?.city,
+          commune: quoteServiceConfig.commune || currentUser?.commune,
           address: currentUser?.address,
         },
         screenshotUrl,
+        estimatedTotalClp: pdfEstimatedNetoClp,
+        serviceDetails: {
+          serviceModeLabel: activeDualQuote.serviceModeLabel,
+          region: quoteServiceConfig.region,
+          city: quoteServiceConfig.city,
+          commune: quoteServiceConfig.commune,
+          propertyTypeLabel:
+            quoteServiceConfig.propertyType === 'building' ? 'Edificio' : 'Casa',
+          buildingAccessLabel:
+            quoteServiceConfig.propertyType === 'building'
+              ? quoteServiceConfig.buildingAccess === 'stairs'
+                ? `Escalera · Piso ${quoteServiceConfig.buildingFloor || 2}`
+                : `Ascensor · Piso ${quoteServiceConfig.buildingFloor || 2}`
+              : 'Acceso directo',
+          includeSiteMeasurement:
+            quoteServiceConfig.serviceMode === 'fabricated_and_installed' &&
+            quoteServiceConfig.includeSiteMeasurement,
+          subtotalPreAssemblyClp: activeDualQuote.subtotalPreAssemblyClp,
+          subtotalInstallationClp: activeDualQuote.subtotalInstallationClp,
+          subtotalAccessSurchargeClp: activeDualQuote.subtotalAccessSurchargeClp,
+          subtotalSiteMeasurementClp: activeDualQuote.subtotalSiteMeasurementClp,
+        },
       });
     } catch (err) {
       console.error('Error al generar cotización comercial directa:', err);
@@ -1325,7 +1394,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           {livePriceQuote && (
             <button
               type="button"
-              onClick={() => setIsBackofficeOpen(true)}
+              onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
               className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-full border text-[10.5px] 2xl:text-[11px] font-semibold transition-all cursor-pointer select-none animate-in fade-in duration-150 ${
                 livePriceQuote.mode === 'cost'
                   ? isLight
@@ -2513,6 +2582,17 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   <span>Cubiertas</span>
                 </button>
                 <button
+                  onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
+                  className={`flex-1 py-2 px-2 border font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 cursor-pointer ${
+                    isQuoteEditorOpen
+                      ? isLight ? 'bg-orange-500/15 border-orange-400 text-orange-700' : 'bg-orange-500/25 border-orange-500 text-orange-300'
+                      : isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-white/5 border-white/10 text-slate-200'
+                  }`}
+                >
+                  <DollarSign size={13} className="text-orange-500" />
+                  <span>Cotizar</span>
+                </button>
+                <button
                   onClick={() => globalState.setIsPrinting(true)}
                   className="flex-[1.3] py-2 px-2 bg-orange-500 hover:bg-orange-600 text-white font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                 >
@@ -2884,6 +2964,32 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 </button>
 
                 <div className={`h-4 w-px mx-0.5 2xl:mx-1 ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
+
+                {/* 5.5 Editor de Cotización y Modalidad de Compra */}
+                <button
+                  type="button"
+                  onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
+                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                    isQuoteEditorOpen
+                      ? isLight
+                        ? 'bg-orange-500/15 text-orange-700 font-semibold ring-1 ring-orange-400/50'
+                        : 'bg-orange-500/25 text-orange-300 font-semibold ring-1 ring-orange-500/50'
+                      : isLight
+                        ? 'text-slate-700 hover:text-orange-700 hover:bg-orange-500/10'
+                        : 'text-slate-200 hover:text-orange-300 hover:bg-orange-500/15'
+                  }`}
+                  title="Editar modalidad de compra (Cortado, Fabricado, Instalado), ubicación y cotización"
+                >
+                  <DollarSign size={14} className="text-orange-500" />
+                  <span>Cotización</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold leading-none ${
+                      isLight ? 'bg-orange-500/15 text-orange-700' : 'bg-orange-500/25 text-orange-300'
+                    }`}
+                  >
+                    {PURCHASE_SERVICE_MODE_META[quoteServiceConfig.serviceMode]?.shortLabel || 'Servicio'}
+                  </span>
+                </button>
 
                 {/* 6. Planos y Despiece */}
                 <button
@@ -4746,6 +4852,17 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
        setIsRightSidebarCollapsed(false);
        setRightTab('module');
      }}
+   />
+
+   {/* Editor de Cotización y Modalidad de Compra (Dock Inferior) */}
+   <QuoteServiceEditorPopover
+     isOpen={isQuoteEditorOpen}
+     onClose={() => setIsQuoteEditorOpen(false)}
+     isLight={isLight}
+     isFreeUser={isFreeUser}
+     canAccessIndustrialOutputs={canAccessIndustrialOutputs}
+     onDownloadCommercialPdf={handleDirectCommercialPdfDownload}
+     onOpenB2BModal={() => setIsB2BQuoteOpen(true)}
    />
 
    {/* Modal Cotización Comercial Dual B2B (Fábrica vs Cliente PVP) */}

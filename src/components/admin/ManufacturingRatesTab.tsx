@@ -25,6 +25,12 @@ export function ManufacturingRatesTab() {
   const [enablePreAssembly, setEnablePreAssembly] = useState(manufacturingRates.enablePreAssembly);
   const [minifixPrice, setMinifixPrice] = useState(manufacturingRates.minifixMachiningPrice);
   const [designerMargin, setDesignerMargin] = useState(manufacturingRates.defaultDesignerMarginPercent);
+  const [installationPrice, setInstallationPrice] = useState(manufacturingRates.installationPricePerCabinet ?? 25000);
+  const [siteMeasurementFee, setSiteMeasurementFee] = useState(manufacturingRates.siteMeasurementVisitFeeClp ?? 45000);
+  const [elevatorSurcharge, setElevatorSurcharge] = useState(manufacturingRates.buildingElevatorSurchargePerCabinet ?? 2000);
+  const [stairsSurcharge, setStairsSurcharge] = useState(manufacturingRates.buildingStairsSurchargePerCabinet ?? 6500);
+  const [freeUserMarkup, setFreeUserMarkup] = useState(manufacturingRates.freeUserMarkupPercent ?? 35);
+  const [proUserMarkup, setProUserMarkup] = useState(manufacturingRates.proUserMarkupPercent ?? 0);
 
   // Simulador rápido
   const [simM2, setSimM2] = useState(16.5);
@@ -44,6 +50,12 @@ export function ManufacturingRatesTab() {
       enablePreAssembly: Boolean(enablePreAssembly),
       minifixMachiningPrice: Number(minifixPrice),
       defaultDesignerMarginPercent: Number(designerMargin),
+      installationPricePerCabinet: Number(installationPrice),
+      siteMeasurementVisitFeeClp: Number(siteMeasurementFee),
+      buildingElevatorSurchargePerCabinet: Number(elevatorSurcharge),
+      buildingStairsSurchargePerCabinet: Number(stairsSurcharge),
+      freeUserMarkupPercent: Number(freeUserMarkup),
+      proUserMarkupPercent: Number(proUserMarkup),
     });
     showToast('Tarifas de manufactura y parámetros B2B guardados con éxito.');
   };
@@ -57,6 +69,12 @@ export function ManufacturingRatesTab() {
       setEnablePreAssembly(def.enablePreAssembly);
       setMinifixPrice(def.minifixMachiningPrice);
       setDesignerMargin(def.defaultDesignerMarginPercent);
+      setInstallationPrice(def.installationPricePerCabinet);
+      setSiteMeasurementFee(def.siteMeasurementVisitFeeClp);
+      setElevatorSurcharge(def.buildingElevatorSurchargePerCabinet);
+      setStairsSurcharge(def.buildingStairsSurchargePerCabinet);
+      setFreeUserMarkup(def.freeUserMarkupPercent);
+      setProUserMarkup(def.proUserMarkupPercent);
       showToast('Tarifas de fábrica restauradas.');
     }
   };
@@ -237,6 +255,141 @@ export function ManufacturingRatesTab() {
               <span>10% (Bajo)</span>
               <span>35% (Estándar B2B)</span>
               <span>70% (Premium)</span>
+            </div>
+          </div>
+
+          {/* 4. Instalación en Obra, Acceso Edificio y Visita de Rectificación */}
+          <div className="space-y-3 pt-4 border-t border-zinc-800/60">
+            <div className="flex items-center gap-2">
+              <Wrench size={15} className="text-orange-500" />
+              <h4 className={`text-xs font-bold uppercase tracking-wider ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+                Instalación en Obra, Logística Edificio y Visita de Rectificación
+              </h4>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Instalación por Módulo (CLP)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={installationPrice}
+                  onChange={(e) => setInstallationPrice(Number(e.target.value))}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm font-bold font-mono ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-orange-500'
+                      : 'bg-zinc-950 border-zinc-700 text-white focus:border-orange-500'
+                  }`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Visita Rectificación Medidas (CLP)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1000"
+                  value={siteMeasurementFee}
+                  onChange={(e) => setSiteMeasurementFee(Number(e.target.value))}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm font-bold font-mono ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-orange-500'
+                      : 'bg-zinc-950 border-zinc-700 text-white focus:border-orange-500'
+                  }`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Recargo Edificio · Ascensor (CLP/mód)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={elevatorSurcharge}
+                  onChange={(e) => setElevatorSurcharge(Number(e.target.value))}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm font-bold font-mono ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-orange-500'
+                      : 'bg-zinc-950 border-zinc-700 text-white focus:border-orange-500'
+                  }`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Recargo Edificio · Escalera (CLP/mód)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={stairsSurcharge}
+                  onChange={(e) => setStairsSurcharge(Number(e.target.value))}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm font-bold font-mono ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-orange-500'
+                      : 'bg-zinc-950 border-zinc-700 text-white focus:border-orange-500'
+                  }`}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 5. Diferenciación de Tarifas Arquify: Usuario Gratis vs Usuario Pro */}
+          <div className="space-y-3 pt-4 border-t border-zinc-800/60">
+            <div className="flex items-center gap-2">
+              <ShieldCheck size={15} className="text-emerald-500" />
+              <h4 className={`text-xs font-bold uppercase tracking-wider ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+                Diferenciación de Tarifas: Usuario Gratis vs. Usuario Pro
+              </h4>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Define de forma independiente el margen de Arquify sobre el costo base para cuentas Gratis (B2C) y cuentas Pro (B2B). Puedes dejarlos iguales o diferenciarlos cuando lo decidas.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-amber-500 uppercase tracking-wider block">
+                  Tarifa Usuario Gratis (% sobre costo)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="300"
+                  step="1"
+                  value={freeUserMarkup}
+                  onChange={(e) => setFreeUserMarkup(Number(e.target.value))}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm font-bold font-mono ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-orange-500'
+                      : 'bg-zinc-950 border-zinc-700 text-white focus:border-orange-500'
+                  }`}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-emerald-500 uppercase tracking-wider block">
+                  Tarifa Usuario Pro (% sobre costo)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="300"
+                  step="1"
+                  value={proUserMarkup}
+                  onChange={(e) => setProUserMarkup(Number(e.target.value))}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm font-bold font-mono ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-orange-500'
+                      : 'bg-zinc-950 border-zinc-700 text-white focus:border-orange-500'
+                  }`}
+                />
+              </div>
             </div>
           </div>
         </div>
