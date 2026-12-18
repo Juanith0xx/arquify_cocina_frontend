@@ -36,6 +36,7 @@ import {
   isSupplyOfferValid,
   getEffectiveSupplyPrice
 } from '../../store/adminStore';
+import { CABINET_ACCESSORY_CATALOG } from '../../types/accessories';
 
 interface SuppliesPriceTabProps {
   currentProviderId?: string;
@@ -1104,7 +1105,19 @@ export function SuppliesPriceTab({
       {/* Modal: Configurar Oferta Promocional */}
       {offerItem && (() => {
         const matchedTex = textures.find(t => t.id === offerItem.id || t.id === offerItem.id.replace('sup-', '') || t.code === offerItem.code);
-        const decorativeImg = offerItem.imageUrl || matchedTex?.previewUrl || matchedTex?.url || '/textures/light-wood-grain.svg';
+        const matchedAccessory = CABINET_ACCESSORY_CATALOG.find(
+          (acc) => acc.supplyId === offerItem.id || acc.sku.toUpperCase() === (offerItem.code || '').toUpperCase()
+        );
+        const isAccessoryOrHardware = Boolean(matchedAccessory) || offerItem.category === 'herrajes';
+        const isWoodOrMelamine = offerItem.category === 'melamina' || offerItem.category === 'madera';
+        const decorativeImg =
+          offerItem.imageUrl ||
+          matchedTex?.previewUrl ||
+          matchedTex?.url ||
+          (matchedAccessory ? `/accessory-previews/${matchedAccessory.id}.jpg` : undefined) ||
+          (isWoodOrMelamine ? '/textures/light-wood-grain.svg' : '');
+        const isHexColor = decorativeImg.startsWith('#');
+        const previewBadgeLabel = isAccessoryOrHardware ? 'Accesorio / Herraje' : 'Muestra de Decorativo';
 
         return (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1143,28 +1156,51 @@ export function SuppliesPriceTab({
               </div>
 
               <form onSubmit={handleSaveOffer} className="p-6 space-y-4">
-                {/* Rectángulo Superior con la Imagen del Decorativo */}
+                {/* Rectángulo Superior con la Imagen del Decorativo o Producto */}
                 <div className={`relative h-28 w-full rounded-xl overflow-hidden border shadow-sm flex items-center justify-between p-3.5 ${
                   isLight ? 'bg-slate-100 border-slate-200' : 'bg-zinc-950 border-zinc-800'
                 }`}>
-                  <div className="absolute inset-0 z-0 opacity-20 dark:opacity-35">
-                    <img
-                      src={decorativeImg}
-                      alt={offerItem.name}
-                      className="w-full h-full object-cover filter blur-[2px] scale-110"
-                    />
-                  </div>
+                  {decorativeImg && (
+                    <div
+                      className="absolute inset-0 z-0 opacity-20 dark:opacity-35"
+                      style={isHexColor ? { backgroundColor: decorativeImg } : undefined}
+                    >
+                      {!isHexColor && (
+                        <img
+                          src={decorativeImg}
+                          alt={offerItem.name}
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="w-full h-full object-cover filter blur-[2px] scale-110"
+                        />
+                      )}
+                    </div>
+                  )}
                   <div className="relative z-10 flex items-center gap-3.5 w-full">
-                    <div className="w-20 h-20 rounded-lg overflow-hidden border-2 border-white dark:border-zinc-700 shadow-md bg-white shrink-0">
-                      <img
-                        src={decorativeImg}
-                        alt={offerItem.name}
-                        className="w-full h-full object-cover"
-                      />
+                    <div
+                      className="relative w-20 h-20 rounded-lg overflow-hidden border-2 border-white dark:border-zinc-700 shadow-md bg-white shrink-0 flex items-center justify-center"
+                      style={isHexColor ? { backgroundColor: decorativeImg } : undefined}
+                    >
+                      {!isHexColor && (
+                        <PackageCheck size={28} className="text-slate-300" aria-hidden="true" />
+                      )}
+                      {decorativeImg && !isHexColor && (
+                        <img
+                          src={decorativeImg}
+                          alt={offerItem.name}
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className={`absolute inset-0 w-full h-full bg-white ${
+                            isAccessoryOrHardware ? 'object-contain p-1' : 'object-cover'
+                          }`}
+                        />
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold font-mono tracking-wider bg-rose-500 text-white uppercase shadow-sm mb-1">
-                        Muestra de Decorativo
+                        {previewBadgeLabel}
                       </span>
                       <h4 className={`text-base font-extrabold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                         {offerItem.name}

@@ -4,11 +4,12 @@ import { useFrame } from '@react-three/fiber';
 import { WallType, useKitchenStore } from '../../store/kitchenStore';
 import { useAdminStore } from '../../store/adminStore';
 import { useStore } from '../../store';
-import { Edges, Line, Text, Billboard } from '@react-three/drei';
+import { Edges, Line } from '@react-three/drei';
 import { getWallInwardNormal } from '../../utils/kitchenCollision';
 import { ArchitecturalDoor } from './ArchitecturalDoor';
 import { ArchitecturalWindow } from './ArchitecturalWindow';
 import { getWallLabel } from '../../utils/roomGeometry';
+import { KitchenDimensionPill, formatDimCm } from './KitchenRunDimensions';
 import {
   RibbedCladdingSpec,
   createRibbedPbrTextureBundle,
@@ -91,6 +92,7 @@ export function Wall({ id, start, end, thickness, height, isInterior, index, onP
    const cz = (start[1] + end[1]) / 2;
    const rotY = Math.atan2(start[0] - end[0], start[1] - end[1]);
    const showDimensions = useStore((s) => s.showDimensions);
+   const dimensionLevel = useStore((s) => s.dimensionLevel);
    const wallColor = useKitchenStore((s) => s.wallColor) || '#E2E8F0';
    const viewMode = useKitchenStore((s) => s.viewMode);
    const roomConfig = useKitchenStore((s) => s.roomConfig);
@@ -776,81 +778,74 @@ export function Wall({ id, start, end, thickness, height, isInterior, index, onP
          );
        })}
 
-       {(showDimensions || isWallSelected) && (
+       {((showDimensions && (dimensionLevel === 1 || dimensionLevel === 3 || dimensionLevel === 6)) || isWallSelected) && (
          <group position={[0, height / 2 + 10, 0]} renderOrder={999}>
-           <Line points={[[0, 0, -length / 2], [0, 0, length / 2]]} color="#f97316" lineWidth={isWallSelected ? 3 : 2} depthTest={false} renderOrder={999} />
-           <Line points={[[-3, 0, -length / 2], [3, 0, -length / 2]]} color="#f97316" lineWidth={isWallSelected ? 3 : 2} depthTest={false} renderOrder={999} />
-           <Line points={[[-3, 0, length / 2], [3, 0, length / 2]]} color="#f97316" lineWidth={isWallSelected ? 3 : 2} depthTest={false} renderOrder={999} />
-           <Billboard follow={true}>
-             <mesh position={[0, 4, -0.05]} renderOrder={999}>
-               <planeGeometry args={[isWallSelected ? 48 : 34, 12]} />
-               <meshBasicMaterial color="#090d16" transparent opacity={0.92} depthTest={false} />
-             </mesh>
-             <Text position={[0, 4, 0]} fontSize={isWallSelected ? 8.5 : 7} color="#f97316" anchorX="center" anchorY="middle" fontWeight="bold" outlineWidth={0.5} outlineColor="#000000" material-depthTest={false} material-toneMapped={false} renderOrder={1000}>
-               {isWallSelected ? `${Math.round(length)} cm · Esp: ${thickness} cm` : `${Math.round(length)} cm`}
-             </Text>
-           </Billboard>
+           <Line
+             points={[[0, 0, -length / 2], [0, 0, length / 2]]}
+             color={isWallSelected ? '#ea580c' : '#64748b'}
+             lineWidth={isWallSelected ? 2.1 : 1.3}
+             depthTest={false}
+             renderOrder={999}
+           />
+           <Line
+             points={[[0, -2.2, -length / 2 - 1.6], [0, 2.2, -length / 2 + 1.6]]}
+             color={isWallSelected ? '#ea580c' : '#64748b'}
+             lineWidth={isWallSelected ? 2.1 : 1.3}
+             depthTest={false}
+             renderOrder={999}
+           />
+           <Line
+             points={[[0, -2.2, length / 2 - 1.6], [0, 2.2, length / 2 + 1.6]]}
+             color={isWallSelected ? '#ea580c' : '#64748b'}
+             lineWidth={isWallSelected ? 2.1 : 1.3}
+             depthTest={false}
+             renderOrder={999}
+           />
+           <KitchenDimensionPill
+             position={[0, 3.6, 0]}
+             text={isWallSelected ? `${formatDimCm(length)} · Esp: ${thickness} cm` : formatDimCm(length)}
+             textColor={isWallSelected ? '#c2410c' : '#334155'}
+             borderColor={isWallSelected ? '#fdba74' : '#cbd5e1'}
+             accentDotColor={isWallSelected ? '#f97316' : '#64748b'}
+             fontSize={isWallSelected ? 5.6 : 4.8}
+             renderOrder={1000}
+           />
          </group>
        )}
 
-       {/* Rótulo 3D identificador de muro (A, B, C...) activo en menú Deco Muros */}
+       {/* Rótulo 3D identificador de muro (Muro A, Muro B, Muro C...) activo en menú Deco Muros */}
        {isWallDecoTabOpen && viewMode !== '2d' && (
          <group 
-           position={[0, height / 2 + 18, 0]} 
+           position={[0, height / 2 + 20, 0]} 
            renderOrder={1002}
            onClick={(e) => {
              e.stopPropagation();
              if (id) setActiveDecoWallId(id);
            }}
          >
-           {/* Poste / Línea conectora hacia el centro superior del muro */}
+           {/* Conector fino hacia el borde superior del muro */}
            <Line 
-             points={[[0, 0, 0], [0, -18, 0]]} 
-             color={isThisDecoWallSelected ? '#f97316' : '#64748b'} 
-             lineWidth={isThisDecoWallSelected ? 3 : 1.5} 
+             points={[[0, isThisDecoWallSelected ? -5.6 : -4.8, 0], [0, -20, 0]]} 
+             color={isThisDecoWallSelected ? '#ea580c' : '#64748b'} 
+             lineWidth={isThisDecoWallSelected ? 2.1 : 1.3} 
              depthTest={false} 
              renderOrder={1002} 
            />
-           
-           {/* Viñeta técnica flotante orientada siempre a la cámara */}
-           <Billboard follow={true}>
-             {/* Placa de fondo */}
-             <mesh position={[0, 0, 0]} renderOrder={1003}>
-               <planeGeometry args={[isThisDecoWallSelected ? 34 : 26, isThisDecoWallSelected ? 20 : 16]} />
-               <meshBasicMaterial 
-                 color={isThisDecoWallSelected ? '#f97316' : '#090d16'} 
-                 transparent 
-                 opacity={isThisDecoWallSelected ? 0.98 : 0.88} 
-                 depthTest={false} 
-               />
-             </mesh>
 
-             {/* Borde sutil para muro no seleccionado */}
-             {!isThisDecoWallSelected && (
-               <Edges 
-                 scale={1} 
-                 color="#475569" 
-                 renderOrder={1004} 
-               />
-             )}
-
-             {/* Letra principal normalizada del muro (A, B, C, D...) */}
-             <Text 
-               position={[0, 0, 0.05]} 
-               fontSize={isThisDecoWallSelected ? 10.5 : 8.5} 
-               color={isThisDecoWallSelected ? '#000000' : '#ffffff'} 
-               anchorX="center" 
-               anchorY="middle" 
-               fontWeight="bold" 
-               outlineWidth={isThisDecoWallSelected ? 0 : 0.3} 
-               outlineColor="#000000" 
-               material-depthTest={false} 
-               material-toneMapped={false} 
-               renderOrder={1005}
-             >
-               {wallLabel}
-             </Text>
-           </Billboard>
+           {/* Píldora técnica moderna alineada al sistema de cotas */}
+           <KitchenDimensionPill
+             position={[0, 0, 0]}
+             text={`Muro ${wallLabel}`}
+             bgColor={isThisDecoWallSelected ? '#fff7ed' : '#ffffff'}
+             bgOpacity={isThisDecoWallSelected ? 0.98 : 0.94}
+             textColor={isThisDecoWallSelected ? '#c2410c' : '#334155'}
+             borderColor={isThisDecoWallSelected ? '#f97316' : '#cbd5e1'}
+             accentDotColor={isThisDecoWallSelected ? '#f97316' : '#64748b'}
+             fontSize={isThisDecoWallSelected ? 6.2 : 5.2}
+             paddingX={isThisDecoWallSelected ? 5.0 : 4.4}
+             paddingY={isThisDecoWallSelected ? 2.6 : 2.2}
+             renderOrder={1003}
+           />
          </group>
        )}
      </group>

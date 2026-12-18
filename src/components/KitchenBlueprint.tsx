@@ -438,6 +438,7 @@ export function KitchenBlueprint({
 
   // Cubiertas / Mesas Auxiliares de Madera (Panel Lenga 32mm Ignis Terra 2400 x 1000 mm)
   const auxCountertopsForNesting = kState.auxiliaryCountertops || [];
+  const resolvedAuxMetalSheets: NonNullable<ReturnType<typeof resolveAuxiliaryCountertopGeometry>>[] = [];
   if (auxCountertopsForNesting.length > 0) {
     const auxRunsForNesting = getAvailableRunsForAuxCountertop(
       kState.cabinets,
@@ -461,6 +462,10 @@ export function KitchenBlueprint({
         stoneThickCm
       );
       if (!res || res.woodPiecesMm.length === 0) return;
+
+      if (res.supportLeg?.kind === 'metal_frame' || res.brackets.length > 0) {
+        resolvedAuxMetalSheets.push(res);
+      }
 
       const texMatch = (adminTextures || []).find((t) => t.id === aux.materialTextureId);
       const sheetLenMm = texMatch?.sheetHeightM
@@ -610,6 +615,7 @@ export function KitchenBlueprint({
 
   const ctBOM = generateCountertopPieces(kState.cabinets, kState.countertopConfig, kState.qstoneCatalog, kState.islandBackConfig, kState.walls, kState.architecturalElements, kState.roomConfig);
   const stonePagesCount = (kState.countertopConfig?.enabled && ctBOM && ctBOM.pieces.length > 0) ? ctBOM.slabsLayout.length : 0;
+  const auxMetalPagesCount = resolvedAuxMetalSheets.length;
   const hasMepPage = kState.mepPoints && kState.mepPoints.length > 0;
   const mepPagesCount = hasMepPage ? 1 : 0;
 
@@ -617,7 +623,7 @@ export function KitchenBlueprint({
   const BOM_ITEMS_PER_PAGE = 15;
   const bomPagesCount = Math.max(1, Math.ceil(hardwareList.length / BOM_ITEMS_PER_PAGE));
 
-  const totalDocPages = 1 + extraArchPages + mepPagesCount + printPages.length + boardResults.length + stonePagesCount + bomPagesCount;
+  const totalDocPages = 1 + extraArchPages + mepPagesCount + printPages.length + boardResults.length + stonePagesCount + auxMetalPagesCount + bomPagesCount;
 
   const getCabinetTypeName = (cab: CabinetType) => {
     if (cab.type === 'wall') return 'MUEBLE AÉREO / MURAL';
@@ -3473,7 +3479,7 @@ export function KitchenBlueprint({
     );
   };
 
-  type TitleBlockSheetType = 'architectural' | 'cabinet' | 'nesting' | 'countertop' | 'bom';
+  type TitleBlockSheetType = 'architectural' | 'cabinet' | 'nesting' | 'countertop' | 'metal_structure' | 'bom';
 
   /**
    * Title Block Inferior Modular con Nomenclatura Técnica y Especificaciones adaptadas por lámina (ISO 128 / NCh)
@@ -3553,6 +3559,15 @@ export function KitchenBlueprint({
                 <div>• <strong className="text-black">TRASFOROS:</strong> Plantilla física p/ encimera y lavaplatos</div>
               </div>
             </div>
+          ) : sheetType === 'metal_structure' ? (
+            <div>
+              <div className="font-bold text-black uppercase tracking-wider mb-1 text-[8.5px]">ESPECIFICACIONES DE HERRERÍA</div>
+              <div className="text-slate-700 leading-tight space-y-0.5 text-[8px]">
+                <div>• <strong className="text-black">ACERO:</strong> A36 · Perfil 40×40×2 / Pletina 5mm / Plancha 4.5mm</div>
+                <div>• <strong className="text-black">PERFORACIONES:</strong> Avellanado 90° a ras (sin cabeza sobresaliente)</div>
+                <div>• <strong className="text-black">TERMINACIÓN:</strong> Soldadura continua pulida · Pintura electrostática negro mate</div>
+              </div>
+            </div>
           ) : sheetType === 'bom' ? (
             <div>
               <div className="font-bold text-black uppercase tracking-wider mb-1 text-[8.5px]">CÓMPUTO MÉTRICO & HERRAJES</div>
@@ -3582,6 +3597,8 @@ export function KitchenBlueprint({
               <span>Algoritmo: <strong>Guillotina 2D CAD/CAM</strong></span>
             ) : sheetType === 'countertop' ? (
               <span>Logística: <strong>Largo máx. continuo 2.50m</strong></span>
+            ) : sheetType === 'metal_structure' ? (
+              <span>Normativa: <strong>ISO 128 / AWS D1.1 Herrería</strong></span>
             ) : sheetType === 'bom' ? (
               <span>Lista Maestra: <strong>Consolidado de Producción</strong></span>
             ) : (
@@ -3678,6 +3695,31 @@ export function KitchenBlueprint({
                   <span className="w-2.5 h-2.5 bg-slate-200 border border-slate-400"></span>
                   <span className="font-bold text-slate-600">RETAJO APROVECHABLE</span>
                 </div>
+              </div>
+            </>
+          ) : sheetType === 'metal_structure' ? (
+            <>
+              <div className="font-bold text-black uppercase tracking-widest text-[8.5px] border-b border-black/20 pb-0.5 mb-1">
+                SIMBOLOGÍA METÁLICA
+              </div>
+              <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[8px]">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 bg-slate-800 border border-black"></span>
+                  <span className="font-bold text-slate-900">ACERO A36</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full border-2 border-sky-700 bg-white"></span>
+                  <span className="font-bold text-sky-800">AVELLANADO</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-0.5 border-t border-dashed border-amber-700"></span>
+                  <span className="font-bold text-amber-800">REF. MADERA</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 bg-orange-100 border border-orange-600"></span>
+                  <span className="font-bold text-orange-800">SOLDADURA</span>
+                </div>
+                <div className="col-span-2 pt-0.5 border-t border-slate-200 text-slate-600 font-mono text-[7px]">TOLERANCIA TALLER: ±0.5 mm</div>
               </div>
             </>
           ) : sheetType === 'bom' ? (
@@ -7014,6 +7056,1190 @@ export function KitchenBlueprint({
           </div>
         );
       })}
+
+      {/* 3.2. LÁMINA DEDICADA DE ESTRUCTURAS METÁLICAS — CUBIERTA AUXILIAR ADOSADA */}
+      {resolvedAuxMetalSheets.map((res, emIdx) => {
+        const pageNum =
+          1 + extraArchPages + mepPagesCount + printPages.length + boardResults.length + stonePagesCount + emIdx + 1;
+        const aux = res.item;
+        const hasMetalLeg = Boolean(res.supportLeg && res.supportLeg.kind === 'metal_frame');
+        const hasWoodLeg = Boolean(res.supportLeg && res.supportLeg.kind === 'wood_panel');
+        const slabThickMm = Math.round(res.thicknessCm * 10);
+        const topHeightMm = Math.round((aux.heightCm || 75) * 10);
+        const clampedSetbackCm = Math.max(
+          0,
+          Math.min(aux.supportSetbackCm ?? 15, Math.max(0, (aux.lengthCm || 130) - 25))
+        );
+        const setbackMm = Math.round(clampedSetbackCm * 10);
+
+        // Métricas exactas de pata metálica + pletina superior de refuerzo (sincronizadas con 3D)
+        const tubeMm = 40;
+        const plateThickMm = 5;
+        const plateWidthMm = 140;
+        const legSpanMm = res.supportLeg
+          ? Math.round((res.supportLeg.plane === 'yz' ? res.supportLeg.size[2] : res.supportLeg.size[0]) * 10)
+          : 0;
+        const legTotalHMm = res.supportLeg ? Math.round(res.supportLeg.size[1] * 10) : 0;
+        const frameTubularHMm = Math.max(80, legTotalHMm - plateThickMm);
+        const distToOuterEdgeMm = Math.round((clampedSetbackCm + res.thicknessCm / 2) * 10);
+        const clearToFreeEdgeMm = Math.max(0, distToOuterEdgeMm - tubeMm / 2);
+        const outerWingMm = Math.min(50, Math.max(0, clearToFreeEdgeMm - 50));
+        const innerWingMm = plateWidthMm - tubeMm - outerWingMm;
+        const freeEdgeMarginMm = Math.max(0, clearToFreeEdgeMm - outerWingMm);
+
+        // Doble hilera de perforaciones avellanadas (Ø6.5 pasante + avellanado Ø12x90° a ras)
+        const holeEndInsetMm = Math.round(Math.min(80, Math.max(45, legSpanMm * 0.14)));
+        const usableHoleSpanMm = Math.max(0, legSpanMm - 2 * holeEndInsetMm);
+        const holesPerRow =
+          usableHoleSpanMm < 140 ? 2 : Math.max(3, Math.min(6, Math.floor(usableHoleSpanMm / 220) + 1));
+        const holePitchMm = holesPerRow > 1 ? Math.round(usableHoleSpanMm / (holesPerRow - 1)) : 0;
+        const holeXMmList: number[] = [];
+        for (let i = 0; i < holesPerRow; i++) {
+          const t = holesPerRow === 1 ? 0.5 : i / (holesPerRow - 1);
+          holeXMmList.push(Math.round(holeEndInsetMm + t * usableHoleSpanMm));
+        }
+        const isDualSideRows = outerWingMm >= 35;
+        // Coordenadas Y en ancho de pletina (0 = borde interior hacia mueble, 140 = borde exterior hacia borde libre)
+        const holeYMmRows = isDualSideRows
+          ? [Math.round(innerWingMm / 2), Math.round(innerWingMm + tubeMm + outerWingMm / 2)]
+          : [25, Math.max(50, innerWingMm - 25)];
+        const totalPlateHoles = holesPerRow * holeYMmRows.length;
+
+        // Agrupar ángulos metálicos de sujeción en L por cara y dimensiones exactas
+        type BracketGroupSpec = {
+          key: string;
+          faceLabel: string;
+          widthMm: number;
+          hLegMm: number;
+          vLegMm: number;
+          qty: number;
+        };
+        const bracketGroupMap = new Map<string, BracketGroupSpec>();
+        res.brackets.forEach((b) => {
+          const widthMm = Math.round(b.widthCm * 10);
+          const hLegMm = Math.round(b.horizontalLegCm * 10);
+          const vLegMm = Math.round(b.verticalLegCm * 10);
+          const isBackFace = b.id.includes('-wing-') || b.id.includes('-back-');
+          const faceLabel = isBackFace ? 'Ala / Respaldo Mueble' : 'Costado Mueble (Mesa)';
+          const gKey = `${faceLabel}_${widthMm}_${hLegMm}_${vLegMm}`;
+          const prev = bracketGroupMap.get(gKey);
+          if (prev) {
+            prev.qty += 1;
+          } else {
+            bracketGroupMap.set(gKey, {
+              key: gKey,
+              faceLabel,
+              widthMm,
+              hLegMm,
+              vLegMm,
+              qty: 1,
+            });
+          }
+        });
+        const bracketGroups = Array.from(bracketGroupMap.values());
+        const primaryBrk = bracketGroups[0] || {
+          key: 'default',
+          faceLabel: 'Costado Mueble',
+          widthMm: 220,
+          hLegMm: 240,
+          vLegMm: 65,
+          qty: res.brackets.length,
+        };
+        const brkEdgeHoleMm = Math.round(Math.max(22, primaryBrk.widthMm / 2 - Math.max(40, primaryBrk.widthMm / 2 - 22)));
+        const brkScrewOffsetMm = Math.round(Math.max(40, primaryBrk.widthMm / 2 - 22));
+        const brkHRowFromFoldMm = Math.round(primaryBrk.hLegMm * 0.55);
+
+        // Helper interno para las 3 vistas ortogonales del Ángulo Metálico en L (acero plegado 4.5 mm)
+        const renderBracketOrthogonalSvg = (compact: boolean) => {
+          const vbW = compact ? 580 : 800;
+          const vbH = compact ? 345 : 500;
+          const bW = primaryBrk.widthMm;
+          const bH = primaryBrk.hLegMm;
+          const bV = primaryBrk.vLegMm;
+
+          // Vista 1: Elevación Frontal (Ala Vertical contra Mueble)
+          const fBoxW = compact ? 230 : 320;
+          const fScale = Math.min(fBoxW / Math.max(120, bW), (compact ? 72 : 100) / Math.max(50, bV));
+          const fW = bW * fScale;
+          const fH = bV * fScale;
+          const fX = (compact ? 155 : 215) - fW / 2;
+          const fY = compact ? 52 : 68;
+          const fHoleOff = brkScrewOffsetMm * fScale;
+          const fSlotOff = 22 * fScale;
+
+          // Vista 2: Corte / Perfil Lateral en L (Encuentro Mueble + Cubierta)
+          const pScale = Math.min((compact ? 165 : 240) / Math.max(120, bH), (compact ? 105 : 145) / Math.max(80, bV + slabThickMm));
+          const pH = bH * pScale;
+          const pV = bV * pScale;
+          const pThick = Math.max(4.5, 4.5 * pScale * 1.45);
+          const pWoodH = Math.max(18, slabThickMm * pScale);
+          const pX = compact ? 360 : 485;
+          const pY = compact ? 74 : 96;
+
+          // Vista 3: Planta Ala Horizontal (Fijación bajo cubierta — vista inferior)
+          const hScale = Math.min((compact ? 230 : 340) / Math.max(120, bW), (compact ? 112 : 175) / Math.max(100, bH));
+          const hW = bW * hScale;
+          const hD = bH * hScale;
+          const hX = (compact ? 155 : 225) - hW / 2;
+          const hY = compact ? 188 : 256;
+          const hHoleOff = Math.max(20, (brkScrewOffsetMm - 10) * hScale);
+          const hRowY = hY + hD * 0.55;
+
+          return (
+            <svg viewBox={`0 0 ${vbW} ${vbH}`} className="w-full h-full">
+              {/* --- VISTA A: ELEVACIÓN FRONTAL ALA VERTICAL --- */}
+              <text x={fX + fW / 2} y={compact ? 18 : 22} textAnchor="middle" fontSize={compact ? 10.5 : 12} fontWeight="bold" fill="#0f172a">
+                A. ELEVACIÓN FRONTAL (ALA VERTICAL AL MUEBLE)
+              </text>
+              {/* Cota ancho superior */}
+              <line x1={fX} y1={fY - 14} x2={fX + fW} y2={fY - 14} stroke="#0369a1" strokeWidth="1" />
+              <line x1={fX} y1={fY - 2} x2={fX} y2={fY - 18} stroke="#0369a1" strokeWidth="0.8" />
+              <line x1={fX + fW} y1={fY - 2} x2={fX + fW} y2={fY - 18} stroke="#0369a1" strokeWidth="0.8" />
+              <line x1={fX - 3} y1={fY - 11} x2={fX + 3} y2={fY - 17} stroke="#0369a1" strokeWidth="1.2" />
+              <line x1={fX + fW - 3} y1={fY - 11} x2={fX + fW + 3} y2={fY - 17} stroke="#0369a1" strokeWidth="1.2" />
+              <text x={fX + fW / 2} y={fY - 18} textAnchor="middle" fontSize={compact ? 9.5 : 11} fontWeight="bold" fill="#0369a1">
+                {bW} mm
+              </text>
+
+              {/* Contorno ala vertical */}
+              <rect x={fX} y={fY} width={fW} height={fH} fill="#e2e8f0" stroke="#0f172a" strokeWidth="2" />
+              {/* Borde superior espesor pliegue */}
+              <rect x={fX} y={fY} width={fW} height={Math.max(4, 4.5 * fScale)} fill="#94a3b8" stroke="#0f172a" strokeWidth="1" />
+
+              {/* 2 Perforaciones laterales avellanadas */}
+              {[-fHoleOff, fHoleOff].map((dx, i) => {
+                const cx = fX + fW / 2 + dx;
+                const cy = fY + fH * 0.56;
+                return (
+                  <g key={`fv-h-${i}`}>
+                    <circle cx={cx} cy={cy} r={compact ? 6.5 : 8} fill="#ffffff" stroke="#0369a1" strokeWidth="1.2" />
+                    <circle cx={cx} cy={cy} r={compact ? 3.2 : 4} fill="#0f172a" />
+                    <line x1={cx - 9} y1={cy} x2={cx + 9} y2={cy} stroke="#64748b" strokeWidth="0.6" />
+                    <line x1={cx} y1={cy - 9} x2={cx} y2={cy + 9} stroke="#64748b" strokeWidth="0.6" />
+                  </g>
+                );
+              })}
+
+              {/* 2 Ranuras centrales de regulación vertical */}
+              {[-fSlotOff, fSlotOff].map((dx, i) => {
+                const cx = fX + fW / 2 + dx;
+                const cy = fY + fH * 0.54;
+                const sw = Math.max(4, 4.2 * fScale);
+                const sh = Math.max(14, 18 * fScale);
+                return (
+                  <rect
+                    key={`fv-s-${i}`}
+                    x={cx - sw / 2}
+                    y={cy - sh / 2}
+                    width={sw}
+                    height={sh}
+                    rx={sw / 2}
+                    fill="#ffffff"
+                    stroke="#0f172a"
+                    strokeWidth="1.2"
+                  />
+                );
+              })}
+
+              {/* Cota altura vertical derecha */}
+              <line x1={fX + fW + 14} y1={fY} x2={fX + fW + 14} y2={fY + fH} stroke="#0369a1" strokeWidth="1" />
+              <line x1={fX + fW + 2} y1={fY} x2={fX + fW + 18} y2={fY} stroke="#0369a1" strokeWidth="0.8" />
+              <line x1={fX + fW + 2} y1={fY + fH} x2={fX + fW + 18} y2={fY + fH} stroke="#0369a1" strokeWidth="0.8" />
+              <text
+                x={fX + fW + 22}
+                y={fY + fH / 2 + 3}
+                fontSize={compact ? 9 : 10.5}
+                fontWeight="bold"
+                fill="#0369a1"
+              >
+                {bV} mm
+              </text>
+
+              <text x={fX + fW / 2} y={fY + fH + 16} textAnchor="middle" fontSize={compact ? 8 : 9.5} fill="#475569">
+                2× Ø6 avellanado Ø11×90° (a {brkEdgeHoleMm} mm del borde) + 2× ranura 4×18 mm
+              </text>
+
+              {/* --- VISTA B: CORTE / PERFIL LATERAL EN L --- */}
+              <text x={pX + pH / 2} y={compact ? 18 : 22} textAnchor="middle" fontSize={compact ? 10.5 : 12} fontWeight="bold" fill="#0f172a">
+                B. PERFIL EN L (ENCUENTRO MUEBLE)
+              </text>
+              {/* Referencia costado del mueble (izquierda) */}
+              <rect
+                x={pX - 24}
+                y={pY - pWoodH - 8}
+                width={24}
+                height={pWoodH + pV + 34}
+                fill="#f8fafc"
+                stroke="#94a3b8"
+                strokeWidth="1"
+                strokeDasharray="5 3"
+              />
+              <text
+                x={pX - 12}
+                y={pY + pV / 2 + 12}
+                textAnchor="middle"
+                fontSize={compact ? 7.5 : 9}
+                fontWeight="bold"
+                fill="#64748b"
+                transform={`rotate(-90, ${pX - 12}, ${pY + pV / 2 + 12})`}
+              >
+                COSTADO MUEBLE
+              </text>
+              {/* Referencia cubierta madera 32 mm (arriba) */}
+              <rect
+                x={pX}
+                y={pY - pWoodH}
+                width={pH + 26}
+                height={pWoodH}
+                fill="#fef3c7"
+                fillOpacity="0.65"
+                stroke="#b45309"
+                strokeWidth="1.2"
+                strokeDasharray="6 3"
+              />
+              <text x={pX + (pH + 26) / 2} y={pY - pWoodH / 2 + 3} textAnchor="middle" fontSize={compact ? 8.5 : 10} fontWeight="bold" fill="#92400e">
+                CUBIERTA MADERA {slabThickMm} mm
+              </text>
+
+              {/* Sección L del ángulo metálico (e=4.5 mm) */}
+              <path
+                d={`M ${pX} ${pY} L ${pX + pH} ${pY} L ${pX + pH} ${pY + pThick} L ${pX + pThick} ${pY + pThick} L ${pX + pThick} ${pY + pV} L ${pX} ${pY + pV} Z`}
+                fill="#334155"
+                stroke="#0f172a"
+                strokeWidth="1.8"
+              />
+              {/* Tornillos avellanados representados a ras */}
+              <line x1={pX + pH * 0.55} y1={pY + pThick} x2={pX + pH * 0.55} y2={pY - pWoodH * 0.65} stroke="#0369a1" strokeWidth="1.4" strokeDasharray="3 2" />
+              <polygon
+                points={`${pX + pH * 0.55 - 4},${pY + pThick} ${pX + pH * 0.55 + 4},${pY + pThick} ${pX + pH * 0.55},${pY + 1}`}
+                fill="#0369a1"
+              />
+              <line x1={pX + pThick} y1={pY + pV * 0.56} x2={pX - 16} y2={pY + pV * 0.56} stroke="#0369a1" strokeWidth="1.4" strokeDasharray="3 2" />
+
+              {/* Cota horizontal ala inferior */}
+              <line x1={pX} y1={pY + pV + 18} x2={pX + pH} y2={pY + pV + 18} stroke="#0369a1" strokeWidth="1" />
+              <line x1={pX} y1={pY + pV + 4} x2={pX} y2={pY + pV + 22} stroke="#0369a1" strokeWidth="0.8" />
+              <line x1={pX + pH} y1={pY + pThick + 4} x2={pX + pH} y2={pY + pV + 22} stroke="#0369a1" strokeWidth="0.8" />
+              <text x={pX + pH / 2} y={pY + pV + 31} textAnchor="middle" fontSize={compact ? 9.5 : 11} fontWeight="bold" fill="#0369a1">
+                Ala Horizontal: {bH} mm
+              </text>
+              {/* Nota espesor acero */}
+              <text x={pX + pH * 0.56} y={pY + pThick + 18} textAnchor="middle" fontSize={compact ? 8 : 9.5} fontWeight="bold" fill="#0f172a">
+                Acero plegado e=4.5 mm
+              </text>
+              <text x={pX + pH * 0.56} y={pY + pThick + 30} textAnchor="middle" fontSize={compact ? 7.5 : 8.5} fill="#0369a1">
+                Tornillo 4×25 avellanado (a ras)
+              </text>
+
+              {/* --- VISTA C: PLANTA ALA HORIZONTAL (VISTA INFERIOR) --- */}
+              <text x={hX + hW / 2} y={hY - 22} textAnchor="middle" fontSize={compact ? 10.5 : 12} fontWeight="bold" fill="#0f172a">
+                C. VISTA INFERIOR ALA HORIZONTAL (PERFORACIONES AVELLANADAS)
+              </text>
+              <rect x={hX} y={hY} width={hW} height={hD} fill="#f1f5f9" stroke="#0f172a" strokeWidth="2" />
+              {/* Línea de pliegue a 90° */}
+              <rect x={hX} y={hY} width={hW} height={Math.max(4, 4.5 * hScale)} fill="#cbd5e1" stroke="#0f172a" strokeWidth="1" />
+              <text x={hX + hW / 2} y={hY + 14} textAnchor="middle" fontSize={compact ? 7.5 : 9} fill="#475569" fontWeight="bold">
+                LÍNEA DE PLIEGUE 90° (CONTRA MUEBLE)
+              </text>
+              {/* 3 perforaciones avellanadas en ala horizontal */}
+              {[-hHoleOff, 0, hHoleOff].map((dx, i) => {
+                const cx = hX + hW / 2 + dx;
+                return (
+                  <g key={`hh-${i}`}>
+                    <circle cx={cx} cy={hRowY} r={compact ? 6.5 : 8} fill="#ffffff" stroke="#0369a1" strokeWidth="1.3" />
+                    <circle cx={cx} cy={hRowY} r={compact ? 3.2 : 4} fill="#0f172a" />
+                    <line x1={cx - 10} y1={hRowY} x2={cx + 10} y2={hRowY} stroke="#64748b" strokeWidth="0.6" />
+                    <line x1={cx} y1={hRowY - 10} x2={cx} y2={hRowY + 10} stroke="#64748b" strokeWidth="0.6" />
+                  </g>
+                );
+              })}
+              {/* Cotas ala horizontal */}
+              <line x1={hX + hW + 14} y1={hY} x2={hX + hW + 14} y2={hY + hD} stroke="#0369a1" strokeWidth="1" />
+              <line x1={hX + hW + 2} y1={hY} x2={hX + hW + 18} y2={hY} stroke="#0369a1" strokeWidth="0.8" />
+              <line x1={hX + hW + 2} y1={hY + hD} x2={hX + hW + 18} y2={hY + hD} stroke="#0369a1" strokeWidth="0.8" />
+              <text x={hX + hW + 22} y={hY + hD / 2 + 3} fontSize={compact ? 9 : 10.5} fontWeight="bold" fill="#0369a1">
+                {bH} mm
+              </text>
+              {/* Cota distancia de fila al pliegue */}
+              <line x1={hX - 14} y1={hY} x2={hX - 14} y2={hRowY} stroke="#64748b" strokeWidth="0.9" />
+              <line x1={hX - 18} y1={hY} x2={hX - 2} y2={hY} stroke="#64748b" strokeWidth="0.7" />
+              <line x1={hX - 18} y1={hRowY} x2={hX - 2} y2={hRowY} stroke="#64748b" strokeWidth="0.7" />
+              <text x={hX - 20} y={(hY + hRowY) / 2 + 3} textAnchor="end" fontSize={compact ? 8 : 9.5} fontWeight="bold" fill="#475569">
+                {brkHRowFromFoldMm}
+              </text>
+              <text x={hX + hW / 2} y={hY + hD + 16} textAnchor="middle" fontSize={compact ? 8 : 9.5} fontWeight="bold" fill="#0369a1">
+                3× Ø6 pasante + avellanado Ø11×90° (cabeza tornillo a ras)
+              </text>
+
+              {/* Nota adicional en modo compacto (espacio derecho inferior) */}
+              {!compact && (
+                <g>
+                  <rect x={470} y={265} width={310} height={195} rx="4" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.2" />
+                  <text x={486} y={288} fontSize="11" fontWeight="bold" fill="#0f172a">
+                    ESPECIFICACIÓN DE PLEGADO Y MECANIZADO
+                  </text>
+                  <line x1={486} y1={296} x2={764} y2={296} stroke="#cbd5e1" strokeWidth="1" />
+                  <text x={486} y={316} fontSize="10" fill="#334155">• Material: Plancha acero A36 e = 4.5 mm (corte láser/guillotina)</text>
+                  <text x={486} y={336} fontSize="10" fill="#334155">• Pliegue a 90° exacto (radio interior R = 4.5 mm)</text>
+                  <text x={486} y={356} fontSize="10" fill="#334155">• Perforaciones avellanadas 90° por cara inferior y frontal</text>
+                  <text x={486} y={376} fontSize="10" fill="#334155">• Las cabezas de tornillo quedan 100% a ras (0 mm saliente)</text>
+                  <text x={486} y={396} fontSize="10" fill="#334155">• 2 ranuras centrales 4×18 mm para nivelación fina en obra</text>
+                  <text x={486} y={416} fontSize="10" fill="#334155">• Terminación: Pintura electrostática negro mate RAL 9005</text>
+                  <text x={486} y={442} fontSize="10" fontWeight="bold" fill="#9a3412">
+                    Total ángulos a fabricar: {res.brackets.length} unid. ({res.screwsCount} tornillos)
+                  </text>
+                </g>
+              )}
+            </svg>
+          );
+        };
+
+        // Coordenadas de elevación frontal de la pata metálica (cuando aplica)
+        const legFrontSc = hasMetalLeg
+          ? Math.min(255 / Math.max(300, legSpanMm), 188 / Math.max(400, legTotalHMm))
+          : 1;
+        const legDrawW = legSpanMm * legFrontSc;
+        const legDrawH = legTotalHMm * legFrontSc;
+        const legX0 = 225 - legDrawW / 2;
+        const legYBottom = 252;
+        const legYTop = legYBottom - legDrawH;
+        const legTubePx = Math.max(10, tubeMm * legFrontSc);
+        const legPlatePx = Math.max(4.5, plateThickMm * legFrontSc * 1.6);
+
+        // Coordenadas de corte lateral de la pletina (140 x 5 mm + tubo 40x40 + cubierta 32 mm)
+        const secPxPerMm = 1.38;
+        const secPlateW = plateWidthMm * secPxPerMm; // ~193 px
+        const secPlateX = 74;
+        const secWoodH = Math.max(28, slabThickMm * secPxPerMm);
+        const secWoodY = 64;
+        const secPlateY = secWoodY + secWoodH;
+        const secPlateH = 10; // 5 mm ampliado para leer el avellanado 90° con nitidez
+        const secTubeW = tubeMm * secPxPerMm;
+        const secTubeX = secPlateX + innerWingMm * secPxPerMm;
+        const secTubeY = secPlateY + secPlateH;
+        const secFreeEdgeX = Math.min(318, secPlateX + secPlateW + Math.min(44, Math.max(14, freeEdgeMarginMm * 0.42)));
+
+        return (
+          <div
+            key={`aux-metal-${aux.id}-${emIdx}`}
+            className="blueprint-page border border-black/10 flex flex-col justify-between p-8 pb-32 bg-white relative"
+          >
+            {/* Encabezado Lámina Estructuras Metálicas */}
+            <div className="flex justify-between items-end border-b-2 border-slate-900 pb-2.5 mb-3 shrink-0">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span
+                    className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded"
+                    style={{ backgroundColor: '#1e293b', color: '#f8fafc' }}
+                  >
+                    ESTRUCTURAS METÁLICAS & HERRERÍA · CUBIERTA AUXILIAR
+                  </span>
+                  <span
+                    className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded"
+                    style={
+                      hasMetalLeg
+                        ? { backgroundColor: '#ffedd5', color: '#9a3412' }
+                        : { backgroundColor: '#fef3c7', color: '#78350f' }
+                    }
+                  >
+                    {hasMetalLeg
+                      ? 'PATA METÁLICA CON PLETINA DE REFUERZO + ÁNGULOS DE SUJECIÓN'
+                      : 'SOLO ÁNGULOS DE SUJECIÓN (APOYO EN MADERA / SIN PATA METÁLICA)'}
+                  </span>
+                </div>
+                <h2 className="text-2xl font-bold uppercase tracking-tight text-slate-900">
+                  Plano de Herrería — <span className="text-orange-600">{aux.name}</span>
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5 uppercase tracking-wider">
+                  Corrida: <strong className="text-slate-900">{res.run.name}</strong> • Formato:{' '}
+                  <strong className="text-slate-900">{aux.shape === 'l_shape' ? 'En L' : 'Recta'}</strong> • Cubierta Madera:{' '}
+                  <strong className="text-slate-900">{slabThickMm} mm (N.P.T. +{topHeightMm} mm)</strong> • Acabado:{' '}
+                  <strong className="text-slate-900">Negro Mate Electrostático RAL 9005</strong>
+                </p>
+              </div>
+              <div className="text-right flex gap-2">
+                {hasMetalLeg ? (
+                  <div className="px-3 py-1.5 rounded border border-slate-300 bg-slate-50">
+                    <div className="text-[9px] uppercase font-bold text-slate-500">Pata Metálica</div>
+                    <div className="text-xs font-mono font-bold text-slate-900">
+                      1 un. ({legSpanMm}×{legTotalHMm} mm)
+                    </div>
+                  </div>
+                ) : (
+                  <div className="px-3 py-1.5 rounded border border-amber-300 bg-amber-50">
+                    <div className="text-[9px] uppercase font-bold text-amber-800">Apoyo Extremo</div>
+                    <div className="text-xs font-bold text-amber-900">
+                      {hasWoodLeg ? `Panel Madera ${slabThickMm} mm` : 'Voladizo sin pata'}
+                    </div>
+                  </div>
+                )}
+                <div className="px-3 py-1.5 rounded border border-slate-300 bg-slate-50">
+                  <div className="text-[9px] uppercase font-bold text-slate-500">Ángulos en L</div>
+                  <div className="text-xs font-mono font-bold text-slate-900">
+                    {res.brackets.length} unid. (e=4.5 mm)
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Cuerpo Principal */}
+            {hasMetalLeg ? (
+              <div className="flex-1 grid grid-cols-12 gap-4 min-h-0">
+                {/* COLUMNA IZQUIERDA (7/12): PATA MARCO METÁLICO 40x40 + PLETINA SUPERIOR DE REFUERZO */}
+                <div className="col-span-7 border border-slate-300 rounded-md p-3 flex flex-col justify-between bg-white min-h-0">
+                  <div className="flex justify-between items-center border-b border-slate-200 pb-1.5 mb-2 shrink-0">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                      1. Pata Marco Metálico 40×40×2 mm + Pletina Superior de Refuerzo 140×5 mm (1 unid.)
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">
+                      Retranqueo pletina a borde libre: {freeEdgeMarginMm} mm
+                    </span>
+                  </div>
+
+                  {/* Fila Superior: 1A Elevación Frontal + 1B Corte / Perfil Lateral */}
+                  <div className="grid grid-cols-12 gap-2 flex-1 min-h-0">
+                    {/* 1A. Elevación Frontal */}
+                    <div className="col-span-7 border border-slate-200 rounded bg-slate-50/40 p-1.5 flex flex-col">
+                      <svg viewBox="0 0 460 292" className="w-full h-full">
+                        <text x="230" y="16" textAnchor="middle" fontSize="11" fontWeight="bold" fill="#0f172a">
+                          1A. ELEVACIÓN FRONTAL MARCO + PLETINA
+                        </text>
+
+                        {/* Cota ancho total superior */}
+                        <line x1={legX0} y1={legYTop - 22} x2={legX0 + legDrawW} y2={legYTop - 22} stroke="#0369a1" strokeWidth="1.1" />
+                        <line x1={legX0} y1={legYTop - 4} x2={legX0} y2={legYTop - 27} stroke="#0369a1" strokeWidth="0.8" />
+                        <line x1={legX0 + legDrawW} y1={legYTop - 4} x2={legX0 + legDrawW} y2={legYTop - 27} stroke="#0369a1" strokeWidth="0.8" />
+                        <line x1={legX0 - 3} y1={legYTop - 19} x2={legX0 + 3} y2={legYTop - 25} stroke="#0369a1" strokeWidth="1.3" />
+                        <line x1={legX0 + legDrawW - 3} y1={legYTop - 19} x2={legX0 + legDrawW + 3} y2={legYTop - 25} stroke="#0369a1" strokeWidth="1.3" />
+                        <text x={legX0 + legDrawW / 2} y={legYTop - 27} textAnchor="middle" fontSize="10.5" fontWeight="bold" fill="#0369a1">
+                          {legSpanMm} mm
+                        </text>
+
+                        {/* Pletina superior 5 mm */}
+                        <rect
+                          x={legX0}
+                          y={legYTop}
+                          width={legDrawW}
+                          height={legPlatePx}
+                          fill="#0f172a"
+                          stroke="#0f172a"
+                          strokeWidth="1.4"
+                        />
+                        {/* Marco tubular 40x40 */}
+                        {/* Pilar Izquierdo */}
+                        <rect
+                          x={legX0}
+                          y={legYTop + legPlatePx}
+                          width={legTubePx}
+                          height={legDrawH - legPlatePx}
+                          fill="#334155"
+                          stroke="#0f172a"
+                          strokeWidth="1.6"
+                        />
+                        {/* Pilar Derecho */}
+                        <rect
+                          x={legX0 + legDrawW - legTubePx}
+                          y={legYTop + legPlatePx}
+                          width={legTubePx}
+                          height={legDrawH - legPlatePx}
+                          fill="#334155"
+                          stroke="#0f172a"
+                          strokeWidth="1.6"
+                        />
+                        {/* Travesaño Superior */}
+                        <rect
+                          x={legX0 + legTubePx}
+                          y={legYTop + legPlatePx}
+                          width={Math.max(10, legDrawW - 2 * legTubePx)}
+                          height={legTubePx}
+                          fill="#475569"
+                          stroke="#0f172a"
+                          strokeWidth="1.6"
+                        />
+                        {/* Travesaño Inferior */}
+                        <rect
+                          x={legX0 + legTubePx}
+                          y={legYBottom - legTubePx}
+                          width={Math.max(10, legDrawW - 2 * legTubePx)}
+                          height={legTubePx}
+                          fill="#475569"
+                          stroke="#0f172a"
+                          strokeWidth="1.6"
+                        />
+
+                        {/* Cota luz interior */}
+                        <line
+                          x1={legX0 + legTubePx}
+                          y1={legYTop + legPlatePx + legTubePx + 24}
+                          x2={legX0 + legDrawW - legTubePx}
+                          y2={legYTop + legPlatePx + legTubePx + 24}
+                          stroke="#64748b"
+                          strokeWidth="0.9"
+                        />
+                        <text
+                          x={legX0 + legDrawW / 2}
+                          y={legYTop + legPlatePx + legTubePx + 19}
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontWeight="bold"
+                          fill="#475569"
+                        >
+                          Luz int.: {Math.max(0, legSpanMm - 2 * tubeMm)} mm
+                        </text>
+
+                        {/* Cota altura total derecha (incluye pletina 5mm) */}
+                        <line x1={legX0 + legDrawW + 22} y1={legYTop} x2={legX0 + legDrawW + 22} y2={legYBottom} stroke="#c026d3" strokeWidth="1.1" />
+                        <line x1={legX0 + legDrawW + 4} y1={legYTop} x2={legX0 + legDrawW + 27} y2={legYTop} stroke="#c026d3" strokeWidth="0.8" />
+                        <line x1={legX0 + legDrawW + 4} y1={legYBottom} x2={legX0 + legDrawW + 27} y2={legYBottom} stroke="#c026d3" strokeWidth="0.8" />
+                        <text
+                          x={legX0 + legDrawW + 32}
+                          y={(legYTop + legYBottom) / 2 + 4}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight="bold"
+                          fill="#c026d3"
+                          transform={`rotate(-90, ${legX0 + legDrawW + 32}, ${(legYTop + legYBottom) / 2 + 4})`}
+                        >
+                          H Total: {legTotalHMm} mm
+                        </text>
+
+                        {/* Cota altura marco tubular izquierda */}
+                        <line x1={legX0 - 20} y1={legYTop + legPlatePx} x2={legX0 - 20} y2={legYBottom} stroke="#475569" strokeWidth="0.9" />
+                        <line x1={legX0 - 25} y1={legYTop + legPlatePx} x2={legX0 - 4} y2={legYTop + legPlatePx} stroke="#475569" strokeWidth="0.7" />
+                        <line x1={legX0 - 25} y1={legYBottom} x2={legX0 - 4} y2={legYBottom} stroke="#475569" strokeWidth="0.7" />
+                        <text
+                          x={legX0 - 29}
+                          y={(legYTop + legPlatePx + legYBottom) / 2 + 4}
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontWeight="bold"
+                          fill="#475569"
+                          transform={`rotate(-90, ${legX0 - 29}, ${(legYTop + legPlatePx + legYBottom) / 2 + 4})`}
+                        >
+                          Marco: {frameTubularHMm} mm
+                        </text>
+
+                        {/* Llamada pletina superior */}
+                        <line x1={legX0 - 2} y1={legYTop + legPlatePx / 2} x2={legX0 - 26} y2={legYTop - 10} stroke="#ea580c" strokeWidth="1" />
+                        <text x={legX0 - 29} y={legYTop - 10} textAnchor="end" fontSize="8.5" fontWeight="bold" fill="#ea580c">
+                          Pletina e=5 mm
+                        </text>
+
+                        {/* Línea de piso NPT */}
+                        <line x1={legX0 - 38} y1={legYBottom} x2={legX0 + legDrawW + 46} y2={legYBottom} stroke="#0f172a" strokeWidth="1.6" />
+                        <text x={legX0 + legDrawW + 44} y={legYBottom + 13} textAnchor="end" fontSize="8.5" fontWeight="bold" fill="#e11d48">
+                          N.P.T. ±0.00
+                        </text>
+                        <text x="230" y="280" textAnchor="middle" fontSize="9" fill="#334155">
+                          Perfil cuadrado 40×40×2.0 mm · Soldadura perimetral continua pulida
+                        </text>
+                      </svg>
+                    </div>
+
+                    {/* 1B. Corte / Perfil Lateral — Encuentro Pletina + Cubierta 32mm */}
+                    <div className="col-span-5 border border-slate-200 rounded bg-slate-50/40 p-1.5 flex flex-col">
+                      <svg viewBox="0 0 340 292" className="w-full h-full">
+                        <text x="170" y="16" textAnchor="middle" fontSize="10.5" fontWeight="bold" fill="#0f172a">
+                          1B. CORTE LATERAL (PLETINA + CUBIERTA)
+                        </text>
+
+                        {/* Cota ancho total pletina 140 mm */}
+                        <line x1={secPlateX} y1="30" x2={secPlateX + secPlateW} y2="30" stroke="#0369a1" strokeWidth="1.1" />
+                        <line x1={secPlateX} y1="26" x2={secPlateX} y2="60" stroke="#0369a1" strokeWidth="0.7" strokeDasharray="3 2" />
+                        <line x1={secPlateX + secPlateW} y1="26" x2={secPlateX + secPlateW} y2="60" stroke="#0369a1" strokeWidth="0.7" strokeDasharray="3 2" />
+                        <text x={secPlateX + secPlateW / 2} y="27" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#0369a1">
+                          Pletina: {plateWidthMm} mm
+                        </text>
+
+                        {/* Sub-cotas: innerWing | 40 | outerWing */}
+                        <line x1={secPlateX} y1="48" x2={secPlateX + secPlateW} y2="48" stroke="#475569" strokeWidth="0.9" />
+                        <line x1={secTubeX} y1="44" x2={secTubeX} y2="60" stroke="#475569" strokeWidth="0.7" strokeDasharray="2 2" />
+                        <line x1={secTubeX + secTubeW} y1="44" x2={secTubeX + secTubeW} y2="60" stroke="#475569" strokeWidth="0.7" strokeDasharray="2 2" />
+                        {innerWingMm > 0 && (
+                          <text x={secPlateX + (innerWingMm * secPxPerMm) / 2} y="45" textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#334155">
+                            {innerWingMm}
+                          </text>
+                        )}
+                        <text x={secTubeX + secTubeW / 2} y="45" textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#0f172a">
+                          40
+                        </text>
+                        {outerWingMm > 0 && (
+                          <text
+                            x={secTubeX + secTubeW + (outerWingMm * secPxPerMm) / 2}
+                            y="45"
+                            textAnchor="middle"
+                            fontSize="8.5"
+                            fontWeight="bold"
+                            fill="#334155"
+                          >
+                            {outerWingMm}
+                          </text>
+                        )}
+
+                        {/* Referencia cubierta madera 32 mm (con retranqueo respecto al borde libre) */}
+                        <rect
+                          x={28}
+                          y={secWoodY}
+                          width={secFreeEdgeX - 28}
+                          height={secWoodH}
+                          fill="#fef3c7"
+                          fillOpacity="0.7"
+                          stroke="#b45309"
+                          strokeWidth="1.3"
+                          strokeDasharray="6 3"
+                        />
+                        <text x={secPlateX + secPlateW / 2} y={secWoodY + secWoodH / 2 + 3} textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#92400e">
+                          CUBIERTA MADERA {slabThickMm} mm
+                        </text>
+                        {/* Cota espesor madera izquierda */}
+                        <text x="24" y={secWoodY + secWoodH / 2 + 3} textAnchor="end" fontSize="8" fontWeight="bold" fill="#92400e">
+                          {slabThickMm}
+                        </text>
+
+                        {/* Cota de retranqueo al borde libre de la cubierta */}
+                        <line x1={secPlateX + secPlateW} y1={secWoodY + secWoodH + 22} x2={secFreeEdgeX} y2={secWoodY + secWoodH + 22} stroke="#ea580c" strokeWidth="1" />
+                        <line x1={secFreeEdgeX} y1={secWoodY + secWoodH + 2} x2={secFreeEdgeX} y2={secWoodY + secWoodH + 28} stroke="#ea580c" strokeWidth="0.8" />
+                        <text
+                          x={secFreeEdgeX}
+                          y={secWoodY + secWoodH + 38}
+                          textAnchor="end"
+                          fontSize="8"
+                          fontWeight="bold"
+                          fill="#ea580c"
+                        >
+                          Borde libre (+{freeEdgeMarginMm} mm)
+                        </text>
+
+                        {/* Pletina superior 140 x 5 mm */}
+                        <rect
+                          x={secPlateX}
+                          y={secPlateY}
+                          width={secPlateW}
+                          height={secPlateH}
+                          fill="#1e293b"
+                          stroke="#0f172a"
+                          strokeWidth="1.5"
+                        />
+                        {/* Cordones de soldadura a ambos lados del tubo */}
+                        <polygon
+                          points={`${secTubeX},${secTubeY} ${secTubeX - 6},${secTubeY} ${secTubeX},${secTubeY + 6}`}
+                          fill="#f97316"
+                          stroke="#9a3412"
+                          strokeWidth="0.8"
+                        />
+                        <polygon
+                          points={`${secTubeX + secTubeW},${secTubeY} ${secTubeX + secTubeW + 6},${secTubeY} ${secTubeX + secTubeW},${secTubeY + 6}`}
+                          fill="#f97316"
+                          stroke="#9a3412"
+                          strokeWidth="0.8"
+                        />
+
+                        {/* Perforaciones avellanadas 90° + tornillo cabeza plana a ras (0 mm saliente) */}
+                        {holeYMmRows.map((hyMm, idx) => {
+                          const hx = secPlateX + hyMm * secPxPerMm;
+                          return (
+                            <g key={`sec-cs-${idx}`}>
+                              {/* Avellanado cónico 90° en la pletina (más ancho abajo, a ras) */}
+                              <polygon
+                                points={`${hx - 7},${secPlateY + secPlateH} ${hx + 7},${secPlateY + secPlateH} ${hx + 3.5},${secPlateY} ${hx - 3.5},${secPlateY}`}
+                                fill="#ffffff"
+                                stroke="#0369a1"
+                                strokeWidth="1"
+                              />
+                              {/* Cabeza plana avellanada a ras (no sobresale) */}
+                              <polygon
+                                points={`${hx - 6.2},${secPlateY + secPlateH} ${hx + 6.2},${secPlateY + secPlateH} ${hx + 2.5},${secPlateY + 4} ${hx - 2.5},${secPlateY + 4}`}
+                                fill="#0284c7"
+                              />
+                              {/* Vástago del tornillo penetrando 20 mm en madera de 32 mm */}
+                              <line
+                                x1={hx}
+                                y1={secPlateY + 4}
+                                x2={hx}
+                                y2={secWoodY + secWoodH * 0.34}
+                                stroke="#0284c7"
+                                strokeWidth="1.8"
+                                strokeDasharray="3 1.5"
+                              />
+                            </g>
+                          );
+                        })}
+
+                        {/* Sección tubo superior 40x40x2 mm */}
+                        <rect
+                          x={secTubeX}
+                          y={secTubeY}
+                          width={secTubeW}
+                          height={secTubeW}
+                          fill="#cbd5e1"
+                          stroke="#0f172a"
+                          strokeWidth="1.8"
+                        />
+                        <rect
+                          x={secTubeX + 4}
+                          y={secTubeY + 4}
+                          width={secTubeW - 8}
+                          height={secTubeW - 8}
+                          fill="#ffffff"
+                          stroke="#475569"
+                          strokeWidth="1"
+                        />
+                        {/* Continuación pilar vertical */}
+                        <rect
+                          x={secTubeX}
+                          y={secTubeY + secTubeW}
+                          width={secTubeW}
+                          height={52}
+                          fill="#e2e8f0"
+                          stroke="#0f172a"
+                          strokeWidth="1.5"
+                        />
+                        {/* Línea de corte interrumpido */}
+                        <path
+                          d={`M ${secTubeX - 6} ${secTubeY + secTubeW + 52} Q ${secTubeX + secTubeW * 0.25} ${secTubeY + secTubeW + 46}, ${secTubeX + secTubeW * 0.5} ${secTubeY + secTubeW + 52} T ${secTubeX + secTubeW + 6} ${secTubeY + secTubeW + 52}`}
+                          fill="none"
+                          stroke="#0f172a"
+                          strokeWidth="1.2"
+                        />
+
+                        {/* Leyendas técnicas claras */}
+                        <text x="170" y="264" textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#0369a1">
+                          Avellanado Ø12×90° · Tornillo 5×25 cabeza plana A RAS
+                        </text>
+                        <text x="170" y="278" textAnchor="middle" fontSize="8" fill="#475569">
+                          Lado izq.: Interior mueble · Lado der.: Borde libre mesa (retranqueo {setbackMm} mm)
+                        </text>
+                      </svg>
+                    </div>
+                  </div>
+
+                  {/* Fila Inferior: 1C Vista Inferior de Pletina Superior (Trazado de Perforaciones Avellanadas) */}
+                  <div className="border border-slate-200 rounded bg-slate-50/40 p-1.5 mt-2 h-[205px] shrink-0">
+                    <svg viewBox="0 0 820 190" className="w-full h-full">
+                      <text x="410" y="15" textAnchor="middle" fontSize="11" fontWeight="bold" fill="#0f172a">
+                        1C. VISTA INFERIOR PLETINA DE REFUERZO ({legSpanMm} × {plateWidthMm} × {plateThickMm} mm) — PERFORACIONES AVELLANADAS
+                      </text>
+
+                      {/* Cota largo total superior */}
+                      <line x1="78" y1="31" x2="742" y2="31" stroke="#0369a1" strokeWidth="1" />
+                      <line x1="78" y1="27" x2="78" y2="42" stroke="#0369a1" strokeWidth="0.8" />
+                      <line x1="742" y1="27" x2="742" y2="42" stroke="#0369a1" strokeWidth="0.8" />
+                      <text x="410" y="28" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#0369a1">
+                        Largo Pletina: {legSpanMm} mm
+                      </text>
+
+                      {/* Rectángulo pletina */}
+                      <rect x="78" y="42" width="664" height="88" fill="#e2e8f0" stroke="#0f172a" strokeWidth="2" />
+
+                      {/* Proyección oculta del tubo 40x40 soldado por detrás */}
+                      {(() => {
+                        const tY = 42 + (innerWingMm / plateWidthMm) * 88;
+                        const tH = (tubeMm / plateWidthMm) * 88;
+                        return (
+                          <g>
+                            <rect
+                              x="78"
+                              y={tY}
+                              width="664"
+                              height={tH}
+                              fill="#cbd5e1"
+                              fillOpacity="0.65"
+                              stroke="#475569"
+                              strokeWidth="1.1"
+                              strokeDasharray="6 3"
+                            />
+                            <text x="410" y={tY + tH / 2 + 3} textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#334155">
+                              PROYECCIÓN TRAVESAÑO TUBULAR 40×40×2 mm (SOLDADURA CONTINUA AMBOS LADOS)
+                            </text>
+                          </g>
+                        );
+                      })()}
+
+                      {/* Doble hilera de perforaciones avellanadas */}
+                      {holeYMmRows.map((hyMm, rIdx) => {
+                        const cy = 42 + (hyMm / plateWidthMm) * 88;
+                        return holeXMmList.map((hxMm, cIdx) => {
+                          const cx = 78 + (hxMm / Math.max(1, legSpanMm)) * 664;
+                          return (
+                            <g key={`pl-hole-${rIdx}-${cIdx}`}>
+                              <circle cx={cx} cy={cy} r="6.5" fill="#ffffff" stroke="#0369a1" strokeWidth="1.3" />
+                              <circle cx={cx} cy={cy} r="3" fill="#0f172a" />
+                              <line x1={cx - 9} y1={cy} x2={cx + 9} y2={cy} stroke="#64748b" strokeWidth="0.6" />
+                              <line x1={cx} y1={cy - 9} x2={cx} y2={cy + 9} stroke="#64748b" strokeWidth="0.6" />
+                            </g>
+                          );
+                        });
+                      })}
+
+                      {/* Cotas inferiores de paso entre perforaciones */}
+                      {holeXMmList.length >= 2 && (() => {
+                        const firstX = 78 + (holeXMmList[0] / Math.max(1, legSpanMm)) * 664;
+                        const secondX = 78 + (holeXMmList[1] / Math.max(1, legSpanMm)) * 664;
+                        const lastX = 78 + (holeXMmList[holeXMmList.length - 1] / Math.max(1, legSpanMm)) * 664;
+                        return (
+                          <g>
+                            <line x1="78" y1="148" x2="742" y2="148" stroke="#475569" strokeWidth="0.9" />
+                            <line x1="78" y1="133" x2="78" y2="153" stroke="#475569" strokeWidth="0.7" />
+                            <line x1={firstX} y1="133" x2={firstX} y2="153" stroke="#475569" strokeWidth="0.7" />
+                            <line x1={secondX} y1="133" x2={secondX} y2="153" stroke="#475569" strokeWidth="0.7" />
+                            <line x1={lastX} y1="133" x2={lastX} y2="153" stroke="#475569" strokeWidth="0.7" />
+                            <line x1="742" y1="133" x2="742" y2="153" stroke="#475569" strokeWidth="0.7" />
+                            <text x={(78 + firstX) / 2} y="161" textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#334155">
+                              {holeEndInsetMm}
+                            </text>
+                            <text x={(firstX + secondX) / 2} y="161" textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#0369a1">
+                              Paso: {holePitchMm} mm (×{holesPerRow - 1})
+                            </text>
+                            <text x={(lastX + 742) / 2} y="161" textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#334155">
+                              {holeEndInsetMm}
+                            </text>
+                          </g>
+                        );
+                      })()}
+
+                      {/* Cota ancho derecho 140 mm */}
+                      <line x1="758" y1="42" x2="758" y2="130" stroke="#0369a1" strokeWidth="1" />
+                      <line x1="746" y1="42" x2="763" y2="42" stroke="#0369a1" strokeWidth="0.8" />
+                      <line x1="746" y1="130" x2="763" y2="130" stroke="#0369a1" strokeWidth="0.8" />
+                      <text x="770" y="90" fontSize="9.5" fontWeight="bold" fill="#0369a1">
+                        {plateWidthMm} mm
+                      </text>
+                      {/* Referencia borde interior / exterior izquierda */}
+                      <text x="72" y="54" textAnchor="end" fontSize="7.5" fontWeight="bold" fill="#475569">
+                        Lado Mueble
+                      </text>
+                      <text x="72" y="124" textAnchor="end" fontSize="7.5" fontWeight="bold" fill="#ea580c">
+                        Borde Libre
+                      </text>
+
+                      <text x="410" y="182" textAnchor="middle" fontSize="9" fontWeight="bold" fill="#0f172a">
+                        {totalPlateHoles}× PERF. PASANTE Ø6.5 mm + AVELLANADO Ø12 mm × 90° (CARA INFERIOR) · DISTANCIA A BORDE ≥ 25 mm
+                      </text>
+                    </svg>
+                  </div>
+                </div>
+
+                {/* COLUMNA DERECHA (5/12): ÁNGULOS METÁLICOS DE SUJECIÓN + CUADRO DE HERRERÍA */}
+                <div className="col-span-5 flex flex-col gap-3 min-h-0">
+                  {/* Bloque 2: Vistas ortogonales Ángulos en L */}
+                  <div className="border border-slate-300 rounded-md p-3 flex flex-col bg-white flex-1 min-h-0">
+                    <div className="flex justify-between items-center border-b border-slate-200 pb-1.5 mb-1.5 shrink-0">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                        2. Ángulos de Sujeción en L ({res.brackets.length} unid.)
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-600">
+                        Acero plegado e=4.5 mm
+                      </span>
+                    </div>
+                    <div className="flex-1 min-h-0">
+                      {res.brackets.length > 0 ? (
+                        renderBracketOrthogonalSvg(true)
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-xs text-slate-500">
+                          Ángulos metálicos desactivados en configuración.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bloque 3: Tabla Resumen de Fabricación Metálica */}
+                  <div className="border border-slate-300 rounded-md p-3 bg-slate-50/70 shrink-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-2">
+                      3. Cuadro de Cortes, Piezas y Fijaciones (Herrería)
+                    </div>
+                    <table className="w-full text-[10px] border-collapse">
+                      <thead>
+                        <tr className="bg-slate-200/80 text-slate-800 uppercase text-[9px]">
+                          <th className="p-1.5 text-left border border-slate-300">Cód.</th>
+                          <th className="p-1.5 text-left border border-slate-300">Elemento Metálico</th>
+                          <th className="p-1.5 text-center border border-slate-300">Cant.</th>
+                          <th className="p-1.5 text-left border border-slate-300">Medidas / Material</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr className="bg-white">
+                          <td className="p-1.5 font-mono font-bold border border-slate-300">EM-P1</td>
+                          <td className="p-1.5 font-semibold text-slate-900 border border-slate-300">Marco Pata Tubular</td>
+                          <td className="p-1.5 text-center font-mono font-bold border border-slate-300">1</td>
+                          <td className="p-1.5 text-slate-700 border border-slate-300">
+                            {legSpanMm}×{frameTubularHMm} mm · Perfil 40×40×2 mm
+                          </td>
+                        </tr>
+                        <tr className="bg-white">
+                          <td className="p-1.5 font-mono font-bold border border-slate-300">EM-P2</td>
+                          <td className="p-1.5 font-semibold text-slate-900 border border-slate-300">Pletina Refuerzo Sup.</td>
+                          <td className="p-1.5 text-center font-mono font-bold border border-slate-300">1</td>
+                          <td className="p-1.5 text-slate-700 border border-slate-300">
+                            {legSpanMm}×{plateWidthMm}×{plateThickMm} mm · {totalPlateHoles}× avell. Ø12×90°
+                          </td>
+                        </tr>
+                        {bracketGroups.map((bg, bgIdx) => (
+                          <tr key={bg.key} className="bg-white">
+                            <td className="p-1.5 font-mono font-bold border border-slate-300">EM-A{bgIdx + 1}</td>
+                            <td className="p-1.5 font-semibold text-slate-900 border border-slate-300">
+                              Ángulo L ({bg.faceLabel})
+                            </td>
+                            <td className="p-1.5 text-center font-mono font-bold border border-slate-300">{bg.qty}</td>
+                            <td className="p-1.5 text-slate-700 border border-slate-300">
+                              {bg.widthMm}×{bg.hLegMm}×{bg.vLegMm} mm · Plancha 4.5 mm
+                            </td>
+                          </tr>
+                        ))}
+                        <tr className="bg-orange-50/70">
+                          <td className="p-1.5 font-mono font-bold border border-slate-300">FIJ</td>
+                          <td className="p-1.5 font-semibold text-slate-900 border border-slate-300">Tornillos Cabeza Plana</td>
+                          <td className="p-1.5 text-center font-mono font-bold border border-slate-300">
+                            {totalPlateHoles + res.screwsCount}
+                          </td>
+                          <td className="p-1.5 text-slate-700 border border-slate-300">
+                            {totalPlateHoles}× 5×25 mm (pletina) + {res.screwsCount}× 4×25/30 mm (ángulos)
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* CASO SIN PATA METÁLICA (PATA MADERA O VOLADIZO): LÁMINA EXCLUSIVA DE ÁNGULOS DE SUJECIÓN */
+              <div className="flex-1 grid grid-cols-12 gap-4 min-h-0">
+                {/* COLUMNA IZQUIERDA (7/12): PLANOS AMPLIADOS DE LOS ÁNGULOS EN L */}
+                <div className="col-span-7 border border-slate-300 rounded-md p-3 flex flex-col bg-white min-h-0">
+                  <div className="flex justify-between items-center border-b border-slate-200 pb-1.5 mb-2 shrink-0">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                      1. Plano de Fabricación — Ángulos Metálicos de Sujeción en L ({res.brackets.length} unid.)
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded">
+                      Plancha Acero A36 · e = 4.5 mm
+                    </span>
+                  </div>
+                  <div className="flex-1 min-h-0">{renderBracketOrthogonalSvg(false)}</div>
+                </div>
+
+                {/* COLUMNA DERECHA (5/12): ESQUEMA DE UBICACIÓN EN PLANTA + TABLA SOLO ÁNGULOS */}
+                <div className="col-span-5 flex flex-col gap-3 min-h-0">
+                  {/* Esquema en Planta de Distribución de Ángulos */}
+                  <div className="border border-slate-300 rounded-md p-3 bg-white flex flex-col flex-1 min-h-0">
+                    <div className="flex justify-between items-center border-b border-slate-200 pb-1.5 mb-2 shrink-0">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                        2. Esquema de Ubicación de Ángulos (Planta)
+                      </span>
+                      <span className="text-[10px] font-mono text-amber-800 font-bold">
+                        Retranqueo bordes ≥ 50 mm
+                      </span>
+                    </div>
+                    <div className="flex-1 min-h-0">
+                      <svg viewBox="0 0 540 275" className="w-full h-full">
+                        {/* Mueble base / isla de referencia */}
+                        <rect
+                          x={aux.shape === 'l_shape' ? 50 : 65}
+                          y={aux.shape === 'l_shape' ? 115 : 68}
+                          width={aux.shape === 'l_shape' ? 190 : 145}
+                          height={aux.shape === 'l_shape' ? 115 : 140}
+                          fill="#f1f5f9"
+                          stroke="#64748b"
+                          strokeWidth="1.5"
+                          strokeDasharray="6 3"
+                        />
+                        <text
+                          x={aux.shape === 'l_shape' ? 145 : 137}
+                          y={aux.shape === 'l_shape' ? 176 : 142}
+                          textAnchor="middle"
+                          fontSize="10.5"
+                          fontWeight="bold"
+                          fill="#475569"
+                        >
+                          MUEBLE {res.run.name}
+                        </text>
+
+                        {/* Ala trasera (si modo en L) */}
+                        {aux.shape === 'l_shape' && (
+                          <rect
+                            x={50}
+                            y={55}
+                            width={190}
+                            height={60}
+                            fill="#fef3c7"
+                            fillOpacity="0.7"
+                            stroke="#b45309"
+                            strokeWidth="1.5"
+                          />
+                        )}
+
+                        {/* Mesa principal proyectada */}
+                        <rect
+                          x={aux.shape === 'l_shape' ? 240 : 210}
+                          y={aux.shape === 'l_shape' ? 55 : 68}
+                          width={245}
+                          height={140}
+                          fill="#fef3c7"
+                          fillOpacity="0.75"
+                          stroke="#b45309"
+                          strokeWidth="1.8"
+                        />
+                        <text
+                          x={aux.shape === 'l_shape' ? 362 : 332}
+                          y={aux.shape === 'l_shape' ? 128 : 140}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight="bold"
+                          fill="#92400e"
+                        >
+                          CUBIERTA AUXILIAR {slabThickMm} mm
+                        </text>
+
+                        {/* Pata de madera en el extremo (referencia: no metálica) */}
+                        {hasWoodLeg && (
+                          <g>
+                            <rect
+                              x={aux.shape === 'l_shape' ? 446 : 416}
+                              y={aux.shape === 'l_shape' ? 63 : 76}
+                              width={12}
+                              height={124}
+                              fill="#d97706"
+                              fillOpacity="0.45"
+                              stroke="#92400e"
+                              strokeWidth="1.2"
+                              strokeDasharray="4 2"
+                            />
+                            <text
+                              x={aux.shape === 'l_shape' ? 452 : 422}
+                              y={aux.shape === 'l_shape' ? 214 : 226}
+                              textAnchor="middle"
+                              fontSize="8.5"
+                              fontWeight="bold"
+                              fill="#92400e"
+                            >
+                              Pata Madera {slabThickMm} mm (No metálica)
+                            </text>
+                          </g>
+                        )}
+
+                        {/* Ángulos en ala trasera (si modo L) */}
+                        {aux.shape === 'l_shape' &&
+                          (() => {
+                            const wingBrks = res.brackets.filter((b) => b.id.includes('-wing-') || b.id.includes('-back-'));
+                            const cnt = Math.max(1, wingBrks.length);
+                            return Array.from({ length: cnt }).map((_, i) => {
+                              const bx = 74 + (cnt === 1 ? 71 : (i / (cnt - 1)) * 116);
+                              return (
+                                <rect
+                                  key={`sch-w-${i}`}
+                                  x={bx}
+                                  y={80}
+                                  width={26}
+                                  height={35}
+                                  fill="#1e293b"
+                                  stroke="#0f172a"
+                                  strokeWidth="1.4"
+                                />
+                              );
+                            });
+                          })()}
+
+                        {/* Ángulos en costado de mesa principal */}
+                        {(() => {
+                          const sideBrks = res.brackets.filter((b) => !b.id.includes('-wing-') && !b.id.includes('-back-'));
+                          const cnt = Math.max(1, sideBrks.length);
+                          const startY = aux.shape === 'l_shape' ? 128 : 88;
+                          const availH = aux.shape === 'l_shape' ? 54 : 100;
+                          const baseX = aux.shape === 'l_shape' ? 240 : 210;
+                          return Array.from({ length: cnt }).map((_, i) => {
+                            const by = startY + (cnt === 1 ? availH / 2 - 12 : (i / (cnt - 1)) * (availH - 24));
+                            return (
+                              <rect
+                                key={`sch-s-${i}`}
+                                x={baseX}
+                                y={by}
+                                width={38}
+                                height={24}
+                                fill="#1e293b"
+                                stroke="#0f172a"
+                                strokeWidth="1.4"
+                              />
+                            );
+                          });
+                        })()}
+
+                        {/* Leyenda inferior */}
+                        <rect x={50} y={248} width={14} height={10} fill="#1e293b" />
+                        <text x={70} y={257} fontSize="9.5" fontWeight="bold" fill="#0f172a">
+                          Ángulo Metálico en L ({res.brackets.length} unid. instaladas bajo cubierta)
+                        </text>
+                      </svg>
+                    </div>
+                  </div>
+
+                  {/* Cuadro de Fabricación Solo Ángulos */}
+                  <div className="border border-slate-300 rounded-md p-3 bg-slate-50/70 shrink-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-2">
+                      3. Cuadro de Fabricación Metálica (Solo Ángulos)
+                    </div>
+                    <table className="w-full text-[10px] border-collapse mb-2">
+                      <thead>
+                        <tr className="bg-slate-200/80 text-slate-800 uppercase text-[9px]">
+                          <th className="p-1.5 text-left border border-slate-300">Cód.</th>
+                          <th className="p-1.5 text-left border border-slate-300">Ubicación / Pieza</th>
+                          <th className="p-1.5 text-center border border-slate-300">Cant.</th>
+                          <th className="p-1.5 text-left border border-slate-300">Dimensiones (An×AlaH×AlaV)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {bracketGroups.map((bg, bgIdx) => (
+                          <tr key={bg.key} className="bg-white">
+                            <td className="p-1.5 font-mono font-bold border border-slate-300">EM-A{bgIdx + 1}</td>
+                            <td className="p-1.5 font-semibold text-slate-900 border border-slate-300">
+                              Ángulo L · {bg.faceLabel}
+                            </td>
+                            <td className="p-1.5 text-center font-mono font-bold border border-slate-300">{bg.qty}</td>
+                            <td className="p-1.5 text-slate-700 border border-slate-300">
+                              {bg.widthMm} × {bg.hLegMm} × {bg.vLegMm} mm (e=4.5 mm)
+                            </td>
+                          </tr>
+                        ))}
+                        <tr className="bg-orange-50/70">
+                          <td className="p-1.5 font-mono font-bold border border-slate-300">FIJ</td>
+                          <td className="p-1.5 font-semibold text-slate-900 border border-slate-300">
+                            Tornillos Cabeza Plana Avellanada
+                          </td>
+                          <td className="p-1.5 text-center font-mono font-bold border border-slate-300">
+                            {res.screwsCount}
+                          </td>
+                          <td className="p-1.5 text-slate-700 border border-slate-300">
+                            4×25 mm (cubierta 32mm) / 4×30 mm (mueble) · a ras
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <div className="text-[9.5px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                      <strong>Nota:</strong>{' '}
+                      {hasWoodLeg
+                        ? `El apoyo del extremo libre corresponde a panel de madera (${slabThickMm} mm), incluido en el despiece de madera. Esta lámina contempla exclusivamente los ángulos metálicos de sujeción.`
+                        : 'Configuración en voladizo sin pata metálica. Esta lámina contempla exclusivamente los ángulos metálicos de sujeción.'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <BlueprintTitleBlock
+              pageNum={pageNum}
+              title={
+                hasMetalLeg
+                  ? `ESTRUCTURAS METÁLICAS CUBIERTA AUXILIAR: ${aux.name.toUpperCase()}`
+                  : `ÁNGULOS DE SUJECIÓN CUBIERTA AUXILIAR: ${aux.name.toUpperCase()}`
+              }
+              identTag={`EM-${String(emIdx + 1).padStart(2, '0')}`}
+              customContent={
+                hasMetalLeg
+                  ? `PATA MARCO 40×40 + PLETINA REFUERZO 140×5 mm + ${res.brackets.length} ÁNGULOS EN L`
+                  : `SOLO ÁNGULOS METÁLICOS DE SUJECIÓN (${res.brackets.length} UNID. · APOYO EN MADERA)`
+              }
+              sheetType="metal_structure"
+            />
+          </div>
+        );
+      })}
       
       {/* 4. LISTADO CONSOLIDADO DE MATERIALES E INSUMOS (BOM) PAGINADO */}
       {(() => {
@@ -7025,7 +8251,7 @@ export function KitchenBlueprint({
           bomChunks.push([]);
         }
 
-        const baseBomPageNum = 1 + extraArchPages + mepPagesCount + printPages.length + boardResults.length + stonePagesCount;
+        const baseBomPageNum = 1 + extraArchPages + mepPagesCount + printPages.length + boardResults.length + stonePagesCount + auxMetalPagesCount;
 
         return bomChunks.map((chunk, bomIdx) => {
           const currentPageNum = baseBomPageNum + bomIdx + 1;

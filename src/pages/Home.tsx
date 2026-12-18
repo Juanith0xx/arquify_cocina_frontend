@@ -21,8 +21,28 @@ export function Home({ onNavigate }: { onNavigate: (route: 'closet' | 'kitchen' 
   const [loginPrompt, setLoginPrompt] = useState<string>('');
   const [pendingRoute, setPendingRoute] = useState<'kitchen' | null>(null);
 
+  const requestConfiguratorFullscreenIfEnabled = () => {
+    try {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return;
+      if (localStorage.getItem('arquify_configurator_fullscreen') !== 'true') return;
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      if (document.fullscreenElement || doc.webkitFullscreenElement) return;
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (docEl.requestFullscreen) {
+        void docEl.requestFullscreen().catch(() => {});
+      } else if (docEl.webkitRequestFullscreen) {
+        docEl.webkitRequestFullscreen();
+      }
+    } catch {
+      // Ignore browser fullscreen restriction errors
+    }
+  };
+
   const handleEnterConfigurator = (targetRoute: 'kitchen') => {
     if (isUserLoggedIn) {
+      requestConfiguratorFullscreenIfEnabled();
       useAdminStore.getState().logAccess(targetRoute);
       onNavigate(targetRoute);
     } else {
@@ -157,6 +177,7 @@ export function Home({ onNavigate }: { onNavigate: (route: 'closet' | 'kitchen' 
         onSuccess={() => {
           setIsLoginOpen(false);
           if (pendingRoute) {
+            requestConfiguratorFullscreenIfEnabled();
             useAdminStore.getState().logAccess(pendingRoute);
             onNavigate(pendingRoute);
             setPendingRoute(null);

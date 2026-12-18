@@ -184,28 +184,30 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
     >
       {/* Header con Switch Principal */}
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <div
-            className={`p-2 rounded-xl shrink-0 ${
+            className={`p-2 rounded-xl shrink-0 border ${
               islandBackConfig.enabled
-                ? 'bg-orange-500 text-white shadow-xs'
+                ? isLight
+                  ? 'bg-orange-500/10 border-orange-300/70 text-orange-600'
+                  : 'bg-orange-500/20 border-orange-500/40 text-orange-400'
                 : isLight
-                  ? 'bg-slate-100 text-slate-600'
-                  : 'bg-white/10 text-slate-400'
+                  ? 'bg-slate-100 border-slate-200/80 text-slate-500'
+                  : 'bg-white/10 border-white/10 text-slate-400'
             }`}
           >
-            <Layers size={18} />
+            <Layers size={16} strokeWidth={1.75} />
           </div>
           <div>
             <h3
-              className={`text-sm font-bold leading-snug ${
+              className={`text-xs font-semibold leading-snug ${
                 isLight ? 'text-slate-900' : 'text-white'
               }`}
             >
               Placa trasera exterior isla
             </h3>
             <p
-              className={`text-xs leading-normal ${
+              className={`text-[11px] leading-normal ${
                 isLight ? 'text-slate-500' : 'text-slate-400'
               }`}
             >

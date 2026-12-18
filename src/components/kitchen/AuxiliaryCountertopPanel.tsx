@@ -127,12 +127,14 @@ export function AuxiliaryCountertopPanel({ isLight = false }: AuxiliaryCounterto
     isLight ? 'text-slate-500' : 'text-zinc-400'
   }`;
   const segBtn = (active: boolean) =>
-    `flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
+    `flex-1 py-1.5 px-2 rounded-xl text-[11px] font-medium transition-all cursor-pointer border ${
       active
-        ? 'bg-orange-500 text-black border-orange-500 shadow-xs'
+        ? isLight
+          ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
+          : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
         : isLight
-        ? 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-        : 'bg-zinc-950 text-zinc-300 border-white/10 hover:border-white/20'
+        ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+        : 'bg-white/[0.04] text-zinc-300 border-white/10 hover:border-white/20'
     }`;
 
   return (

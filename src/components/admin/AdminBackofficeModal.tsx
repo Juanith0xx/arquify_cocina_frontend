@@ -26,6 +26,8 @@ import {
   Check,
   User,
   Wrench,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { useAdminStore } from '../../store/adminStore';
 import { useSupabaseAuthStore } from '../../store/supabaseAuthStore';
@@ -37,6 +39,44 @@ import { TexturesManagerTab } from './TexturesManagerTab';
 import { UsersAndProvidersTab } from './UsersAndProvidersTab';
 import { ProviderAnalyticsTab } from './ProviderAnalyticsTab';
 import { ManufacturingRatesTab } from './ManufacturingRatesTab';
+
+const CONFIGURATOR_FULLSCREEN_STORAGE_KEY = 'arquify_configurator_fullscreen';
+
+const getDocumentFullscreenElement = (): Element | null => {
+  if (typeof document === 'undefined') return null;
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  return document.fullscreenElement || doc.webkitFullscreenElement || null;
+};
+
+const enterDocumentFullscreen = () => {
+  try {
+    if (typeof document === 'undefined' || getDocumentFullscreenElement()) return;
+    const docEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    if (docEl.requestFullscreen) {
+      void docEl.requestFullscreen().catch(() => {});
+    } else if (docEl.webkitRequestFullscreen) {
+      docEl.webkitRequestFullscreen();
+    }
+  } catch {
+    // Ignore browser fullscreen restriction errors
+  }
+};
+
+const exitDocumentFullscreen = () => {
+  try {
+    if (typeof document === 'undefined' || !getDocumentFullscreenElement()) return;
+    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
+    if (document.exitFullscreen) {
+      void document.exitFullscreen().catch(() => {});
+    } else if (doc.webkitExitFullscreen) {
+      doc.webkitExitFullscreen();
+    }
+  } catch {
+    // Ignore browser fullscreen exit errors
+  }
+};
 
 interface AdminBackofficeModalProps {
   isOpen: boolean;
@@ -242,6 +282,47 @@ export function AdminBackofficeModal({
     setIsEditingProfile(false);
   };
 
+  const [isFullscreenPrefEnabled, setIsFullscreenPrefEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem(CONFIGURATOR_FULLSCREEN_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [isDocumentFullscreen, setIsDocumentFullscreen] = useState<boolean>(() =>
+    Boolean(getDocumentFullscreenElement())
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncFullscreenState = () => {
+      setIsDocumentFullscreen(Boolean(getDocumentFullscreenElement()));
+    };
+    syncFullscreenState();
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenState);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreenState);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreenState);
+    };
+  }, []);
+
+  const handleToggleFullscreen = () => {
+    const nextEnabled = !isFullscreenPrefEnabled;
+    setIsFullscreenPrefEnabled(nextEnabled);
+    try {
+      localStorage.setItem(CONFIGURATOR_FULLSCREEN_STORAGE_KEY, nextEnabled ? 'true' : 'false');
+    } catch {
+      // Ignore storage write errors
+    }
+    if (nextEnabled) {
+      enterDocumentFullscreen();
+    } else {
+      exitDocumentFullscreen();
+    }
+  };
+
   if (!isOpen) return null;
 
   const handleLogout = async () => {
@@ -253,8 +334,18 @@ export function AdminBackofficeModal({
   };
 
   const handleLoadProject = (route: 'kitchen' | 'closet' | 'special' | 'hpl-bathroom' | 'office' | 'chair') => {
+    if (isFullscreenPrefEnabled) {
+      enterDocumentFullscreen();
+    }
     onClose();
     onNavigateToModule(route);
+  };
+
+  const handleCloseBackoffice = () => {
+    if (isFullscreenPrefEnabled) {
+      enterDocumentFullscreen();
+    }
+    onClose();
   };
 
   const totalProjectsValue = projects.reduce(
@@ -579,6 +670,48 @@ export function AdminBackofficeModal({
             </span>
           </button>
 
+          {/* Fullscreen Mode Switcher */}
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title={
+              isFullscreenPrefEnabled
+                ? 'Pantalla completa activa (oculta barra de URL). Pulsa para desactivar o Esc para salir.'
+                : 'Activar pantalla completa para ocultar la barra de URL y ganar espacio en el configurador'
+            }
+            className={`w-full py-2.5 px-3 rounded-xl border flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${
+              isFullscreenPrefEnabled
+                ? isLight
+                  ? 'bg-orange-50 hover:bg-orange-100 border-orange-300 text-orange-700'
+                  : 'bg-orange-500/15 hover:bg-orange-500/25 border-orange-500/40 text-orange-300'
+                : isLight
+                ? 'bg-white hover:bg-zinc-100 border-zinc-300 text-zinc-800'
+                : 'bg-zinc-800/80 hover:bg-zinc-800 border-zinc-700 text-slate-300'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {isDocumentFullscreen ? (
+                <Minimize2
+                  size={16}
+                  className={isFullscreenPrefEnabled ? 'text-orange-500' : isLight ? 'text-zinc-700' : 'text-slate-300'}
+                />
+              ) : (
+                <Maximize2
+                  size={16}
+                  className={isFullscreenPrefEnabled ? 'text-orange-500' : isLight ? 'text-zinc-700' : 'text-slate-300'}
+                />
+              )}
+              <span>Pantalla Completa</span>
+            </div>
+            <span
+              className={`text-[11px] uppercase tracking-wider font-extrabold px-2 py-0.5 rounded ${
+                isFullscreenPrefEnabled ? 'bg-orange-500/20 text-orange-500' : 'bg-zinc-500/10'
+              }`}
+            >
+              {isFullscreenPrefEnabled ? 'Activo' : 'Inactivo'}
+            </span>
+          </button>
+
           {/* Logout Button */}
           <button
             onClick={handleLogout}
@@ -639,7 +772,7 @@ export function AdminBackofficeModal({
 
             {/* Exit / Close Backoffice Button */}
             <button
-              onClick={onClose}
+              onClick={handleCloseBackoffice}
               className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center gap-2 text-xs font-bold ${
                 isLight
                   ? 'bg-zinc-100 hover:bg-zinc-200 border-zinc-300 text-zinc-700'

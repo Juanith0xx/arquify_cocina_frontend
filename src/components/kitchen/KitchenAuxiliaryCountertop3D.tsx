@@ -299,12 +299,18 @@ function SupportLeg3D({
   isSelected,
   isTransparent,
   onStartDrag,
+  supportSetbackCm = 15,
+  slabThicknessCm = 3.2,
+  attachSide = 'left',
 }: {
   leg: AuxSupportLegLocal;
   texture: THREE.Texture | null;
   isSelected: boolean;
   isTransparent: boolean;
   onStartDrag: (e: ThreeEvent<PointerEvent>) => void;
+  supportSetbackCm?: number;
+  slabThicknessCm?: number;
+  attachSide?: 'left' | 'right' | 'back';
 }) {
   const [sx, sy, sz] = leg.size;
   const woodMaterial = useProtectedWoodMaterial(texture, isTransparent);
@@ -364,11 +370,44 @@ function SupportLeg3D({
     );
   }
 
-  // Marco metálico rectangular negro mate (tubo cuadrado 4x4 cm)
+  // Marco metálico rectangular negro mate (tubo cuadrado 4x4 cm) + pletina superior de refuerzo (140x5 mm)
   const tube = 4.0;
+  const plateThick = 0.5; // 5 mm acero estructural
+  const plateWidth = 14.0; // 140 mm ancho total (50 mm ala por lado en posición estándar)
   const span = leg.plane === 'yz' ? sz : sx;
   const halfSpan = Math.max(tube, span / 2 - tube / 2);
   const h = sy;
+  const frameH = Math.max(8, h - plateThick);
+
+  // Orientación local +Z hacia borde libre extremo de la cubierta (para no dejar la pletina pegada al borde)
+  const outerDirLocalZ = leg.plane === 'yz' ? (attachSide === 'right' ? 1 : -1) : -1;
+  const distToOuterEdgeCm = Math.max(0, supportSetbackCm) + slabThicknessCm / 2;
+  const clearToFreeEdgeCm = Math.max(0, distToOuterEdgeCm - tube / 2);
+  const outerWingCm = Math.min(5.0, Math.max(0, clearToFreeEdgeCm - 5.0));
+  const innerWingCm = plateWidth - tube - outerWingCm;
+  const plateCenterZ = outerDirLocalZ * ((outerWingCm - innerWingCm) / 2);
+
+  // Doble hilera de perforaciones avellanadas (Ø6.5 pasante + avellanado Ø12x90°, cabeza a ras sin sobresalir)
+  const holeEndInsetCm = Math.min(8.0, Math.max(4.5, span * 0.14));
+  const usableHoleSpanCm = Math.max(0, span - 2 * holeEndInsetCm);
+  const holesPerRow =
+    usableHoleSpanCm < 14 ? 2 : Math.max(3, Math.min(6, Math.floor(usableHoleSpanCm / 22) + 1));
+  const holeXPositions: number[] = [];
+  for (let i = 0; i < holesPerRow; i++) {
+    const t = holesPerRow === 1 ? 0.5 : i / (holesPerRow - 1);
+    holeXPositions.push(-span / 2 + holeEndInsetCm + t * usableHoleSpanCm);
+  }
+  const holeZRows =
+    outerWingCm >= 3.5
+      ? [
+          outerDirLocalZ * (tube / 2 + outerWingCm / 2),
+          -outerDirLocalZ * (tube / 2 + innerWingCm / 2),
+        ]
+      : [
+          -outerDirLocalZ * (tube / 2 + 2.5),
+          -outerDirLocalZ * (tube / 2 + Math.max(5.0, innerWingCm - 2.5)),
+        ];
+
   const metalProps = {
     color: isTransparent ? '#475569' : '#1b1e23',
     metalness: isTransparent ? 0.1 : 0.78,
@@ -378,25 +417,33 @@ function SupportLeg3D({
     depthWrite: !isTransparent,
   };
 
+  const countersinkMat = {
+    color: isTransparent ? '#1e293b' : '#0b0d10',
+    metalness: 0.55,
+    roughness: 0.4,
+    transparent: isTransparent,
+    opacity: isTransparent ? 0.75 : 1,
+  };
+
   return (
     <group
       position={leg.center}
       rotation={[0, leg.plane === 'yz' ? Math.PI / 2 : 0, 0]}
       onPointerDown={onStartDrag}
     >
-      {/* Dos pilares verticales */}
-      <mesh position={[-halfSpan, 0, 0]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
-        <boxGeometry args={[tube, h, tube]} />
+      {/* Dos pilares verticales (bajo pletina superior de 5 mm) */}
+      <mesh position={[-halfSpan, -plateThick / 2, 0]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
+        <boxGeometry args={[tube, frameH, tube]} />
         <meshStandardMaterial {...metalProps} />
         {isSelected && <Edges scale={1.01} color="#f97316" />}
       </mesh>
-      <mesh position={[halfSpan, 0, 0]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
-        <boxGeometry args={[tube, h, tube]} />
+      <mesh position={[halfSpan, -plateThick / 2, 0]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
+        <boxGeometry args={[tube, frameH, tube]} />
         <meshStandardMaterial {...metalProps} />
         {isSelected && <Edges scale={1.01} color="#f97316" />}
       </mesh>
-      {/* Travesaño superior (apoyo bajo cubierta) */}
-      <mesh position={[0, h / 2 - tube / 2, 0]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
+      {/* Travesaño superior (soldado bajo pletina de refuerzo) */}
+      <mesh position={[0, h / 2 - plateThick - tube / 2, 0]} castShadow={!isTransparent} receiveShadow={!isTransparent}>
         <boxGeometry args={[span, tube, tube]} />
         <meshStandardMaterial {...metalProps} />
       </mesh>
@@ -405,6 +452,30 @@ function SupportLeg3D({
         <boxGeometry args={[span, tube, tube]} />
         <meshStandardMaterial {...metalProps} />
       </mesh>
+      {/* Pletina superior continua de refuerzo (140 x 5 mm) contra palanca/empujes */}
+      <mesh
+        position={[0, h / 2 - plateThick / 2, plateCenterZ]}
+        castShadow={!isTransparent}
+        receiveShadow={!isTransparent}
+      >
+        <boxGeometry args={[span, plateThick, plateWidth]} />
+        <meshStandardMaterial {...metalProps} />
+        {(isTransparent || isSelected) && (
+          <Edges scale={1.003} threshold={15} color={isSelected ? '#f97316' : '#334155'} />
+        )}
+      </mesh>
+      {/* Perforaciones avellanadas a ras por cara inferior de la pletina (sin sobresalir cabeza de tornillo) */}
+      {holeZRows.map((hz, rIdx) =>
+        holeXPositions.map((hx, cIdx) => (
+          <mesh
+            key={`csink-${rIdx}-${cIdx}`}
+            position={[hx, h / 2 - plateThick + 0.012, hz]}
+          >
+            <cylinderGeometry args={[0.325, 0.6, 0.03, 14]} />
+            <meshStandardMaterial {...countersinkMat} />
+          </mesh>
+        ))
+      )}
     </group>
   );
 }
@@ -581,7 +652,7 @@ export function KitchenAuxiliaryCountertop3D() {
               />
             ))}
 
-            {/* Apoyo del extremo libre (pata panel madera o marco metálico negro) */}
+            {/* Apoyo del extremo libre (pata panel madera o marco metálico negro con pletina de refuerzo) */}
             {resolved.supportLeg && (
               <SupportLeg3D
                 leg={resolved.supportLeg}
@@ -589,6 +660,18 @@ export function KitchenAuxiliaryCountertop3D() {
                 isSelected={isSelected}
                 isTransparent={isTransparent}
                 onStartDrag={onStartDrag}
+                supportSetbackCm={Math.max(
+                  0,
+                  Math.min(item.supportSetbackCm ?? 15, Math.max(0, (item.lengthCm || 130) - 25))
+                )}
+                slabThicknessCm={resolved.thicknessCm}
+                attachSide={
+                  item.shape === 'l_shape'
+                    ? item.attachSide === 'right'
+                      ? 'right'
+                      : 'left'
+                    : item.attachSide
+                }
               />
             )}
           </group>

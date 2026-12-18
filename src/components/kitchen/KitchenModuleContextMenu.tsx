@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useKitchenStore, CabinetType } from '../../store/kitchenStore';
+import { useKitchenStore, CabinetType, getCabinetLabel } from '../../store/kitchenStore';
 import { useStore, PartType } from '../../store';
 import { useAdminStore, isSupplyOfferValid, getEffectiveSupplyPrice } from '../../store/adminStore';
 import {
@@ -16,7 +16,7 @@ import {
   validateAccessoryFitForCabinet,
 } from '../../types/accessories';
 import { isCabinetWithDoors, getDefaultShelvesCount, isCabinetWithSplitDoors, getSplitCabinetShelvesCounts, isWhiteMelamine } from '../../utils/kitchenManufacturing';
-import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw, Move3D, DoorOpen, DoorClosed, Layers, Trash2, Palette, Sparkles, Box, Info, Check, ShieldAlert, Sliders, ChevronDown, ChevronRight, Ruler, Maximize2, AlertTriangle, Flame, PlusCircle, Copy, PackagePlus } from 'lucide-react';
+import { SlidersHorizontal, X, RefreshCw, ArrowUpDown, ArrowLeftRight, RotateCw, Move3D, DoorOpen, DoorClosed, Layers, Trash2, Palette, Sparkles, Box, Info, Check, ShieldAlert, Sliders, ChevronDown, ChevronRight, Ruler, Maximize2, AlertTriangle, Flame, PlusCircle, Copy, PackagePlus, Lock, Calendar } from 'lucide-react';
 import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish, KitchenHandleConfig } from '../../types/handle';
 import { IslandBackPanelConfigSection } from './IslandBackPanelConfigSection';
 import { DottedDepthSlider } from './DottedDepthSlider';
@@ -45,47 +45,56 @@ function AccordionSection({
   children,
   isLight
 }: AccordionSectionProps) {
+  const isDimensions = id === 'dimensions';
   return (
     <div 
       id={`accordion-${id}`}
-      className={`rounded-xl border transition-all overflow-hidden ${
-        isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-white/[0.03] border-white/10'
+      className={`relative rounded-xl border transition-all overflow-hidden ${
+        isOpen
+          ? isLight
+            ? 'bg-white border-orange-300/80 shadow-xs'
+            : 'bg-white/[0.04] border-orange-500/45'
+          : isLight
+            ? 'bg-white/95 border-slate-200/85'
+            : 'bg-white/[0.03] border-white/10'
       }`}
     >
+      {isOpen && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10"
+        />
+      )}
       <button
         type="button"
         onClick={onToggle}
-        className={`w-full flex items-center justify-between p-2.5 text-left transition-colors cursor-pointer select-none ${
+        className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
           isOpen
-            ? (isLight ? 'bg-orange-50/60 border-b border-orange-100' : 'bg-white/[0.04] border-b border-white/5')
-            : (isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.02]')
+            ? (isLight ? 'bg-orange-50/45 border-b border-orange-100/80' : 'bg-orange-500/[0.07] border-b border-orange-500/15')
+            : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0 pr-2">
-          <div className={`p-1 rounded-md shrink-0 ${
-            isOpen
-              ? 'bg-orange-500 text-black shadow-xs'
-              : (isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300')
-          }`}>
-            <Icon size={13} />
-          </div>
-          <span className={`text-[11px] font-bold uppercase tracking-wider truncate ${
-            isOpen
-              ? (isLight ? 'text-orange-700' : 'text-orange-400')
-              : (isLight ? 'text-slate-800' : 'text-slate-200')
+        <div className="flex items-center gap-2.5 min-w-0 pr-2">
+          {!isDimensions && (
+            <Icon size={15} className={`shrink-0 ${isOpen ? 'text-orange-500' : isLight ? 'text-slate-400' : 'text-slate-400'}`} />
+          )}
+          <span className={`truncate ${
+            isDimensions
+              ? `text-[11px] font-semibold uppercase tracking-wider ${isOpen ? (isLight ? 'text-slate-800' : 'text-white') : (isLight ? 'text-slate-500' : 'text-slate-400')}`
+              : `text-xs ${isOpen ? (isLight ? 'font-semibold text-slate-900' : 'font-semibold text-white') : (isLight ? 'font-medium text-slate-700' : 'font-medium text-slate-200')}`
           }`}>
             {title}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 ml-1">
-          {badge && (
+          {badge && !isDimensions && (
             <div className="text-[10px]">
               {badge}
             </div>
           )}
           {isOpen ? (
-            <ChevronDown size={14} className={isLight ? "text-orange-600" : "text-orange-400"} />
+            <ChevronDown size={14} className="text-orange-500" />
           ) : (
             <ChevronRight size={14} className={isLight ? "text-slate-400" : "text-slate-500"} />
           )}
@@ -109,6 +118,52 @@ const DEFAULT_TEXTURES = [
   { id: 'def_wood_grain', name: 'Veta Madera Clara', url: '/textures/light-wood-grain.svg' }
 ];
 
+interface ApplianceDimensionConstraint {
+  fixedWidthCm?: number;
+  fixedHeightCm?: number;
+  fixedDepthCm?: number;
+  minHeightCm?: number;
+  maxHeightCm?: number;
+  lockReason: string;
+}
+
+const APPLIANCE_DIMENSION_CONSTRAINTS: Record<string, ApplianceDimensionConstraint> = {
+  tall_oven_micro: {
+    fixedWidthCm: 60,
+    fixedDepthCm: 60,
+    minHeightCm: 200,
+    maxHeightCm: 240,
+    lockReason: 'Ancho y profundidad fijos por horno y microondas empotrados',
+  },
+  tall_oven_vent: {
+    fixedWidthCm: 60,
+    fixedHeightCm: 215,
+    fixedDepthCm: 60,
+    lockReason: 'Medida fija por hornos empotrados y ventilación técnica',
+  },
+  tall_microwave_niche: {
+    fixedWidthCm: 60,
+    fixedDepthCm: 60,
+    minHeightCm: 160,
+    maxHeightCm: 240,
+    lockReason: 'Medida fija por nicho de microondas portátil',
+  },
+  wall_microwave_niche: {
+    fixedWidthCm: 60,
+    fixedDepthCm: 38,
+    minHeightCm: 65,
+    maxHeightCm: 120,
+    lockReason: 'Medida fija por nicho de microondas portátil',
+  },
+  wall_hood_new_flow: {
+    fixedWidthCm: 60,
+    fixedDepthCm: 35,
+    minHeightCm: 55,
+    maxHeightCm: 95,
+    lockReason: 'Medida fija según norma de campana Kubli Neu Flow 60',
+  },
+};
+
 interface DimensionMmControlProps {
   label: string;
   valueCm: number;
@@ -121,6 +176,8 @@ interface DimensionMmControlProps {
   onMinLimitBlocked?: (attemptedMm: number, minAllowedMm: number) => void;
   clampMaxCm?: number;
   onMaxLimitBlocked?: (attemptedMm: number, maxAllowedMm: number) => void;
+  locked?: boolean;
+  lockReason?: string;
 }
 
 function DimensionMmControl({
@@ -134,7 +191,9 @@ function DimensionMmControl({
   clampMinCm,
   onMinLimitBlocked,
   clampMaxCm,
-  onMaxLimitBlocked
+  onMaxLimitBlocked,
+  locked = false,
+  lockReason
 }: DimensionMmControlProps) {
   const valueMm = Math.round((valueCm || 0) * 10);
   const minMm = Math.round(minCm * 10);
@@ -149,6 +208,39 @@ function DimensionMmControl({
       setLocalText(String(Math.round((valueCm || 0) * 10)));
     }
   }, [valueCm]);
+
+  if (locked) {
+    return (
+      <div
+        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
+          isLight
+            ? 'bg-slate-50/90 border-slate-200/80 text-slate-600'
+            : 'bg-white/[0.03] border-white/10 text-slate-300'
+        }`}
+        title={lockReason || 'Medida fija por equipamiento'}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Lock size={12} className={`shrink-0 ${isLight ? 'text-slate-400' : 'text-slate-500'}`} />
+          <span className="font-medium truncate">{label}</span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+              isLight
+                ? 'bg-slate-200/80 text-slate-600'
+                : 'bg-white/10 text-slate-400'
+            }`}
+          >
+            Fijo
+          </span>
+          <span className={`font-semibold tabular-nums ${isLight ? 'text-slate-900' : 'text-white'}`}>
+            {valueMm}
+          </span>
+          <span className={`font-medium ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>mm</span>
+        </div>
+      </div>
+    );
+  }
 
   const commitValue = (valStr: string) => {
     const parsed = parseFloat(valStr);
@@ -174,13 +266,15 @@ function DimensionMmControl({
     }
   };
 
+  const pct = maxMm > minMm ? Math.max(0, Math.min(100, ((valueMm - minMm) / (maxMm - minMm)) * 100)) : 0;
+
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2">
       <div className="flex justify-between items-center text-xs">
-        <span className={`font-semibold ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+        <span className={`font-medium ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
           {label}
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <input
             type="number"
             value={localText}
@@ -213,13 +307,13 @@ function DimensionMmControl({
                 }
               }
             }}
-            className={`w-20 px-2 py-0.5 text-right font-mono font-bold text-xs rounded border outline-none transition-all ${
+            className={`w-16 px-1.5 py-0.5 text-right font-semibold tabular-nums text-xs rounded-lg border outline-none transition-all ${
               isLight
-                ? 'bg-white border-slate-300 text-orange-600 focus:border-orange-500 shadow-xs'
-                : 'bg-black/50 border-white/15 text-orange-400 focus:border-orange-500'
+                ? 'bg-transparent border-transparent hover:border-slate-200 focus:bg-white focus:border-orange-400 text-slate-900'
+                : 'bg-transparent border-transparent hover:border-white/15 focus:bg-black/50 focus:border-orange-500 text-white'
             }`}
           />
-          <span className="font-mono font-bold text-xs text-orange-500">mm</span>
+          <span className={`text-xs font-medium ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>mm</span>
         </div>
       </div>
       <input
@@ -249,7 +343,10 @@ function DimensionMmControl({
           onChangeCm(newMm / 10);
           setLocalText(String(newMm));
         }}
-        className="w-full cursor-pointer accent-orange-500"
+        style={{
+          background: `linear-gradient(to right, #f97316 0%, #f97316 ${pct}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} ${pct}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} 100%)`
+        }}
+        className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
       />
     </div>
   );
@@ -316,6 +413,9 @@ export function KitchenModuleContextMenu({
   const toggleSection = (key: string) => {
     setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
   };
+
+  const [finishThicknessFilter, setFinishThicknessFilter] = useState<'all' | 15 | 18>('all');
+  const [openFinishBrand, setOpenFinishBrand] = useState<'masisa' | 'arauco' | 'rehau' | 'abet' | 'other' | null>(null);
 
   useEffect(() => {
     if (!activeCabinetId) return;
@@ -643,9 +743,10 @@ export function KitchenModuleContextMenu({
     if (updates.newBlindWidth !== undefined) {
       nextBlindW = updates.newBlindWidth;
       nextTotalW = Math.round((nextBlindW + nextFillerFront + currentDoorW) * 10) / 10;
-      // Sincronizar profundidad del mueble perpendicular adyacente si existe
+      // Sincronizar profundidad del mueble perpendicular adyacente si existe (salvo si tiene profundidad fija por equipamiento)
       const perp = findPerpendicularCabinetForCorner(activeCabinet, cabinets);
-      if (perp && perp.depth !== nextBlindW) {
+      const perpHasFixedDepth = Boolean(perp?.variant && APPLIANCE_DIMENSION_CONSTRAINTS[perp.variant]?.fixedDepthCm !== undefined);
+      if (perp && !perpHasFixedDepth && perp.depth !== nextBlindW) {
         updateCabinet(perp.id, { depth: nextBlindW });
       }
     } else if (updates.newFillerFront !== undefined) {
@@ -943,7 +1044,9 @@ export function KitchenModuleContextMenu({
     })
     .map((t) => ({
       id: t.id,
+      rawName: t.name,
       name: t.name.toLowerCase().includes((t.brand || '').toLowerCase()) ? t.name : `${t.brand ? t.brand + ' ' : ''}${t.name}`,
+      code: t.code,
       url: t.url || t.previewUrl || '#CCCCCC',
       brand: t.brand || t.providerName,
       providerName: t.providerName,
@@ -987,11 +1090,17 @@ export function KitchenModuleContextMenu({
     return n.includes('abet') || b.includes('abet') || p.includes('abet') || n.includes('laminati') || n.includes('hpl') || (t as any).category === 'hpl_autor';
   };
 
-  const masisaTextures = allTextures.filter(t => isMasisaItem(t));
-  const araucoTextures = allTextures.filter(t => !isMasisaItem(t) && isAraucoItem(t));
-  const rehauTextures = allTextures.filter(t => !isMasisaItem(t) && !isAraucoItem(t) && isRehauItem(t));
+  const matchesFinishThickness = (t: any) => {
+    if (finishThicknessFilter === 'all') return true;
+    if (isAbetItem(t)) return true;
+    return t.thicknessMm === finishThicknessFilter;
+  };
+
+  const masisaTextures = allTextures.filter(t => isMasisaItem(t) && matchesFinishThickness(t));
+  const araucoTextures = allTextures.filter(t => !isMasisaItem(t) && isAraucoItem(t) && matchesFinishThickness(t));
+  const rehauTextures = allTextures.filter(t => !isMasisaItem(t) && !isAraucoItem(t) && isRehauItem(t) && matchesFinishThickness(t));
   const abetTextures = allTextures.filter(t => !isMasisaItem(t) && !isAraucoItem(t) && !isRehauItem(t) && isAbetItem(t));
-  const otherTextures = allTextures.filter(t => !isMasisaItem(t) && !isAraucoItem(t) && !isRehauItem(t) && !isAbetItem(t));
+  const otherTextures = allTextures.filter(t => !isMasisaItem(t) && !isAraucoItem(t) && !isRehauItem(t) && !isAbetItem(t) && matchesFinishThickness(t));
 
   const variant = activeCabinet.variant || (activeCabinet.width > 60 ? '2_doors' : '1_door');
   const is4Drawers = variant === '4_drawers';
@@ -1260,17 +1369,55 @@ export function KitchenModuleContextMenu({
     return doorColor?.toLowerCase() === url.toLowerCase();
   };
 
+  const getDisplayFinishName = (tex: any): string => {
+    const base = String(tex.rawName || tex.name || '').trim();
+    if (!base) return '';
+    const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const candidatePrefixes = [
+      tex.brand,
+      tex.providerName,
+      'Masisa Chile',
+      'Masisa',
+      'Arauco / Vesto',
+      'Arauco Soluciones',
+      'Arauco',
+      'Vesto',
+      'Rehau Rauvisio',
+      'Rauvisio',
+      'Rehau',
+      'Abet Laminati',
+      'Abet',
+    ]
+      .filter((p): p is string => Boolean(p && p.trim()))
+      .sort((a, b) => b.length - a.length);
+
+    let cleaned = base;
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const prefix of candidatePrefixes) {
+        const regex = new RegExp(`^${escapeRegExp(prefix.trim())}(?:\\s*[-–—:/|·]+\\s*|\\s+)`, 'i');
+        if (regex.test(cleaned)) {
+          cleaned = cleaned.replace(regex, '').trim();
+          changed = true;
+          break;
+        }
+      }
+    }
+    return cleaned || base;
+  };
+
   const renderCatalogCard = (brandName: string) => (
     <div
       key={`catalog_${brandName}`}
-      className={`flex flex-col items-center justify-center p-3 rounded-2xl border-2 border-dashed transition-all cursor-pointer text-center gap-1.5 min-h-[145px] ${
+      className={`flex flex-col items-center justify-center p-2.5 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center gap-1.5 min-h-[132px] h-full ${
         isLight
-          ? 'border-slate-300/80 hover:border-slate-400 bg-slate-50/50 hover:bg-slate-100/50 text-slate-400 hover:text-slate-600'
+          ? 'border-slate-300/80 hover:border-slate-400 bg-white/70 hover:bg-slate-50 text-slate-400 hover:text-slate-600'
           : 'border-white/20 hover:border-white/40 bg-white/5 text-zinc-400 hover:text-zinc-200'
       }`}
     >
-      <div className="w-8 h-8 rounded-full border border-current flex items-center justify-center">
-        <PlusCircle size={18} />
+      <div className="w-7 h-7 rounded-full border border-current flex items-center justify-center">
+        <PlusCircle size={16} />
       </div>
       <span className="text-[11px] font-medium leading-tight">Ver catálogo {brandName}</span>
     </div>
@@ -1286,6 +1433,7 @@ export function KitchenModuleContextMenu({
     const isExtraMate = finishLower.includes('mate') || finishLower.includes('matt');
     const isExtraBrillo = finishLower.includes('brillo') || finishLower.includes('brilliant') || finishLower.includes('gloss');
     const isSelected = isTextureSelected(tex.url);
+    const displayName = getDisplayFinishName(tex);
 
     let subtitle = '';
     if (tex.category === 'hpl_autor' || isAbetItem(tex)) {
@@ -1309,18 +1457,18 @@ export function KitchenModuleContextMenu({
     };
 
     return (
-      <div key={tex.id} className="relative group">
+      <div key={tex.id} className="relative group h-full">
         <button 
           type="button"
           disabled={isOutOfStock}
           onClick={handleButtonClick}
-          className={`flex flex-col p-2.5 rounded-2xl transition-all w-full relative text-left ${
+          className={`flex flex-col p-2 rounded-xl transition-all w-full h-full relative text-left ${
             isOutOfStock
-              ? 'opacity-35 grayscale cursor-not-allowed bg-zinc-900/60 border border-dashed border-red-500/50'
+              ? 'opacity-40 grayscale cursor-not-allowed bg-zinc-900/60 border border-dashed border-red-500/50'
               : isSelected
-                ? 'border-2 border-orange-500 bg-orange-500/5 shadow-md ring-2 ring-orange-500/20 cursor-pointer'
+                ? 'border-2 border-orange-500 bg-orange-500/5 shadow-sm ring-2 ring-orange-500/20 cursor-pointer'
                 : isLight
-                  ? 'bg-white border border-slate-200 hover:border-orange-500 shadow-xs cursor-pointer'
+                  ? 'bg-white border border-slate-200/90 hover:border-orange-400 shadow-2xs cursor-pointer'
                   : 'bg-white/5 border border-white/10 hover:border-orange-500/50 cursor-pointer'
           }`}
           title={
@@ -1329,61 +1477,58 @@ export function KitchenModuleContextMenu({
               : `${tex.name} ${tex.finish ? `[${tex.finish}]` : ''} ${tex.thicknessMm ? `[${tex.thicknessMm}mm]` : ''} [Stock: ${stockCount} planchas]`
           }
         >
-          {/* Fila Superior de Badges: Por fuera del decorativo, dentro del margen perimetral de la tarjeta */}
-          <div className="flex items-center justify-between w-full min-h-[22px] mb-2 px-0.5 gap-1">
-            {/* Izquierda: Badge de Oferta Activa o Estado de Stock */}
-            <div>
-              {isSupplyOfferValid(tex) ? (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-black uppercase shadow-xs bg-rose-500 text-white flex items-center gap-1">
-                  <Flame size={11} className="fill-white" />
-                  {tex.offerDiscountPercent || 27}% OFF
-                </span>
-              ) : isOutOfStock ? (
-                <span className="px-1.5 py-0.5 rounded-md text-[9px] font-mono font-extrabold uppercase shadow-xs bg-red-600 text-white">
-                  SIN STOCK
-                </span>
-              ) : stockCount <= 10 ? (
-                <span className="px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold uppercase shadow-xs bg-amber-500/90 text-black">
-                  {stockCount} Disp.
-                </span>
-              ) : (isExtraMate || isExtraBrillo) ? (
-                <span className={`px-1.5 py-0.5 rounded-md text-[8.5px] font-mono font-extrabold uppercase shadow-xs ${
-                  isExtraBrillo ? 'bg-cyan-400 text-black' : 'bg-purple-600 text-white'
-                }`}>
-                  {isExtraBrillo ? 'EXTRA BRILLO' : 'EXTRA MATE'}
-                </span>
-              ) : (
-                <div />
-              )}
-            </div>
+          {/* Imagen / Muestra del Decorativo con badges ordenados en esquinas superiores */}
+          <div 
+            className={`w-full aspect-[4/3] rounded-lg border bg-cover bg-center relative overflow-hidden flex items-center justify-center ${
+              isOutOfStock
+                ? 'border-red-500/20'
+                : isLight ? 'border-slate-200/90' : 'border-white/15'
+            }`}
+            style={tex.url.startsWith('#') ? { backgroundColor: tex.url } : { backgroundImage: `url('${tex.url}')` }}
+          >
+            {/* Esquina superior izquierda: Oferta, Stock o Acabado especial */}
+            {(isSupplyOfferValid(tex) || isOutOfStock || stockCount <= 10 || isExtraMate || isExtraBrillo) && (
+              <div className="absolute top-1.5 left-1.5 z-10">
+                {isSupplyOfferValid(tex) ? (
+                  <span className="px-1.5 py-0.5 rounded-md text-[9px] font-mono font-black uppercase shadow-sm bg-rose-500 text-white inline-flex items-center gap-0.5 whitespace-nowrap leading-none">
+                    <Flame size={10} className="fill-white shrink-0" />
+                    {tex.offerDiscountPercent || 27}% OFF
+                  </span>
+                ) : isOutOfStock ? (
+                  <span className="px-1.5 py-0.5 rounded-md text-[8.5px] font-mono font-extrabold uppercase shadow-sm bg-red-600 text-white whitespace-nowrap leading-none inline-block">
+                    SIN STOCK
+                  </span>
+                ) : stockCount <= 10 ? (
+                  <span className="px-1.5 py-0.5 rounded-md text-[8.5px] font-mono font-bold uppercase shadow-sm bg-amber-400/95 text-slate-950 whitespace-nowrap leading-none inline-block">
+                    {stockCount} disp.
+                  </span>
+                ) : (isExtraMate || isExtraBrillo) ? (
+                  <span className={`px-1.5 py-0.5 rounded-md text-[8px] font-mono font-extrabold uppercase shadow-sm whitespace-nowrap leading-none inline-block ${
+                    isExtraBrillo ? 'bg-cyan-400 text-black' : 'bg-purple-600 text-white'
+                  }`}>
+                    {isExtraBrillo ? 'BRILLO' : 'MATE'}
+                  </span>
+                ) : null}
+              </div>
+            )}
 
-            {/* Derecha: Badge de Espesores prominente */}
+            {/* Esquina superior derecha: Espesor */}
             {tex.thicknessMm && (
               <span
-                className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-black uppercase shadow-xs ${
+                className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-md text-[9px] font-mono font-black uppercase shadow-sm whitespace-nowrap leading-none ${
                   isOutOfStock
-                    ? 'bg-zinc-800 text-zinc-500'
+                    ? 'bg-zinc-800 text-zinc-400'
                     : is15
                     ? 'bg-blue-600 text-white'
                     : is18
                     ? 'bg-orange-500 text-white'
-                    : 'bg-slate-800 text-white'
+                    : 'bg-slate-900/90 text-white'
                 }`}
               >
                 {tex.thicknessMm === 0.9 ? '0.9mm' : `${tex.thicknessMm}mm`}
               </span>
             )}
-          </div>
 
-          {/* Imagen / Muestra del Decorativo */}
-          <div 
-            className={`w-full aspect-[4/3] rounded-xl border bg-cover bg-center relative flex items-center justify-center ${
-              isOutOfStock
-                ? 'border-red-500/20'
-                : isLight ? 'border-slate-200' : 'border-white/20'
-            }`}
-            style={tex.url.startsWith('#') ? { backgroundColor: tex.url } : { backgroundImage: `url('${tex.url}')` }}
-          >
             {/* Texto centrado para sólidos o blanco */}
             {tex.url.toUpperCase() === '#FFFFFF' && (
               <span className="text-[10px] font-extrabold text-slate-300 tracking-wider">BLANCO</span>
@@ -1391,30 +1536,30 @@ export function KitchenModuleContextMenu({
 
             {/* Checkmark circular cuando está seleccionado */}
             {isSelected && (
-              <div className="w-8 h-8 rounded-full bg-orange-600 text-white flex items-center justify-center shadow-lg border-2 border-white animate-in zoom-in-75 duration-150">
-                <Check size={18} strokeWidth={3} />
+              <div className="w-7 h-7 rounded-full bg-orange-600 text-white flex items-center justify-center shadow-lg border-2 border-white animate-in zoom-in-75 duration-150">
+                <Check size={16} strokeWidth={3} />
               </div>
             )}
           </div>
 
           {/* Indicador de Tapacanto 1mm para Rehau Rauvisio */}
           {isRehau && (
-            <div className="w-full flex items-center justify-between px-0.5 mt-1">
-              <span className="text-[7px] font-mono font-bold text-purple-600 dark:text-purple-400 uppercase tracking-tighter">
+            <div className="w-full flex items-center justify-between gap-1 px-0.5 mt-1">
+              <span className="text-[8px] font-mono font-bold text-purple-600 dark:text-purple-400 uppercase tracking-tight whitespace-nowrap">
                 Canteado 1mm
               </span>
-              <span className="text-[7px] font-mono font-bold text-slate-400 uppercase tracking-tighter">
-                2800x1220
+              <span className="text-[8px] font-mono font-bold text-slate-400 uppercase tracking-tight whitespace-nowrap">
+                2800×1220
               </span>
             </div>
           )}
 
-          {/* Título y Subtítulo */}
-          <div className="flex flex-col items-start w-full px-0.5 min-w-0 mt-2">
-            <span className={`text-xs font-bold truncate w-full text-left leading-tight ${
+          {/* Título (solo nombre del acabado, sin marca repetida) y Subtítulo */}
+          <div className="flex flex-col items-start w-full px-0.5 min-w-0 mt-1.5">
+            <span className={`text-[11.5px] font-bold line-clamp-2 break-words w-full text-left leading-snug ${
               isOutOfStock ? 'text-red-400/80 line-through' : isLight ? 'text-slate-900' : 'text-white'
             }`}>
-              {tex.name}
+              {displayName}
             </span>
             <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate w-full text-left mt-0.5">
               {subtitle}
@@ -1426,69 +1571,45 @@ export function KitchenModuleContextMenu({
   };
 
   const getModuleTitle = () => {
-    if (activeCabinet.isPeninsulaConnector) return 'Conexión Base Península';
-    if (activeCabinet.variant?.startsWith('corner_blind')) return 'Esquinero Ciego';
-    if (activeCabinet.variant === 'tall_1_door') return 'Despensa 1 Puerta Larga';
-    if (activeCabinet.variant === 'tall_split_2_doors') return 'Despensa 2 Puertas (Línea Base)';
-    if (activeCabinet.variant === 'tall_oven_micro') return 'Torre Horno + Micro Empotrado';
-    if (activeCabinet.variant === 'tall_microwave_niche') return 'Torre Nicho Micro Portátil';
-    if (activeCabinet.variant === 'tall_open') return 'Despensa Abierta (Repisas)';
-    if (activeCabinet.variant === 'tall_2_doors') return 'Despensa 2 Puertas Batientes';
-    if (activeCabinet.variant === 'wall_1_door') return 'Mueble Aéreo 1 Puerta';
-    if (activeCabinet.variant === 'wall_2_doors') return 'Mueble Aéreo 2 Puertas';
-    if (activeCabinet.variant === 'wall_lift_up') return 'Aéreo Puerta Elevable Aventos';
-    if (activeCabinet.variant === 'wall_lift_up_double') return 'Aéreo Doble Puerta Elevable';
-    if (activeCabinet.variant === 'wall_microwave_niche') return 'Aéreo Nicho Micro + Puerta';
-    if (activeCabinet.variant === 'wall_door_shelf') return 'Aéreo Puerta + Repisa Inferior';
-    if (activeCabinet.variant === 'wall_open') return 'Aéreo Repisas a la Vista';
-    if (activeCabinet.variant === 'wall_hood_new_flow') return 'New Flow 60';
-    if (activeCabinet.variant === 'closet_hanger') return 'Clóset Barra + Maletero';
-    if (activeCabinet.variant === 'closet_mixed') return 'Clóset Mixto (Barra + Cajones)';
-    if (activeCabinet.variant === 'closet_shelves') return 'Clóset Lencero (Repisas)';
-    if (activeCabinet.variant === 'closet_drawers') return 'Clóset Cajonera';
-    if (activeCabinet.variant === 'closet_2_doors') return 'Clóset 2 Puertas Batientes';
-    if (activeCabinet.variant === 'closet_walkin') return 'Walk-in Closet Abierto';
-    if (activeCabinet.variant === 'closet_inner_drawers') return 'Clóset 2 Ptas + Cajones Ocultos';
-    if (activeCabinet.type === 'closet') return 'Clóset Modular';
-    return activeCabinet.variant || activeCabinet.type;
+    return getCabinetLabel(activeCabinet, cabinetIndex >= 0 ? cabinetIndex : 0);
   };
 
   return (
-    <div className={`w-full border rounded-2xl overflow-hidden flex flex-col transition-all mb-4 ${
+    <div className={`w-full flex flex-col gap-2.5 transition-all ${
       inline
         ? isLight
-          ? 'bg-slate-50/80 border-slate-200 shadow-sm text-slate-800'
-          : 'bg-white/[0.04] border-white/10 shadow-lg text-white'
+          ? 'text-slate-800'
+          : 'text-white'
         : isLight
-          ? 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] backdrop-blur-xl bg-white/95 border-slate-200 shadow-2xl shadow-slate-300 text-slate-800 z-50'
-          : 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] backdrop-blur-xl bg-[#141416]/95 border-white/10 shadow-2xl shadow-black/80 text-white z-50'
+          ? 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] rounded-2xl border backdrop-blur-xl bg-white/95 border-slate-200 shadow-2xl text-slate-800 z-50 p-3'
+          : 'absolute top-6 right-6 w-80 max-h-[calc(100vh-100px)] rounded-2xl border backdrop-blur-xl bg-[#141416]/95 border-white/10 shadow-2xl shadow-black/80 text-white z-50 p-3'
     }`}>
-      {/* Header integrado de Mueble Activo Individual */}
-      <div className={`px-3.5 py-2.5 border-b flex flex-col gap-1.5 shrink-0 ${
-        isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-[#161618]'
+      {/* Header contextual de Mueble Activo Individual */}
+      <div className={`p-3 rounded-xl border flex flex-col gap-2.5 shrink-0 ${
+        isLight
+          ? 'border-slate-200/90 bg-white shadow-xs'
+          : 'border-white/10 bg-white/[0.04]'
       }`}>
+        {/* Fila superior: Identificador + Acciones rápidas */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="px-1.5 py-0.5 rounded font-mono font-black text-[10px] bg-orange-500 text-black shrink-0">
-              MOD {cabinetIndex >= 0 ? cabinetIndex + 1 : '1'}
-            </span>
-            <span className={`truncate font-bold text-xs uppercase tracking-wide ${
-              isLight ? 'text-slate-900' : 'text-white'
-            }`}>
-              {getModuleTitle()}
-            </span>
-          </div>
+          <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] tracking-wider uppercase shrink-0 border ${
+            isLight
+              ? 'bg-orange-500/10 text-orange-700 border-orange-500/20'
+              : 'bg-orange-500/20 text-orange-300 border-orange-500/25'
+          }`}>
+            MOD {cabinetIndex >= 0 ? cabinetIndex + 1 : '1'}
+          </span>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             <button 
               type="button"
               onClick={() => duplicateCabinet(activeCabinet.id)}
               title="Duplicar Módulo"
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-orange-600 hover:bg-slate-200/80' : 'text-zinc-400 hover:text-orange-400 hover:bg-white/10'
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/10'
               }`}
             >
-              <Copy size={14} />
+              <Copy size={13} strokeWidth={1.75} />
             </button>
             <button 
               type="button"
@@ -1499,10 +1620,10 @@ export function KitchenModuleContextMenu({
               }}
               title="Girar 90°"
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-cyan-600 hover:bg-slate-200/80' : 'text-zinc-400 hover:text-cyan-400 hover:bg-white/10'
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-zinc-400 hover:text-white hover:bg-white/10'
               }`}
             >
-              <RotateCw size={14} />
+              <RotateCw size={13} strokeWidth={1.75} />
             </button>
             <button 
               type="button"
@@ -1512,50 +1633,56 @@ export function KitchenModuleContextMenu({
               }}
               title="Mover posición"
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-orange-600 hover:bg-slate-200/80' : 'text-zinc-400 hover:text-orange-400 hover:bg-white/10'
+                isLight ? 'text-slate-400 hover:text-orange-600 hover:bg-orange-500/10' : 'text-zinc-400 hover:text-orange-400 hover:bg-white/10'
               }`}
             >
-              <Move3D size={14} />
-            </button>
-            <button 
-              type="button"
-              onClick={() => removeCabinet(activeCabinet.id)} 
-              title="Eliminar Módulo"
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-rose-600 hover:bg-rose-100' : 'text-zinc-400 hover:text-rose-400 hover:bg-white/10'
-              }`}
-            >
-              <Trash2 size={14} />
+              <Move3D size={13} strokeWidth={1.75} />
             </button>
             <button 
               type="button"
               onClick={() => setActiveCabinet(null)} 
-              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer border ${
+              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                 isLight 
-                  ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300 shadow-xs' 
-                  : 'bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white border-white/10'
+                  ? 'text-slate-400 hover:text-slate-800 hover:bg-slate-100' 
+                  : 'text-zinc-400 hover:text-white hover:bg-white/10'
               }`}
               title="Deseleccionar Módulo y volver a vista general"
             >
-              <X size={12} />
-              <span>Cerrar</span>
+              <X size={14} strokeWidth={1.75} />
             </button>
           </div>
         </div>
 
-        {/* Indicador de edición local en cabecera */}
-        <div className="flex items-center gap-1.5 text-[10px]">
-          <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse shrink-0" />
-          <span className={`font-bold uppercase tracking-wider ${isLight ? 'text-orange-700' : 'text-orange-400'}`}>
-            Modo Individual
-          </span>
-          <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-            — Los cambios aplican solo a este mueble
-          </span>
+        {/* Título principal del mueble en castellano (ancho completo, sin truncar) */}
+        <h3 className={`text-sm font-bold leading-snug tracking-tight break-words ${
+          isLight ? 'text-slate-900' : 'text-white'
+        }`}>
+          {getModuleTitle()}
+        </h3>
+
+        {/* Franja aclaratoria de Modo Individual (legible por completo) */}
+        <div className={`px-2.5 py-2 rounded-lg border flex flex-col gap-0.5 ${
+          isLight
+            ? 'bg-orange-50/75 border-orange-200/75'
+            : 'bg-orange-500/[0.08] border-orange-500/20'
+        }`}>
+          <div className="flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
+            <span className={`text-[10px] font-bold uppercase tracking-wider leading-none ${
+              isLight ? 'text-orange-700' : 'text-orange-400'
+            }`}>
+              Modo Individual
+            </span>
+          </div>
+          <p className={`text-[11px] leading-snug pl-3 ${
+            isLight ? 'text-slate-600' : 'text-zinc-300'
+          }`}>
+            Los cambios aplican solo a este mueble
+          </p>
         </div>
       </div>
 
-      <div className="p-3 flex flex-col gap-2.5 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
+      <div className="flex flex-col gap-2 overflow-y-auto flex-1 min-h-0">
 
         {/* ACORDEÓN 1: DIMENSIONES Y POSICIÓN */}
         <AccordionSection
@@ -2069,11 +2196,46 @@ export function KitchenModuleContextMenu({
               const cornerLMinD = Math.round((cornerLRightD + 20) * 10) / 10;
               const cornerLMaxD = Math.min(120, Math.round((cornerLRightD + 55) * 10) / 10);
 
+              const applianceConstraint = activeCabinet.variant
+                ? APPLIANCE_DIMENSION_CONSTRAINTS[activeCabinet.variant]
+                : undefined;
+              const isWidthLocked = applianceConstraint?.fixedWidthCm !== undefined;
+              const isHeightLocked = applianceConstraint?.fixedHeightCm !== undefined;
+              const isDepthLocked = applianceConstraint?.fixedDepthCm !== undefined;
+              const isSinkMod =
+                activeCabinet.variant === 'base_sink_2_doors' ||
+                activeCabinet.variant === 'sink_2_doors' ||
+                activeCabinet.variant === 'sink_u_drawer';
+              const isCooktopMod =
+                activeCabinet.variant === 'base_cooktop_3_drawers' ||
+                activeCabinet.variant === 'cooktop_3_drawers';
+              const sinkMinWidthCm =
+                countertopConfig.sinkModel === 'alfa_twoc_f5858a' &&
+                (!countertopConfig.sinkCabinetId || countertopConfig.sinkCabinetId === activeCabinet.id)
+                  ? 90
+                  : 80;
+              const cooktopMinWidthCm =
+                countertopConfig.cooktopModel === 'fdv_design_90' &&
+                (!countertopConfig.cooktopCabinetId || countertopConfig.cooktopCabinetId === activeCabinet.id)
+                  ? 90
+                  : 80;
+              const needsStandardRestore = Boolean(
+                applianceConstraint && (
+                  (applianceConstraint.fixedWidthCm !== undefined && Math.abs(activeCabinet.width - applianceConstraint.fixedWidthCm) > 0.05) ||
+                  (applianceConstraint.fixedHeightCm !== undefined && Math.abs(activeCabinet.height - applianceConstraint.fixedHeightCm) > 0.05) ||
+                  (applianceConstraint.fixedDepthCm !== undefined && Math.abs(activeCabinet.depth - applianceConstraint.fixedDepthCm) > 0.05) ||
+                  (applianceConstraint.minHeightCm !== undefined && activeCabinet.height < applianceConstraint.minHeightCm - 0.05) ||
+                  (applianceConstraint.maxHeightCm !== undefined && activeCabinet.height > applianceConstraint.maxHeightCm + 0.05)
+                )
+              );
+
               return (
                 <>
             {/* Ancho */}
             <DimensionMmControl
               isLight={isLight}
+              locked={isWidthLocked}
+              lockReason={applianceConstraint?.lockReason}
               label={
                 isCornerLMod
                   ? 'Largo Muro Fondo (Ancho Total)'
@@ -2088,20 +2250,20 @@ export function KitchenModuleContextMenu({
               valueCm={activeCabinet.width}
               minCm={
                 isCornerLMod ? cornerLMinW :
-                activeCabinet.variant === 'wall_hood_new_flow' ? 60 :
+                applianceConstraint?.fixedWidthCm !== undefined ? applianceConstraint.fixedWidthCm :
                 activeCabinet.variant === "spice_rack" ? 15 : 
                 activeCabinet.variant === 'tall_terminal_shelves' ? 40 :
                 activeCabinet.variant?.includes('wine_rack') ? 15 :
                 activeCabinet.variant?.startsWith('wall_corner_blind') ? 60 :
                 (activeCabinet.variant?.startsWith('corner_blind') ? 80 :
                  activeCabinet.isPeninsulaConnector ? 55 :
-                 ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors')
-                  ? (countertopConfig.sinkModel === 'alfa_twoc_f5858a' && (!countertopConfig.sinkCabinetId || countertopConfig.sinkCabinetId === activeCabinet.id) ? 90 : 80)
-                  : ((activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 80 : 30)))
+                 (isSinkMod
+                  ? sinkMinWidthCm
+                  : (isCooktopMod ? cooktopMinWidthCm : 30)))
               }
               maxCm={
                 isCornerLMod ? cornerLMaxW :
-                activeCabinet.variant === 'wall_hood_new_flow' ? 60 :
+                applianceConstraint?.fixedWidthCm !== undefined ? applianceConstraint.fixedWidthCm :
                 activeCabinet.variant === "spice_rack" ? 30 :
                 activeCabinet.variant === 'tall_terminal_shelves' ? 120 :
                 activeCabinet.variant?.includes('wine_rack') ? 65 :
@@ -2133,6 +2295,7 @@ export function KitchenModuleContextMenu({
                   : undefined
               }
               onChangeCm={(val) => {
+                if (isWidthLocked) return;
                 if (isCornerLMod) {
                   handleUpdateCornerL({ newWidth: val });
                   return;
@@ -2152,10 +2315,24 @@ export function KitchenModuleContextMenu({
             {/* Alto Total */}
             <DimensionMmControl
               isLight={isLight}
+              locked={isHeightLocked}
+              lockReason={applianceConstraint?.lockReason}
               label="Alto Total"
               valueCm={activeCabinet.height}
-              minCm={activeCabinet.variant === 'wall_hood_new_flow' ? 55 : (activeCabinet.type === 'closet' || activeCabinet.type === 'tall' ? 140 : (activeCabinet.type === 'base' ? 70 : 30))}
-              maxCm={activeCabinet.variant === 'wall_hood_new_flow' ? 95 : (activeCabinet.type === 'closet' ? 260 : (activeCabinet.type === 'tall' ? 240 : (activeCabinet.type === 'wall' ? 120 : 100)))}
+              minCm={
+                applianceConstraint?.fixedHeightCm !== undefined
+                  ? applianceConstraint.fixedHeightCm
+                  : applianceConstraint?.minHeightCm !== undefined
+                  ? applianceConstraint.minHeightCm
+                  : (activeCabinet.type === 'closet' || activeCabinet.type === 'tall' ? 140 : (activeCabinet.type === 'base' ? 70 : 30))
+              }
+              maxCm={
+                applianceConstraint?.fixedHeightCm !== undefined
+                  ? applianceConstraint.fixedHeightCm
+                  : applianceConstraint?.maxHeightCm !== undefined
+                  ? applianceConstraint.maxHeightCm
+                  : (activeCabinet.type === 'closet' ? 260 : (activeCabinet.type === 'tall' ? 240 : (activeCabinet.type === 'wall' ? 120 : 100)))
+              }
               stepMm={1}
               clampMinCm={activeAccessoryBounds.minHeightMm ? activeAccessoryBounds.minHeightMm / 10 : undefined}
               onMinLimitBlocked={
@@ -2185,12 +2362,17 @@ export function KitchenModuleContextMenu({
                     }
                   : undefined
               }
-              onChangeCm={(val) => updateCabinet(activeCabinet.id, { height: val })}
+              onChangeCm={(val) => {
+                if (isHeightLocked) return;
+                updateCabinet(activeCabinet.id, { height: val });
+              }}
             />
 
             {/* Profundidad */}
             <DimensionMmControl
               isLight={isLight}
+              locked={isDepthLocked}
+              lockReason={applianceConstraint?.lockReason}
               label={
                 isCornerLMod
                   ? 'Largo Muro Izquierdo (Prof. Total)'
@@ -2201,8 +2383,8 @@ export function KitchenModuleContextMenu({
                   : 'Profundidad'
               }
               valueCm={activeCabinet.depth}
-              minCm={isCornerLMod ? cornerLMinD : (activeCabinet.variant === 'wall_hood_new_flow' ? 32 : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((activeCabinet.variant === 'base_sink_2_doors' || activeCabinet.variant === 'sink_2_doors' || activeCabinet.variant === 'base_cooktop_3_drawers' || activeCabinet.variant === 'cooktop_3_drawers') ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))))}
-              maxCm={isCornerLMod ? cornerLMaxD : (activeCabinet.variant === 'wall_hood_new_flow' ? 40 : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80))))}
+              minCm={isCornerLMod ? cornerLMinD : (applianceConstraint?.fixedDepthCm !== undefined ? applianceConstraint.fixedDepthCm : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((isSinkMod || isCooktopMod) ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))))}
+              maxCm={isCornerLMod ? cornerLMaxD : (applianceConstraint?.fixedDepthCm !== undefined ? applianceConstraint.fixedDepthCm : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80))))}
               stepMm={1}
               clampMinCm={activeAccessoryBounds.minDepthMm ? activeAccessoryBounds.minDepthMm / 10 : undefined}
               onMinLimitBlocked={
@@ -2219,6 +2401,7 @@ export function KitchenModuleContextMenu({
                   : undefined
               }
               onChangeCm={(val) => {
+                if (isDepthLocked) return;
                 if (isCornerLMod) {
                   handleUpdateCornerL({ newDepth: val });
                   return;
@@ -2226,6 +2409,37 @@ export function KitchenModuleContextMenu({
                 updateCabinet(activeCabinet.id, { depth: val });
               }}
             />
+
+            {applianceConstraint && (
+              <div className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[10px] leading-snug ${
+                needsStandardRestore
+                  ? (isLight ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-amber-500/10 border-amber-500/30 text-amber-200')
+                  : (isLight ? 'bg-slate-50 border-slate-200/80 text-slate-500' : 'bg-white/[0.02] border-white/10 text-slate-400')
+              }`}>
+                <span>{applianceConstraint.lockReason}.</span>
+                {needsStandardRestore && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const patch: Partial<CabinetType> = {};
+                      if (applianceConstraint.fixedWidthCm !== undefined) patch.width = applianceConstraint.fixedWidthCm;
+                      if (applianceConstraint.fixedHeightCm !== undefined) {
+                        patch.height = applianceConstraint.fixedHeightCm;
+                      } else if (applianceConstraint.minHeightCm !== undefined && activeCabinet.height < applianceConstraint.minHeightCm) {
+                        patch.height = applianceConstraint.minHeightCm;
+                      } else if (applianceConstraint.maxHeightCm !== undefined && activeCabinet.height > applianceConstraint.maxHeightCm) {
+                        patch.height = applianceConstraint.maxHeightCm;
+                      }
+                      if (applianceConstraint.fixedDepthCm !== undefined) patch.depth = applianceConstraint.fixedDepthCm;
+                      updateCabinet(activeCabinet.id, patch);
+                    }}
+                    className="shrink-0 font-bold text-orange-600 hover:underline cursor-pointer"
+                  >
+                    Restaurar
+                  </button>
+                )}
+              </div>
+            )}
                 </>
               );
             })()}
@@ -2276,6 +2490,55 @@ export function KitchenModuleContextMenu({
                 >
                   🗄️ 2 Gavetas
                 </button>
+              </div>
+
+              {/* VENTILACIÓN TRASERA TÉCNICA (CHIMENEA 50MM, SIN REJILLA) */}
+              <div className={`pt-2 mt-1 border-t flex flex-col gap-1.5 ${
+                isLight ? 'border-orange-200/80' : 'border-orange-500/20'
+              }`}>
+                <div className="flex items-center justify-between">
+                  <span className={`text-[11px] font-bold uppercase tracking-wider ${
+                    isLight ? 'text-orange-950' : 'text-orange-200'
+                  }`}>
+                    Ventilación Trasera
+                  </span>
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                    activeCabinet.towerRearVentilation
+                      ? (isLight ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-500/20 text-emerald-300')
+                      : (isLight ? 'bg-slate-200/80 text-slate-600' : 'bg-white/10 text-zinc-400')
+                  }`}>
+                    {activeCabinet.towerRearVentilation ? 'Chimenea 50 mm' : 'Estándar'}
+                  </span>
+                </div>
+                <p className={`text-[11px] leading-tight ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                  Deja el tramo trasero de hornos abierto con retranqueo de 50 mm en divisores (sin rejilla frontal).
+                </p>
+                <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-lg border ${
+                  isLight ? 'bg-white border-orange-200' : 'bg-[#1c1c1f] border-white/5'
+                }`}>
+                  <button
+                    type="button"
+                    onClick={() => updateCabinet(activeCabinet.id, { towerRearVentilation: false })}
+                    className={`py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      !activeCabinet.towerRearVentilation
+                        ? 'bg-orange-600 text-white shadow-sm'
+                        : (isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:bg-white/5')
+                    }`}
+                  >
+                    Estándar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateCabinet(activeCabinet.id, { towerRearVentilation: true })}
+                    className={`py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      activeCabinet.towerRearVentilation
+                        ? 'bg-orange-600 text-white shadow-sm'
+                        : (isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:bg-white/5')
+                    }`}
+                  >
+                    Vent. Trasera
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -2973,23 +3236,39 @@ export function KitchenModuleContextMenu({
         )}
 
         {/* ACORDEÓN 4B: ACCESORIOS INTERIORES DEL MÓDULO (ESCALABLE POR TIPO DE GABINETE) */}
-        {!isDecoration && compatibleAccessories.length > 0 && (
+        {!isDecoration && compatibleAccessories.length > 0 && (() => {
+          const hasCompatibleAccessoryOffer = compatibleAccessories.some((acc) => {
+            const match = adminSupplies.find(
+              (s) => s.id === acc.supplyId || s.code.toUpperCase() === acc.sku.toUpperCase()
+            );
+            return Boolean(match && isSupplyOfferValid(match) && getEffectiveSupplyPrice(match) < match.priceClp);
+          });
+
+          return (
           <AccordionSection
             id="accessories"
             title="Accesorios"
             icon={PackagePlus}
             badge={
-              activeCompatibleAccessoriesCount > 0 ? (
-                <span className={`font-mono font-bold text-[10px] px-1.5 py-0.5 rounded ${
-                  isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-400'
-                }`}>
-                  {activeCompatibleAccessoriesCount} activo{activeCompatibleAccessoriesCount > 1 ? 's' : ''}
-                </span>
-              ) : (
-                <span className="font-mono text-orange-500 font-bold text-[10px]">
-                  {compatibleAccessories.length} disp.
-                </span>
-              )
+              <div className="flex items-center gap-1">
+                {hasCompatibleAccessoryOffer && (
+                  <span className="inline-flex items-center gap-0.5 font-mono font-black uppercase text-[9px] px-1.5 py-0.5 rounded bg-rose-500 text-white shadow-2xs">
+                    <Flame size={9} className="fill-white shrink-0" />
+                    OFERTA
+                  </span>
+                )}
+                {activeCompatibleAccessoriesCount > 0 ? (
+                  <span className={`font-mono font-bold text-[10px] px-1.5 py-0.5 rounded ${
+                    isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-400'
+                  }`}>
+                    {activeCompatibleAccessoriesCount} activo{activeCompatibleAccessoriesCount > 1 ? 's' : ''}
+                  </span>
+                ) : (
+                  <span className="font-mono text-orange-500 font-bold text-[10px]">
+                    {compatibleAccessories.length} disp.
+                  </span>
+                )}
+              </div>
             }
             isOpen={openSections.accessories}
             onToggle={() => toggleSection('accessories')}
@@ -3002,89 +3281,35 @@ export function KitchenModuleContextMenu({
 
               {compatibleAccessories.map((acc) => {
                 const isInstalled = hasCabinetAccessory(activeCabinet, acc.id);
-                const fit = validateAccessoryFitForCabinet(
-                  acc,
-                  activeCabinet,
-                  globalStore.thickness || 1.8,
-                  currentSocleHeightCm
-                );
                 const supplyMatch = adminSupplies.find(
                   (s) => s.id === acc.supplyId || s.code.toUpperCase() === acc.sku.toUpperCase()
                 );
+                const listPrice = supplyMatch?.priceClp ?? acc.priceClp;
                 const effectivePrice = supplyMatch ? getEffectiveSupplyPrice(supplyMatch) : acc.priceClp;
+                const hasActiveOffer = Boolean(
+                  supplyMatch && isSupplyOfferValid(supplyMatch) && effectivePrice < listPrice
+                );
+                const computedDiscountPercent =
+                  listPrice > 0 ? Math.max(1, Math.round((1 - effectivePrice / listPrice) * 100)) : 0;
+                const discountPercent =
+                  supplyMatch?.offerDiscountPercent && supplyMatch.offerDiscountPercent > 0
+                    ? supplyMatch.offerDiscountPercent
+                    : computedDiscountPercent;
+                const rawExpDate = supplyMatch?.offerExpirationDate?.trim() || '';
+                const formattedExpDate = /^\d{4}-\d{2}-\d{2}$/.test(rawExpDate)
+                  ? rawExpDate.split('-').reverse().join('/')
+                  : rawExpDate;
+                const offerExpirationLabel = formattedExpDate
+                  ? `Válido hasta ${formattedExpDate}`
+                  : 'Hasta agotar stock';
+                const offerStockLimit =
+                  typeof supplyMatch?.offerStockLimit === 'number' && supplyMatch.offerStockLimit > 0
+                    ? supplyMatch.offerStockLimit
+                    : null;
+                const offerStockLabel = offerStockLimit
+                  ? (formattedExpDate ? `Stock: ${offerStockLimit} unid.` : `${offerStockLimit} unid. en oferta`)
+                  : null;
                 const isAccOpen = acc.openElementKey ? isElementOpen(acc.openElementKey) : false;
-
-                if (acc.compactCard) {
-                  return (
-                    <div
-                      key={acc.id}
-                      className={`flex flex-col gap-2 p-2.5 rounded-xl border transition-all ${
-                        isInstalled
-                          ? isLight
-                            ? 'bg-emerald-50/70 border-emerald-300 shadow-xs'
-                            : 'bg-emerald-500/10 border-emerald-500/40'
-                          : isLight
-                            ? 'bg-slate-50 border-slate-200'
-                            : 'bg-[#1c1c1f] border-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className={`min-w-0 flex-1 text-xs font-bold leading-tight ${
-                          isLight ? 'text-slate-900' : 'text-white'
-                        }`}>
-                          {acc.shortLabel}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAccessory(acc)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
-                            isInstalled
-                              ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
-                              : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
-                          }`}
-                        >
-                          {isInstalled ? (
-                            <>
-                              <Check size={11} strokeWidth={2.5} />
-                              Instalado
-                            </>
-                          ) : (
-                            <>
-                              <PlusCircle size={11} />
-                              Agregar
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      {isInstalled && acc.openElementKey && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isBlindCornerKidneyAccessoryId(acc.id) && !isAccOpen && !isElementOpen('door-0')) {
-                              setOpenElement(activeCabinet.id, 'door-0', true);
-                            }
-                            toggleElementOpen(acc.openElementKey!);
-                          }}
-                          className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
-                            isAccOpen
-                              ? isLight
-                                ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
-                                : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
-                              : isLight
-                                ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
-                                : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
-                          }`}
-                        >
-                          {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
-                          {isAccOpen
-                            ? (acc.openActionLabels?.close || 'Volver Rotonda a Posición')
-                            : (acc.openActionLabels?.open || 'Rotar Rotonda 270° en 3D')}
-                        </button>
-                      )}
-                    </div>
-                  );
-                }
 
                 return (
                   <div
@@ -3099,166 +3324,162 @@ export function KitchenModuleContextMenu({
                           : 'bg-[#1c1c1f] border-white/10'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                          <span className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded ${
-                            isLight ? 'bg-orange-100 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                          }`}>
-                            {acc.supplier}
-                          </span>
-                          <span className={`text-[9px] font-mono font-semibold ${
-                            isLight ? 'text-slate-500' : 'text-zinc-400'
-                          }`}>
-                            SKU: {acc.sku}
-                          </span>
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`relative w-14 h-14 rounded-lg border overflow-hidden shrink-0 flex items-center justify-center ${
+                          isLight
+                            ? 'bg-white border-slate-200'
+                            : 'bg-white/95 border-white/15'
+                        }`}
+                      >
+                        <PackagePlus
+                          size={20}
+                          className="text-slate-300"
+                          aria-hidden="true"
+                        />
+                        <img
+                          src={`/accessory-previews/${acc.id}.jpg`}
+                          alt={acc.shortLabel}
+                          loading="lazy"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="absolute inset-0 w-full h-full object-contain p-1 bg-white"
+                        />
+                      </div>
+
+                      <div className="min-w-0 flex-1 flex flex-col gap-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-1 flex-wrap min-w-0">
+                            <span
+                              className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                                isLight
+                                  ? 'bg-orange-100 text-orange-700'
+                                  : 'bg-orange-500/20 text-orange-300'
+                              }`}
+                            >
+                              {acc.supplier}
+                            </span>
+                            {hasActiveOffer && (
+                              <span className="inline-flex items-center gap-0.5 text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-rose-500 text-white shrink-0">
+                                <Flame size={9} className="fill-white shrink-0" />
+                                OFERTA -{discountPercent}%
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-col items-end shrink-0">
+                            {hasActiveOffer && (
+                              <span
+                                className={`font-mono text-[10px] line-through leading-none ${
+                                  isLight ? 'text-slate-400' : 'text-zinc-500'
+                                }`}
+                              >
+                                ${listPrice.toLocaleString('es-CL')}
+                              </span>
+                            )}
+                            <span
+                              className={`font-mono text-xs font-extrabold leading-tight ${
+                                hasActiveOffer
+                                  ? isLight
+                                    ? 'text-emerald-700'
+                                    : 'text-emerald-400'
+                                  : isLight
+                                    ? 'text-slate-900'
+                                    : 'text-orange-400'
+                              }`}
+                            >
+                              ${effectivePrice.toLocaleString('es-CL')}
+                            </span>
+                          </div>
                         </div>
-                        <div className={`text-xs font-bold leading-tight ${
-                          isLight ? 'text-slate-900' : 'text-white'
-                        }`}>
+
+                        <div
+                          className={`text-xs font-bold leading-tight line-clamp-2 ${
+                            isLight ? 'text-slate-900' : 'text-white'
+                          }`}
+                          title={acc.name}
+                        >
                           {acc.shortLabel}
                         </div>
-                        <div className={`text-[10px] leading-snug mt-0.5 ${
-                          isLight ? 'text-slate-500' : 'text-zinc-400'
-                        }`}>
-                          {acc.name}
+
+                        <div className="flex justify-end pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAccessory(acc)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                              isInstalled
+                                ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
+                                : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
+                            }`}
+                          >
+                            {isInstalled ? (
+                              <>
+                                <Check size={11} strokeWidth={2.5} />
+                                Instalado
+                              </>
+                            ) : (
+                              <>
+                                <PlusCircle size={11} />
+                                Agregar
+                              </>
+                            )}
+                          </button>
                         </div>
                       </div>
+                    </div>
 
-                      <div className="flex flex-col items-end gap-1.5 shrink-0">
-                        <span className={`font-mono text-xs font-extrabold ${
-                          isLight ? 'text-slate-900' : 'text-orange-400'
-                        }`}>
-                          ${effectivePrice.toLocaleString('es-CL')}
+                    {hasActiveOffer && (
+                      <div
+                        className={`flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 rounded-lg border text-[10px] leading-tight ${
+                          isLight
+                            ? 'bg-rose-50/90 border-rose-200/80 text-rose-700'
+                            : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <Calendar size={11} className="shrink-0" />
+                          {offerExpirationLabel}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAccessory(acc)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
-                            isInstalled
-                              ? 'bg-emerald-600 hover:bg-rose-600 text-white shadow-xs'
-                              : 'bg-orange-500 hover:bg-orange-600 text-black shadow-xs'
-                          }`}
-                        >
-                          {isInstalled ? (
-                            <>
-                              <Check size={11} strokeWidth={2.5} />
-                              Instalado
-                            </>
-                          ) : (
-                            <>
-                              <PlusCircle size={11} />
-                              Agregar
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className={`flex flex-wrap items-center gap-1.5 text-[9px] font-mono ${
-                      isLight ? 'text-slate-600' : 'text-zinc-400'
-                    }`}>
-                      {acc.recommendedMinArmDepthMm !== undefined || acc.maxInnerHeightMm !== undefined ? (
-                        <>
-                          <span className={`px-1.5 py-0.5 rounded border ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                          }`}>
-                            Módulo mín.: {acc.recommendedMinOuterWidthMm}×{acc.recommendedMinOuterDepthMm ?? acc.recommendedMinOuterWidthMm} mm · Brazo ≥ {acc.recommendedMinArmDepthMm ?? 500} mm
+                        {offerStockLabel && (
+                          <span className="font-mono font-bold shrink-0">
+                            {offerStockLabel}
                           </span>
-                          <span className={`px-1.5 py-0.5 rounded border ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                          }`}>
-                            Alto int.: {acc.minInnerHeightMm}–{acc.maxInnerHeightMm} mm (actual {fit.innerHeightMm} mm)
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className={`px-1.5 py-0.5 rounded border ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                          }`}>
-                            Mín. int.: {acc.minInnerWidthMm}×{acc.minInnerDepthMm}×{acc.minInnerHeightMm} mm
-                          </span>
-                          <span className={`px-1.5 py-0.5 rounded border ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-black/30 border-white/10'
-                          }`}>
-                            Actual: {fit.innerWidthMm}×{fit.innerDepthMm}×{fit.innerHeightMm} mm
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    {!fit.fits ? (
-                      <div className={`flex items-start gap-1.5 p-2 rounded-lg border text-[10px] leading-snug ${
-                        isLight
-                          ? 'bg-amber-50 border-amber-300 text-amber-800'
-                          : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                      }`}>
-                        <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-                        <div className="flex flex-col gap-0.5">
-                          <span className="font-bold">Medidas fuera de ficha técnica:</span>
-                          {fit.issues.map((issue, idx) => (
-                            <span key={idx}>• {issue}</span>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className={`text-[10px] flex items-center gap-1.5 ${
-                        isLight ? 'text-emerald-700' : 'text-emerald-400'
-                      }`}>
-                        <Check size={12} className="shrink-0" />
-                        <span>{acc.compatibleMessage || 'Dimensiones interiores compatibles para instalación en piso.'}</span>
+                        )}
                       </div>
                     )}
 
-                    {isInstalled && (
-                      <div className={`flex flex-col gap-1.5 pt-1.5 border-t ${
-                        isLight ? 'border-emerald-200' : 'border-emerald-500/20'
-                      }`}>
-                        <div className={`text-[9.5px] leading-snug ${
-                          isLight ? 'text-slate-600' : 'text-zinc-300'
-                        }`}>
-                          {acc.installedSummaryLines && acc.installedSummaryLines.length > 0 ? (
-                            acc.installedSummaryLines.map((line, idx) => (
-                              <React.Fragment key={idx}>
-                                {idx > 0 && <br />}
-                                • {line}
-                              </React.Fragment>
-                            ))
-                          ) : (
-                            <>
-                              • Repisas interiores ajustadas a <strong>0</strong> (despeje H={acc.minInnerHeightMm} mm).<br />
-                              • CNC Piso: 6 perforaciones guía {acc.cncFloorDrilling?.screwSpec || 'M4×25'} en lado opuesto a bisagras ({activeCabinet.hingeSide === 'right' ? 'izquierdo' : 'derecho'}).
-                            </>
-                          )}
-                        </div>
-                        {acc.openElementKey && (
-                          <button
-                            type="button"
-                            onClick={() => toggleElementOpen(acc.openElementKey!)}
-                            className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
-                              isAccOpen
-                                ? isLight
-                                  ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
-                                  : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
-                                : isLight
-                                  ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
-                                  : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
-                            }`}
-                          >
-                            {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
-                            {isAccOpen
-                              ? (acc.openActionLabels?.close || 'Retraer Basurero en 3D')
-                              : (acc.openActionLabels?.open || 'Extraer Basurero en 3D')}
-                          </button>
-                        )}
-                      </div>
+                    {isInstalled && acc.openElementKey && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isBlindCornerKidneyAccessoryId(acc.id) && !isAccOpen && !isElementOpen('door-0')) {
+                            setOpenElement(activeCabinet.id, 'door-0', true);
+                          }
+                          toggleElementOpen(acc.openElementKey!);
+                        }}
+                        className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
+                          isAccOpen
+                            ? isLight
+                              ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
+                              : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-white/10'
+                            : isLight
+                              ? 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-300'
+                              : 'bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border-orange-500/40'
+                        }`}
+                      >
+                        {isAccOpen ? <DoorClosed size={12} /> : <DoorOpen size={12} />}
+                        {isAccOpen
+                          ? (acc.openActionLabels?.close || (acc.id === 'dph_trash_bin_40l' ? 'Retraer Basurero en 3D' : 'Cerrar en 3D'))
+                          : (acc.openActionLabels?.open || (acc.id === 'dph_trash_bin_40l' ? 'Extraer Basurero en 3D' : 'Abrir en 3D'))}
+                      </button>
                     )}
                   </div>
                 );
               })}
             </div>
           </AccordionSection>
-        )}
+          );
+        })()}
 
         {/* ACORDEÓN ESPECIAL: CONFIGURACIÓN INTERIOR CLÓSET */}
         {(activeCabinet.type === 'closet' || activeCabinet.variant?.startsWith('closet_')) && (
@@ -4433,167 +4654,249 @@ export function KitchenModuleContextMenu({
               })()}
             </div>
 
-            {/* Masisa */}
-            {masisaTextures.length > 0 && (() => {
-              const selectedCount = masisaTextures.filter(t => isTextureSelected(t.url)).length;
+            {/* Filtro de Espesor de Melamina: Todos / 15 mm / 18 mm */}
+            <div className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border ${
+              isLight ? 'bg-white border-slate-200/90' : 'bg-black/30 border-white/10'
+            }`}>
+              <span className={`text-[11px] font-bold whitespace-nowrap ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
+                Calibre:
+              </span>
+              <div className="flex items-center gap-1">
+                {[
+                  { id: 'all' as const, label: 'Todos' },
+                  { id: 15 as const, label: '15 mm' },
+                  { id: 18 as const, label: '18 mm' },
+                ].map((f) => (
+                  <button
+                    key={String(f.id)}
+                    type="button"
+                    onClick={() => setFinishThicknessFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
+                      finishThicknessFilter === f.id
+                        ? 'bg-orange-600 text-white shadow-xs font-extrabold'
+                        : isLight
+                        ? 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+                        : 'bg-white/5 text-zinc-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Paso 2: Selector de Marca por pestañas/chips (sin acordeones anidados ni doble línea naranja) */}
+            {(() => {
+              const brandTabs = [
+                masisaTextures.length > 0
+                  ? {
+                      id: 'masisa' as const,
+                      label: 'Masisa',
+                      subtitle: 'Melaminas',
+                      textures: masisaTextures,
+                      catalogName: 'Masisa',
+                      showCatalog: true,
+                    }
+                  : null,
+                araucoTextures.length > 0
+                  ? {
+                      id: 'arauco' as const,
+                      label: 'Arauco / Vesto',
+                      subtitle: 'Melaminas',
+                      textures: araucoTextures,
+                      catalogName: 'Arauco',
+                      showCatalog: araucoTextures.length < 2,
+                    }
+                  : null,
+                rehauTextures.length > 0
+                  ? {
+                      id: 'rehau' as const,
+                      label: 'Rehau',
+                      subtitle: 'Rauvisio · Tapacanto 1 mm',
+                      textures: rehauTextures,
+                      catalogName: undefined,
+                      showCatalog: false,
+                      metaTag: 'Tapacanto 1 mm',
+                    }
+                  : null,
+                abetTextures.length > 0
+                  ? {
+                      id: 'abet' as const,
+                      label: 'Abet HPL',
+                      subtitle: 'Abet Laminati (HPL)',
+                      textures: abetTextures,
+                      catalogName: 'Abet',
+                      showCatalog: abetTextures.length < 2,
+                      metaTag: 'HPL 0.9 mm',
+                    }
+                  : null,
+                otherTextures.length > 0
+                  ? {
+                      id: 'other' as const,
+                      label: 'Otros',
+                      subtitle: 'Proveedores Homologados',
+                      textures: otherTextures,
+                      catalogName: undefined,
+                      showCatalog: false,
+                    }
+                  : null,
+              ].filter((b): b is NonNullable<typeof b> => b !== null);
+
+              if (brandTabs.length === 0) return null;
+
+              const defaultBrandTab =
+                brandTabs.find((b) => b.textures.some((t) => isTextureSelected(t.url))) || brandTabs[0];
+              const activeBrandTab = brandTabs.find((b) => b.id === openFinishBrand) || defaultBrandTab;
+
               return (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                      isLight ? 'text-slate-600' : 'text-zinc-400'
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <label className={`text-xs font-bold flex items-center gap-1.5 ${
+                      isLight ? 'text-slate-800' : 'text-slate-200'
                     }`}>
-                      2. Masisa (Melaminas)
+                      <span className="w-5 h-5 rounded-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center text-[10px] font-bold">2</span>
+                      Elige la marca y acabado:
+                    </label>
+
+                    {/* Barra de chips de marcas */}
+                    <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Marcas de acabados del módulo">
+                      {brandTabs.map((brand) => {
+                        const isActive = activeBrandTab.id === brand.id;
+                        const selectedCount = brand.textures.filter((t) => isTextureSelected(t.url)).length;
+                        return (
+                          <button
+                            key={brand.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setOpenFinishBrand(brand.id)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap ${
+                              isActive
+                                ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                                : isLight
+                                  ? 'bg-white text-slate-700 border-slate-200/90 hover:border-orange-300 hover:bg-orange-50/40'
+                                  : 'bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10'
+                            }`}
+                          >
+                            <span>{brand.label}</span>
+                            {selectedCount > 0 ? (
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold leading-none ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : isLight
+                                    ? 'bg-orange-500/15 text-orange-700'
+                                    : 'bg-orange-500/25 text-orange-300'
+                              }`}>
+                                {selectedCount} sel.
+                              </span>
+                            ) : (
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-medium leading-none ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : isLight
+                                    ? 'bg-slate-100 text-slate-500'
+                                    : 'bg-white/10 text-zinc-400'
+                              }`}>
+                                {brand.textures.length}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
-                    {selectedCount > 0 && (
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        {selectedCount} seleccionado
+                  </div>
+
+                  {/* Encabezado limpio de la marca activa */}
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className={`text-xs font-bold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {activeBrandTab.label}
+                      </span>
+                      <span className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                        · {activeBrandTab.subtitle}
+                      </span>
+                    </div>
+                    {'metaTag' in activeBrandTab && activeBrandTab.metaTag && (
+                      <span className={`text-[9.5px] font-mono font-bold px-2 py-0.5 rounded-md whitespace-nowrap shrink-0 ${
+                        activeBrandTab.id === 'rehau'
+                          ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                          : 'bg-amber-100/90 text-amber-800 border border-amber-200/80'
+                      }`}>
+                        {activeBrandTab.metaTag}
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {masisaTextures.map(t => renderTextureButton(t))}
-                    {renderCatalogCard('Masisa')}
-                  </div>
-                </div>
-              );
-            })()}
 
-            {/* Arauco / Vesto */}
-            {araucoTextures.length > 0 && (() => {
-              const selectedCount = araucoTextures.filter(t => isTextureSelected(t.url)).length;
-              return (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                      isLight ? 'text-slate-600' : 'text-zinc-400'
+                  {/* Grilla de acabados a ancho completo */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {activeBrandTab.textures.map((t) => renderTextureButton(t))}
+                    {activeBrandTab.showCatalog && activeBrandTab.catalogName && renderCatalogCard(activeBrandTab.catalogName)}
+                  </div>
+
+                  {/* Sub-opción contextual en Abet Laminati: Trascara Balancer Blanco 0,9 mm */}
+                  {activeBrandTab.id === 'abet' && (
+                    <div className={`p-2.5 rounded-xl border flex flex-col gap-1.5 ${
+                      isLight ? 'bg-orange-50/70 border-orange-200' : 'bg-orange-500/10 border-orange-500/20'
                     }`}>
-                      3. Arauco / Vesto (Melaminas)
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-col min-w-0">
+                          <span className={`text-[11px] font-bold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
+                            Trascara Balancer Blanco (0,9 mm)
+                          </span>
+                          <span className={`text-[9px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+                            Equilibrio mecánico anti-alabeo para enchapes HPL
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const current = activeCabinet.hplBalancer ?? globalStore.hplBalancer;
+                            handleOverride('hplBalancer', !current);
+                          }}
+                          className={`text-[9px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md transition-all cursor-pointer shrink-0 ${
+                            (activeCabinet.hplBalancer ?? globalStore.hplBalancer)
+                              ? isLight
+                                ? 'bg-orange-500 text-black font-extrabold shadow-xs'
+                                : 'bg-orange-500 text-black font-extrabold shadow-[0_0_8px_rgba(249,115,22,0.4)]'
+                              : isLight
+                                ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                                : 'bg-white/10 text-zinc-400 hover:bg-white/20 hover:text-white'
+                          }`}
+                        >
+                          {(activeCabinet.hplBalancer ?? globalStore.hplBalancer) ? 'Activado (0,9 mm)' : 'Mismo Diseño'}
+                        </button>
+                      </div>
                     </div>
-                    {selectedCount > 0 && (
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        {selectedCount} seleccionado
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {araucoTextures.map(t => renderTextureButton(t))}
-                    {araucoTextures.length < 2 && renderCatalogCard('Arauco')}
-                  </div>
+                  )}
                 </div>
               );
             })()}
-
-            {/* Rehau Rauvisio */}
-            {rehauTextures.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                    isLight ? 'text-slate-600' : 'text-zinc-400'
-                  }`}>
-                    4. Rehau Rauvisio (Superficies Poliméricas)
-                  </div>
-                  <span className="text-[8.5px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400 border border-purple-500/30">
-                    Tapacanto 1 mm
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {rehauTextures.map(t => renderTextureButton(t))}
-                </div>
-              </div>
-            )}
-
-            {/* Abet */}
-            {abetTextures.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                    isLight ? 'text-slate-600' : 'text-zinc-400'
-                  }`}>
-                    5. Abet Laminati (HPL)
-                  </div>
-                  <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-600 dark:text-orange-400 border border-orange-500/30">
-                    Laminado HPL
-                  </span>
-                </div>
-
-                {/* Sub-opción contextual en Abet Laminati: Trascara Balancer Blanco 0,9 mm */}
-                <div className={`p-2.5 rounded-xl border flex flex-col gap-1.5 ${
-                  isLight ? 'bg-orange-50/70 border-orange-200' : 'bg-orange-500/10 border-orange-500/20'
-                }`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-col min-w-0">
-                      <span className={`text-[11px] font-bold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
-                        Trascara Balancer Blanco (0,9 mm)
-                      </span>
-                      <span className={`text-[9px] ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                        Equilibrio mecánico anti-alabeo para enchapes HPL
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const current = activeCabinet.hplBalancer ?? globalStore.hplBalancer;
-                        handleOverride('hplBalancer', !current);
-                      }}
-                      className={`text-[9px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md transition-all cursor-pointer shrink-0 ${
-                        (activeCabinet.hplBalancer ?? globalStore.hplBalancer)
-                          ? isLight
-                            ? 'bg-orange-500 text-black font-extrabold shadow-xs'
-                            : 'bg-orange-500 text-black font-extrabold shadow-[0_0_8px_rgba(249,115,22,0.4)]'
-                          : isLight
-                            ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
-                            : 'bg-white/10 text-zinc-400 hover:bg-white/20 hover:text-white'
-                      }`}
-                    >
-                      {(activeCabinet.hplBalancer ?? globalStore.hplBalancer) ? 'Activado (0,9 mm)' : 'Mismo Diseño'}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  {abetTextures.map(t => renderTextureButton(t))}
-                  {abetTextures.length < 2 && renderCatalogCard('Abet')}
-                </div>
-              </div>
-            )}
-
-            {/* Otras Texturas Oficiales de Proveedor */}
-            {otherTextures.length > 0 && (
-              <div className={`pt-3 border-t flex flex-col gap-2 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
-                <div className={`text-[10px] uppercase tracking-wider font-semibold ${
-                  isLight ? 'text-slate-600' : 'text-zinc-400'
-                }`}>
-                  6. Otras Terminaciones de Proveedor
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {otherTextures.map(t => renderTextureButton(t))}
-                </div>
-              </div>
-            )}
           </div>
         </AccordionSection>
 
-        {/* Clear overrides */}
-        <div className="grid grid-cols-2 gap-2 mt-1">
+        {/* Pie de acciones equilibrado */}
+        <div className={`grid grid-cols-2 gap-2 pt-2 mt-1 border-t ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
           <button 
             onClick={handleClearOverrides}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-center cursor-pointer transition-all text-[11px] uppercase font-bold tracking-wider border ${
+            className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl text-center cursor-pointer transition-all text-xs font-medium border ${
               isLight
-                ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800 shadow-sm'
-                : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-400'
+                ? 'bg-white hover:bg-slate-50 border-slate-200/90 text-slate-700'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-slate-200'
             }`}
           >
-            <RefreshCw size={13} /> Revertir Global
+            <RefreshCw size={13} strokeWidth={1.75} className="text-slate-400" />
+            <span>Revertir Global</span>
           </button>
           <button 
             onClick={() => removeCabinet(activeCabinet.id)}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-center cursor-pointer transition-all text-[11px] uppercase font-bold tracking-wider border ${
+            className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl text-center cursor-pointer transition-all text-xs font-medium border ${
               isLight
-                ? 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-700 shadow-sm'
+                ? 'bg-rose-50/70 hover:bg-rose-100/80 border-rose-200/90 text-rose-600'
                 : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/30 text-rose-400'
             }`}
           >
-            <Trash2 size={13} /> Eliminar Mueble
+            <Trash2 size={13} strokeWidth={1.75} />
+            <span>Eliminar Mueble</span>
           </button>
         </div>
 

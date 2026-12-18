@@ -11,6 +11,7 @@ try {
   // Ignorar en entornos sin soporte de workers
 }
 import { useKitchenStore } from '../../store/kitchenStore';
+import { useAdminStore } from '../../store/adminStore';
 import { useStore } from '../../store';
 import { Wall } from './Wall';
 import { Cabinet } from './Cabinet';
@@ -34,7 +35,7 @@ import { ContinuousRunInfo } from '../../utils/countertopNesting';
 import { KitchenMepScene } from './KitchenMepScene';
 import { StudioCapturePipeline } from '../common/StudioCapturePipeline';
 import { NanoBananaCaptureBridge } from '../common/NanoBananaCaptureBridge';
-import { resolvePlacement, getCabinetSpecsFromTool, getWallInwardNormal, getWallInteriorSpan, getOverlappingCabinetIds } from '../../utils/kitchenCollision';
+import { resolvePlacement, getCabinetSpecsFromTool, getWallInwardNormal, getWallInteriorSpan, getOverlappingCabinetIds, constrainInsideRoomAndWalls, getCabinetBox2D, checkOBBCollision } from '../../utils/kitchenCollision';
 
 function projectPointOntoWall(px: number, pz: number, walls: any[], maxDist: number = 25) {
   let bestProj: [number, number] | null = null;
@@ -64,8 +65,8 @@ function projectPointOntoWall(px: number, pz: number, walls: any[], maxDist: num
   return bestProj ? { point: bestProj, angle: bestAngle, wallId: matchedWallId, dist: bestDist } : null;
 }
 
-function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
-  const { viewMode, toolMode, walls, cabinets, addWall, drawingStart, setDrawingStart, addCabinet, setToolMode, setActiveCabinet, roomConfig, activeCabinetId, addArchitecturalElement, draggingArchElementId, draggingCabinetId, setDraggingCabinetId, updateCabinet, architecturalElements, activeArchElementId, setActiveArchElement, setActiveWall, activeWallId, draggingWallId, setDraggingWallId, updateWall, draggingAuxCountertopId } = useKitchenStore();
+function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'light'; cameraBridgeRef?: React.MutableRefObject<THREE.Camera | null> }) {
+  const { viewMode, toolMode, walls, cabinets, addWall, drawingStart, setDrawingStart, addCabinet, setToolMode, setActiveCabinet, roomConfig, activeCabinetId, addArchitecturalElement, draggingArchElementId, draggingCabinetId, setDraggingCabinetId, updateCabinet, architecturalElements, activeArchElementId, setActiveArchElement, setActiveWall, activeWallId, draggingWallId, setDraggingWallId, updateWall, draggingAuxCountertopId, multiSelectMode } = useKitchenStore();
   const [currentMousePos, setCurrentMousePos] = useState<[number, number] | null>(null);
   const lastMousePosRef = useRef<[number, number] | null>(null);
   const [isShiftDown, setIsShiftDown] = useState(false);
@@ -775,6 +776,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
     dragY: number;
     startRot: number;
     hasMovedPastThreshold: boolean;
+    groupStartPositions?: Record<string, [number, number, number]>;
   } | null>(null);
   const wallDragRef = useRef<{
     id: string;
@@ -839,14 +841,30 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
       auxDragRef.current = null;
       if (state.draggingCabinetId) {
         const dragId = state.draggingCabinetId;
-        const cab = state.cabinets.find((c) => c.id === dragId);
-        if (cab) {
-          state.updateCabinet(dragId, {
-            position: cab.position,
-            rotation: cab.rotation,
-          });
+        if (state.multiSelectMode && state.selectedCabinetIds.includes(dragId)) {
+          if (!cabinetDragRef.current?.hasMovedPastThreshold) {
+            state.toggleCabinetSelection(dragId);
+          } else {
+            const finalPositions: Record<string, [number, number, number]> = {};
+            const selSet = new Set(state.selectedCabinetIds);
+            for (const c of state.cabinets) {
+              if (selSet.has(c.id)) {
+                finalPositions[c.id] = [c.position[0], c.position[1], c.position[2]];
+              }
+            }
+            state.commitMoveCabinetsBatch(finalPositions);
+          }
+          state.setDraggingCabinetId(null);
+        } else {
+          const cab = state.cabinets.find((c) => c.id === dragId);
+          if (cab) {
+            state.updateCabinet(dragId, {
+              position: cab.position,
+              rotation: cab.rotation,
+            });
+          }
+          state.setDraggingCabinetId(null);
         }
-        state.setDraggingCabinetId(null);
       }
       cabinetDragRef.current = null;
       if (dragBlockedRef.current) {
@@ -880,6 +898,9 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
   }, []);
 
   useFrame(() => {
+    if (cameraBridgeRef) {
+      cameraBridgeRef.current = camera;
+    }
     const draggingAuxId = useKitchenStore.getState().draggingAuxCountertopId;
     if (draggingAuxId) {
       const state = useKitchenStore.getState();
@@ -999,9 +1020,14 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
 
     const draggingCabinetId = useKitchenStore.getState().draggingCabinetId;
     if (draggingCabinetId) {
-       const currentCabinets = useKitchenStore.getState().cabinets;
+       const storeState = useKitchenStore.getState();
+       const currentCabinets = storeState.cabinets;
        const cab = currentCabinets.find(c => c.id === draggingCabinetId);
        if (cab) {
+          const isGroupDrag =
+             storeState.multiSelectMode &&
+             storeState.selectedCabinetIds.length > 1 &&
+             storeState.selectedCabinetIds.includes(draggingCabinetId);
           const dragY =
              cabinetDragRef.current && cabinetDragRef.current.id === draggingCabinetId
                 ? cabinetDragRef.current.dragY
@@ -1015,6 +1041,13 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
              raycaster.ray.intersectPlane(groundPlaneMath, intersectPoint);
           if (hit) {
              if (!cabinetDragRef.current || cabinetDragRef.current.id !== draggingCabinetId) {
+                const groupStartPositions: Record<string, [number, number, number]> | undefined = isGroupDrag
+                   ? Object.fromEntries(
+                        currentCabinets
+                           .filter((c) => storeState.selectedCabinetIds.includes(c.id))
+                           .map((c) => [c.id, [c.position[0], c.position[1], c.position[2]] as [number, number, number]])
+                     )
+                   : undefined;
                 cabinetDragRef.current = {
                    id: draggingCabinetId,
                    startPointer: { x: pointer.x, y: pointer.y },
@@ -1024,6 +1057,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                    dragY,
                    startRot: cab.rotation || 0,
                    hasMovedPastThreshold: false,
+                   groupStartPositions,
                 };
              }
 
@@ -1049,6 +1083,229 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
              }
              drag.lastPointer = { x: pointer.x, y: pointer.y };
 
+             if (isGroupDrag && drag.groupStartPositions) {
+                const rawDeltaX = Math.round((intersectPoint.x - drag.startFloorHit[0]) * 2) / 2;
+                const rawDeltaZ = Math.round((intersectPoint.z - drag.startFloorHit[1]) * 2) / 2;
+                const selectedSet = new Set(storeState.selectedCabinetIds);
+                const groupCabs = currentCabinets.filter((c) => selectedSet.has(c.id));
+                const roomPoly = roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
+
+                // Determinar si el grupo contiene muebles anclados a muro (base, wall, tall, closet, electrodomésticos)
+                const isWallBoundCab = (c: typeof groupCabs[number]) => {
+                   if (c.type === 'island') return false;
+                   if (c.variant === 'deco_barstool' || c.variant === 'deco_plant') return false;
+                   return (
+                      c.type === 'base' ||
+                      c.type === 'tall' ||
+                      c.type === 'wall' ||
+                      c.type === 'closet' ||
+                      c.type === 'decoration' ||
+                      c.variant === 'deco_hood' ||
+                      c.variant === 'deco_stove' ||
+                      c.variant === 'deco_fridge' ||
+                      c.variant === 'deco_dishwasher'
+                   );
+                };
+                const wallBoundCabs = effectiveWalls.length > 0 ? groupCabs.filter(isWallBoundCab) : [];
+
+                let wallAxisMode: 'free' | 'wall_axis' | 'conflict' = 'free';
+                let wallUX = 1;
+                let wallUZ = 0;
+
+                if (wallBoundCabs.length > 0) {
+                   const getWallAngle = (c: typeof groupCabs[number]) => {
+                      const rawRot = c.rotation || 0;
+                      if (c.isPeninsulaConnector && c.peninsulaConnectorMode !== 'corner_blind') {
+                         const backSide = c.peninsulaBackSide || (c.variant === 'corner_blind_left' ? 'left' : 'right');
+                         return rawRot - (backSide === 'left' ? -Math.PI / 2 : Math.PI / 2);
+                      }
+                      return rawRot;
+                   };
+                   const refRot = getWallAngle(wallBoundCabs[0]);
+                   const refNX = Math.sin(refRot);
+                   const refNZ = Math.cos(refRot);
+                   const allParallel = wallBoundCabs.every((wc) => {
+                      const r = getWallAngle(wc);
+                      const dotN = Math.abs(Math.sin(r) * refNX + Math.cos(r) * refNZ);
+                      return dotN > 0.98;
+                   });
+                   if (allParallel) {
+                      wallAxisMode = 'wall_axis';
+                      wallUX = Math.cos(refRot);
+                      wallUZ = -Math.sin(refRot);
+                   } else {
+                      wallAxisMode = 'conflict';
+                   }
+                }
+
+                if (wallAxisMode === 'conflict') {
+                   dragBlockedRef.current = true;
+                   setDragBlockedState({
+                      pos: cab.position,
+                      rot: cab.rotation || 0,
+                      width: cab.width,
+                      height: cab.height,
+                      depth: cab.depth,
+                   });
+                   return;
+                }
+
+                let effDeltaX = rawDeltaX;
+                let effDeltaZ = rawDeltaZ;
+
+                const wallDecorations = useKitchenStore.getState().spaceDecoration?.wallDecorations;
+                const adminTextures = useAdminStore.getState().textures;
+
+                if (wallAxisMode === 'wall_axis') {
+                   // Proyectar estrictamente sobre el eje tangente del muro (impide despegar muebles base/muro hacia el centro)
+                   let effSlide = rawDeltaX * wallUX + rawDeltaZ * wallUZ;
+                   for (const gc of groupCabs) {
+                      const sp = drag.groupStartPositions[gc.id] || gc.position;
+                      const candPos: [number, number, number] = [
+                         sp[0] + effSlide * wallUX,
+                         sp[1],
+                         sp[2] + effSlide * wallUZ,
+                      ];
+                      const clampedPos = constrainInsideRoomAndWalls(
+                         candPos,
+                         gc.rotation || 0,
+                         gc.width,
+                         gc.depth,
+                         gc.height,
+                         effectiveWalls,
+                         roomPoly,
+                         architecturalElements,
+                         wallDecorations,
+                         adminTextures
+                      );
+                      const tanCorrection = (clampedPos[0] - candPos[0]) * wallUX + (clampedPos[2] - candPos[2]) * wallUZ;
+                      effSlide += tanCorrection;
+                   }
+                   effSlide = Math.round(effSlide * 2) / 2;
+                   effDeltaX = effSlide * wallUX;
+                   effDeltaZ = effSlide * wallUZ;
+                } else {
+                   for (const gc of groupCabs) {
+                      const sp = drag.groupStartPositions[gc.id] || gc.position;
+                      const candPos: [number, number, number] = [sp[0] + effDeltaX, sp[1], sp[2] + effDeltaZ];
+                      const clampedPos = constrainInsideRoomAndWalls(
+                         candPos,
+                         gc.rotation || 0,
+                         gc.width,
+                         gc.depth,
+                         gc.height,
+                         effectiveWalls,
+                         roomPoly,
+                         architecturalElements,
+                         wallDecorations,
+                         adminTextures
+                      );
+                      effDeltaX += clampedPos[0] - candPos[0];
+                      effDeltaZ += clampedPos[2] - candPos[2];
+                   }
+                }
+
+                const nextPositionsById: Record<string, [number, number, number]> = {};
+                let blockedCab: { pos: [number, number, number]; rot: number; width: number; height: number; depth: number } | null = null;
+                let anyChanged = false;
+
+                for (const gc of groupCabs) {
+                   const sp = drag.groupStartPositions[gc.id] || gc.position;
+                   const nextPos: [number, number, number] =
+                      wallAxisMode === 'wall_axis'
+                         ? [
+                              Math.round((sp[0] + effDeltaX) * 100) / 100,
+                              sp[1],
+                              Math.round((sp[2] + effDeltaZ) * 100) / 100,
+                           ]
+                         : [
+                              Math.round((sp[0] + effDeltaX) * 2) / 2,
+                              sp[1],
+                              Math.round((sp[2] + effDeltaZ) * 2) / 2,
+                           ];
+
+                   if (wallAxisMode === 'wall_axis') {
+                      const startClamped = constrainInsideRoomAndWalls(
+                         sp,
+                         gc.rotation || 0,
+                         gc.width,
+                         gc.depth,
+                         gc.height,
+                         effectiveWalls,
+                         roomPoly,
+                         architecturalElements,
+                         wallDecorations,
+                         adminTextures
+                      );
+                      const startOffset = Math.hypot(startClamped[0] - sp[0], startClamped[2] - sp[2]);
+                      const verifyClamped = constrainInsideRoomAndWalls(
+                         nextPos,
+                         gc.rotation || 0,
+                         gc.width,
+                         gc.depth,
+                         gc.height,
+                         effectiveWalls,
+                         roomPoly,
+                         architecturalElements,
+                         wallDecorations,
+                         adminTextures
+                      );
+                      const nextOffset = Math.hypot(verifyClamped[0] - nextPos[0], verifyClamped[2] - nextPos[2]);
+                      if (nextOffset > Math.max(1.0, startOffset + 0.5)) {
+                         blockedCab = {
+                            pos: nextPos,
+                            rot: gc.rotation || 0,
+                            width: gc.width,
+                            height: gc.height,
+                            depth: gc.depth,
+                         };
+                         break;
+                      }
+                   }
+
+                   const candBox = getCabinetBox2D({
+                      position: nextPos,
+                      width: gc.width,
+                      depth: gc.depth,
+                      height: gc.height,
+                      rotation: gc.rotation || 0,
+                      type: gc.type,
+                   });
+                   const collidesNonSelected = currentCabinets.some((other) => {
+                      if (selectedSet.has(other.id)) return false;
+                      return checkOBBCollision(candBox, getCabinetBox2D(other), 0.6).colliding;
+                   });
+                   if (collidesNonSelected) {
+                      blockedCab = {
+                         pos: nextPos,
+                         rot: gc.rotation || 0,
+                         width: gc.width,
+                         height: gc.height,
+                         depth: gc.depth,
+                      };
+                      break;
+                   }
+                   nextPositionsById[gc.id] = nextPos;
+                   if (nextPos[0] !== gc.position[0] || nextPos[2] !== gc.position[2]) {
+                      anyChanged = true;
+                   }
+                }
+
+                if (!blockedCab) {
+                   if (dragBlockedRef.current) {
+                      dragBlockedRef.current = false;
+                      setDragBlockedState(null);
+                   }
+                   if (anyChanged) {
+                      storeState.moveCabinetsBatchTransient(nextPositionsById);
+                   }
+                } else {
+                   dragBlockedRef.current = true;
+                   setDragBlockedState(blockedCab);
+                }
+                return;
+             }
+
              // Desplazamiento relativo desde el punto de inicio de agarre
              const deltaX = intersectPoint.x - drag.startFloorHit[0];
              const deltaZ = intersectPoint.z - drag.startFloorHit[1];
@@ -1070,6 +1327,8 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
                 walls: effectiveWalls,
                 roomVertices: roomConfig?.vertices,
                 architecturalElements,
+                wallDecorations: useKitchenStore.getState().spaceDecoration?.wallDecorations,
+                adminTextures: useAdminStore.getState().textures,
              });
 
              if (!result.isColliding) {
@@ -1593,6 +1852,8 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
            walls: effectiveWalls,
            roomVertices: roomConfig?.vertices,
            architecturalElements,
+           wallDecorations: useKitchenStore.getState().spaceDecoration?.wallDecorations,
+           adminTextures: useAdminStore.getState().textures,
          });
 
          setGhostCabinet({ pos: result.position, rot: result.rotation, isColliding: result.isColliding });
@@ -1682,6 +1943,8 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
         walls: effectiveWalls,
         roomVertices: roomConfig?.vertices,
         architecturalElements,
+        wallDecorations: useKitchenStore.getState().spaceDecoration?.wallDecorations,
+        adminTextures: useAdminStore.getState().textures,
       });
 
       setGhostCabinet({ pos: result.position, rot: result.rotation, isColliding: result.isColliding });
@@ -1690,6 +1953,9 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
 
   const handlePointerDown = (e: any) => {
     if (toolMode === 'select') {
+      if (useKitchenStore.getState().multiSelectMode) {
+        return;
+      }
       setActiveCabinet(null);
       setActiveArchElement(null);
       setActiveWall(null);
@@ -1922,7 +2188,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
             ref={controls2dRef}
             enableRotate={false}
             enableZoom={!isInteracting}
-            enablePan={!isInteracting}
+            enablePan={!isInteracting && !multiSelectMode}
             screenSpacePanning={true}
             target={[roomBounds.centerX, 0, roomBounds.centerZ]}
           />
@@ -1930,7 +2196,7 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
           <OrbitControls 
             key="controls-3d"
             ref={controls3dRef}
-            enableRotate={!isInteracting} 
+            enableRotate={!isInteracting && !multiSelectMode} 
             enableZoom={!isInteracting}
             enablePan={!isInteracting}
             minPolarAngle={0} 
@@ -2142,28 +2408,192 @@ function SceneContent({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
 }
 
 export function KitchenScene({ theme = 'dark' }: { theme?: 'dark' | 'light' }) {
-  return (
-    <Canvas 
-      shadows={{ type: THREE.PCFSoftShadowMap }}
-      camera={{ far: 40000 }}
-      gl={{ 
-        antialias: true, 
-        powerPreference: 'high-performance',
-        preserveDrawingBuffer: true,
-      }}
-      onPointerMissed={() => {
-        const state = useKitchenStore.getState();
-        if (state.toolMode === 'select') {
-          state.setActiveCabinet(null);
-          state.setActiveArchElement(null);
-          state.setActiveAuxCountertopId(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const cameraBridgeRef = useRef<THREE.Camera | null>(null);
+  const multiSelectMode = useKitchenStore((s) => s.multiSelectMode);
+  const hasMultiSelection = useKitchenStore((s) => s.selectedCabinetIds.length > 0);
+  const isDraggingMultiSelected = useKitchenStore(
+    (s) => Boolean(s.draggingCabinetId && s.selectedCabinetIds.includes(s.draggingCabinetId))
+  );
+  const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  const handleMarqueePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const state = useKitchenStore.getState();
+    if (!state.multiSelectMode || state.toolMode !== 'select') return;
+    if (
+      (e.nativeEvent as any)?.__cabinetMultiHandled ||
+      state.draggingCabinetId ||
+      state.draggingWallId ||
+      state.draggingArchElementId ||
+      state.draggingAuxCountertopId
+    ) {
+      return;
+    }
+
+    const container = containerRef.current;
+    if (!container) return;
+    const bounds = container.getBoundingClientRect();
+    const startX = e.clientX - bounds.left;
+    const startY = e.clientY - bounds.top;
+    const additive = e.shiftKey;
+
+    let latestRect = { x: startX, y: startY, w: 0, h: 0 };
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const curX = Math.max(0, Math.min(bounds.width, moveEvent.clientX - bounds.left));
+      const curY = Math.max(0, Math.min(bounds.height, moveEvent.clientY - bounds.top));
+      const x = Math.min(startX, curX);
+      const y = Math.min(startY, curY);
+      const w = Math.abs(curX - startX);
+      const h = Math.abs(curY - startY);
+      latestRect = { x, y, w, h };
+      if (w > 4 || h > 4) {
+        setMarqueeRect(latestRect);
+      }
+    };
+
+    const handleUp = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      setMarqueeRect(null);
+
+      const currentState = useKitchenStore.getState();
+      if (!currentState.multiSelectMode) return;
+
+      if (latestRect.w < 6 && latestRect.h < 6) {
+        if (!additive) {
+          currentState.clearMultiSelection();
         }
-      }}
+        return;
+      }
+
+      const cam = cameraBridgeRef.current;
+      if (!cam) return;
+      cam.updateMatrixWorld();
+
+      const rx1 = latestRect.x;
+      const ry1 = latestRect.y;
+      const rx2 = latestRect.x + latestRect.w;
+      const ry2 = latestRect.y + latestRect.h;
+
+      const matchedIds: string[] = [];
+      const tmpVec = new THREE.Vector3();
+
+      for (const cab of currentState.cabinets) {
+        const cx = Number(cab.position?.[0]) || 0;
+        const cy = Number(cab.position?.[1]) || cab.height / 2;
+        const cz = Number(cab.position?.[2]) || 0;
+        const rot = Number(cab.rotation) || 0;
+        const cosR = Math.cos(rot);
+        const sinR = Math.sin(rot);
+        const hw = (cab.width || 60) / 2;
+        const hh = (cab.height || 80) / 2;
+        const hd = (cab.depth || 60) / 2;
+
+        tmpVec.set(cx, cy, cz).project(cam);
+        if (tmpVec.z < -1 || tmpVec.z > 1) continue;
+        const centerSx = (tmpVec.x * 0.5 + 0.5) * bounds.width;
+        const centerSy = (-tmpVec.y * 0.5 + 0.5) * bounds.height;
+
+        if (centerSx >= rx1 && centerSx <= rx2 && centerSy >= ry1 && centerSy <= ry2) {
+          matchedIds.push(cab.id);
+          continue;
+        }
+
+        let minSx = centerSx;
+        let maxSx = centerSx;
+        let minSy = centerSy;
+        let maxSy = centerSy;
+        for (const sxSign of [-1, 1]) {
+          for (const sySign of [-1, 1]) {
+            for (const szSign of [-1, 1]) {
+              const lx = sxSign * hw;
+              const ly = sySign * hh;
+              const lz = szSign * hd;
+              const wx = cx + lx * cosR + lz * sinR;
+              const wy = cy + ly;
+              const wz = cz - lx * sinR + lz * cosR;
+              tmpVec.set(wx, wy, wz).project(cam);
+              if (tmpVec.z >= -1 && tmpVec.z <= 1) {
+                const px = (tmpVec.x * 0.5 + 0.5) * bounds.width;
+                const py = (-tmpVec.y * 0.5 + 0.5) * bounds.height;
+                if (px < minSx) minSx = px;
+                if (px > maxSx) maxSx = px;
+                if (py < minSy) minSy = py;
+                if (py > maxSy) maxSy = py;
+              }
+            }
+          }
+        }
+
+        const intersects = !(maxSx < rx1 || minSx > rx2 || maxSy < ry1 || minSy > ry2);
+        if (intersects) {
+          matchedIds.push(cab.id);
+        }
+      }
+
+      if (additive) {
+        currentState.setSelectedCabinetIds([...currentState.selectedCabinetIds, ...matchedIds]);
+      } else {
+        currentState.setSelectedCabinetIds(matchedIds);
+      }
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+  };
+
+  const containerCursorClass = !multiSelectMode
+    ? ''
+    : marqueeRect
+      ? 'cursor-crosshair'
+      : isDraggingMultiSelected
+        ? 'cursor-grabbing'
+        : hasMultiSelection
+          ? 'cursor-grab'
+          : 'cursor-crosshair';
+
+  return (
+    <div
+      ref={containerRef}
+      onPointerDown={handleMarqueePointerDown}
+      className={`relative w-full h-full select-none ${containerCursorClass}`}
     >
-      <React.Suspense fallback={null}>
-        <SceneContent theme={theme} />
-      </React.Suspense>
-    </Canvas>
+      <Canvas 
+        shadows={{ type: THREE.PCFSoftShadowMap }}
+        camera={{ far: 40000 }}
+        gl={{ 
+          antialias: true, 
+          powerPreference: 'high-performance',
+          preserveDrawingBuffer: true,
+        }}
+        onPointerMissed={() => {
+          const state = useKitchenStore.getState();
+          if (state.multiSelectMode) return;
+          if (state.toolMode === 'select') {
+            state.setActiveCabinet(null);
+            state.setActiveArchElement(null);
+            state.setActiveAuxCountertopId(null);
+          }
+        }}
+      >
+        <React.Suspense fallback={null}>
+          <SceneContent theme={theme} cameraBridgeRef={cameraBridgeRef} />
+        </React.Suspense>
+      </Canvas>
+      {marqueeRect && (
+        <div
+          className="pointer-events-none absolute z-30 rounded-md border-2 border-dashed border-orange-500 bg-orange-500/15 shadow-[0_0_0_1px_rgba(249,115,22,0.35)]"
+          style={{
+            left: `${marqueeRect.x}px`,
+            top: `${marqueeRect.y}px`,
+            width: `${marqueeRect.w}px`,
+            height: `${marqueeRect.h}px`,
+          }}
+        />
+      )}
+    </div>
   )
 }
 

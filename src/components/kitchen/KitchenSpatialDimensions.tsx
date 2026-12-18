@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
-import { useKitchenStore, CabinetType, ArchitecturalElement } from '../../store/kitchenStore';
+import { useKitchenStore, CabinetType } from '../../store/kitchenStore';
 import { useStore } from '../../store';
-import { DimensionCota } from '../DimensionCota';
+import { KitchenDimensionLine, formatDimCm } from './KitchenRunDimensions';
 
 interface Flank {
   cabId: string;
@@ -58,7 +58,15 @@ export function KitchenSpatialDimensions() {
   const activeWallId = useKitchenStore((s) => s.activeWallId);
   const draggingWallId = useKitchenStore((s) => s.draggingWallId);
 
-  const isEnabled = (showDimensions && dimensionLevel >= 1 && !toolMode.startsWith('place_') && toolMode !== 'draw_wall') || Boolean(activeWallId || draggingWallId);
+  // Mostrar cotas espaciales únicamente en los criterios que corresponden:
+  // Nivel 3: Espacios y Muros | Nivel 6: Vista Completa (o al mover/seleccionar tabique interior)
+  const showSpatialByLevel =
+    showDimensions &&
+    (dimensionLevel === 3 || dimensionLevel === 6) &&
+    !toolMode.startsWith('place_') &&
+    toolMode !== 'draw_wall';
+  const isInteriorWallActive = Boolean(activeWallId || draggingWallId);
+  const isEnabled = showSpatialByLevel || isInteriorWallActive;
 
   // 1. Gather all room wall segments (centerlines in X-Z with thickness)
   const wallSegments = useMemo(() => {
@@ -187,7 +195,7 @@ export function KitchenSpatialDimensions() {
             id: `wall-dim-${flank.cabId}-${flank.point[0].toFixed(0)}-${flank.point[1].toFixed(0)}`,
             start: [flank.point[0], flank.yElevation, flank.point[1]],
             end: [hitPointFace[0], flank.yElevation, hitPointFace[1]],
-            label: `${clearanceToFace.toFixed(1)} cm a Muro`,
+            label: `Muro · ${formatDimCm(clearanceToFace)}`,
           });
         }
       }
@@ -269,7 +277,7 @@ export function KitchenSpatialDimensions() {
         id: 'island-base-clearance',
         start: [minPair.islandPt[0], 75, minPair.islandPt[1]],
         end: [minPair.basePt[0], 75, minPair.basePt[1]],
-        label: `Pasillo Isla-Base: ${minPair.distance.toFixed(1)} cm`,
+        label: `Pasillo · ${formatDimCm(minPair.distance)}`,
       });
     }
 
@@ -325,7 +333,7 @@ export function KitchenSpatialDimensions() {
           id: `pillar-dim-${pillar.id}`,
           start: [closestCab.cabPt[0], closestCab.y, closestCab.cabPt[1]],
           end: [closestCab.pillarPt[0], closestCab.y, closestCab.pillarPt[1]],
-          label: `Pilar: ${closestCab.dist.toFixed(1)} cm`,
+          label: `Pilar · ${formatDimCm(closestCab.dist)}`,
         });
       }
     }
@@ -394,7 +402,7 @@ export function KitchenSpatialDimensions() {
             id: `opening-dim-${op.id}-${side}-${jamb[0].toFixed(0)}-${jamb[1].toFixed(0)}`,
             start: [closestCab.cabPt[0], closestCab.y, closestCab.cabPt[1]],
             end: [jamb[0], closestCab.y, jamb[1]],
-            label: `${labelPrefix}: ${closestCab.dist.toFixed(1)} cm`,
+            label: `${labelPrefix} · ${formatDimCm(closestCab.dist)}`,
           });
         }
       }
@@ -524,7 +532,7 @@ export function KitchenSpatialDimensions() {
           id: `cota-cubierta-aereo-${rep.wallCab.id}`,
           start: [rep.posX, rep.countertopTopY, rep.posZ],
           end: [rep.posX, rep.wallBottomY, rep.posZ],
-          label: `Cubierta a Aéreo: ${rep.clearance.toFixed(1)} cm`,
+          label: `Libre · ${formatDimCm(rep.clearance)}`,
         });
       }
     }
@@ -712,80 +720,108 @@ export function KitchenSpatialDimensions() {
     <group name="kitchenSpatialDimensionsGroup" renderOrder={999}>
       {/* 0. Cotas de Distancia a Muros Interiores */}
       {interiorWallDimensions.map((dim) => (
-        <DimensionCota
+        <KitchenDimensionLine
           key={dim.id}
           start={dim.start}
           end={dim.end}
           label={dim.label}
-          color="#f97316" // Orange CAD for interior wall clearance
-          fontSize={10.5}
-          lineWidth={2.2}
-        />
-      ))}
-      {/* 1. Medidas a muros desde extremos de corridas */}
-      {wallDimensions.map((dim) => (
-        <DimensionCota
-          key={dim.id}
-          start={dim.start}
-          end={dim.end}
-          label={dim.label}
-          color="#f59e0b" // Amber / Gold architectural cota
-          fontSize={5.2}
-          lineWidth={2.0}
+          color="#ea580c"
+          borderColor="#fdba74"
+          accentDotColor="#f97316"
+          fontSize={4.8}
+          lineWidth={1.6}
+          tickSize={1.9}
+          dashed
         />
       ))}
 
-      {/* 2. Pasillo de circulación entre Isla y Muebles Base */}
-      {islandToBaseDimensions.map((dim) => (
-        <DimensionCota
-          key={dim.id}
-          start={dim.start}
-          end={dim.end}
-          label={dim.label}
-          color="#0284c7" // Sky blue CAD clearance
-          fontSize={5.8}
-          lineWidth={2.4}
-        />
-      ))}
+      {showSpatialByLevel && (
+        <>
+          {/* 1. Medidas a muros desde extremos de corridas */}
+          {wallDimensions.map((dim) => (
+            <KitchenDimensionLine
+              key={dim.id}
+              start={dim.start}
+              end={dim.end}
+              label={dim.label}
+              color="#d97706"
+              borderColor="#fde68a"
+              accentDotColor="#f59e0b"
+              fontSize={4.2}
+              lineWidth={1.35}
+              tickSize={1.8}
+              dashed
+            />
+          ))}
 
-      {/* 3. Medidas libres a Pilares */}
-      {pillarDimensions.map((dim) => (
-        <DimensionCota
-          key={dim.id}
-          start={dim.start}
-          end={dim.end}
-          label={dim.label}
-          color="#a855f7" // Purple
-          fontSize={5.2}
-          lineWidth={1.8}
-        />
-      ))}
+          {/* 2. Pasillo de circulación entre Isla y Muebles Base */}
+          {islandToBaseDimensions.map((dim) => (
+            <KitchenDimensionLine
+              key={dim.id}
+              start={dim.start}
+              end={dim.end}
+              label={dim.label}
+              color="#0284c7"
+              borderColor="#bae6fd"
+              accentDotColor="#0284c7"
+              fontSize={4.6}
+              lineWidth={1.6}
+              tickSize={2.0}
+              dashed
+            />
+          ))}
 
-      {/* 4. Medidas libres a Puertas y Ventanas */}
-      {openingDimensions.map((dim) => (
-        <DimensionCota
-          key={dim.id}
-          start={dim.start}
-          end={dim.end}
-          label={dim.label}
-          color="#10b981" // Emerald
-          fontSize={5.2}
-          lineWidth={1.8}
-        />
-      ))}
+          {/* 3. Medidas libres a Pilares */}
+          {pillarDimensions.map((dim) => (
+            <KitchenDimensionLine
+              key={dim.id}
+              start={dim.start}
+              end={dim.end}
+              label={dim.label}
+              color="#6366f1"
+              borderColor="#c7d2fe"
+              accentDotColor="#6366f1"
+              fontSize={4.2}
+              lineWidth={1.35}
+              tickSize={1.8}
+              dashed
+            />
+          ))}
 
-      {/* 5. Distancia desde Cubierta a Base de Muebles Aéreos */}
-      {countertopToWallDimensions.map((dim) => (
-        <DimensionCota
-          key={dim.id}
-          start={dim.start}
-          end={dim.end}
-          label={dim.label}
-          color="#06b6d4" // Cyan CAD
-          fontSize={5.5}
-          lineWidth={2.2}
-        />
-      ))}
+          {/* 4. Medidas libres a Puertas y Ventanas */}
+          {openingDimensions.map((dim) => (
+            <KitchenDimensionLine
+              key={dim.id}
+              start={dim.start}
+              end={dim.end}
+              label={dim.label}
+              color="#059669"
+              borderColor="#a7f3d0"
+              accentDotColor="#10b981"
+              fontSize={4.2}
+              lineWidth={1.35}
+              tickSize={1.8}
+              dashed
+            />
+          ))}
+
+          {/* 5. Distancia desde Cubierta a Base de Muebles Aéreos */}
+          {countertopToWallDimensions.map((dim) => (
+            <KitchenDimensionLine
+              key={dim.id}
+              start={dim.start}
+              end={dim.end}
+              label={dim.label}
+              color="#0891b2"
+              borderColor="#a5f3fc"
+              accentDotColor="#06b6d4"
+              fontSize={4.4}
+              lineWidth={1.5}
+              tickSize={1.9}
+            />
+          ))}
+        </>
+      )}
     </group>
   );
 }
