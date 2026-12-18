@@ -384,6 +384,8 @@ interface KitchenState {
   draggingCabinetId: string | null;
   draggingWallId: string | null;
   draggingAuxCountertopId: string | null;
+  multiSelectMode: boolean;
+  selectedCabinetIds: string[];
   countertopConfig: CountertopConfig;
   islandBackConfig: IslandBackConfig;
   auxiliaryCountertops: AuxiliaryCountertopItem[];
@@ -431,6 +433,17 @@ interface KitchenState {
   setAuxIslandFlushAlert: (alert: AuxIslandFlushAlert | null) => void;
   updateCabinet: (id: string, updates: Partial<CabinetType>) => void;
   moveCabinetTransient: (id: string, updates: Partial<CabinetType>) => void;
+  setMultiSelectMode: (enabled: boolean) => void;
+  toggleCabinetSelection: (id: string) => void;
+  setSelectedCabinetIds: (ids: string[]) => void;
+  clearMultiSelection: () => void;
+  updateCabinetsBatch: (
+    ids: string[],
+    updater: Partial<CabinetType> | ((cab: CabinetType) => Partial<CabinetType>)
+  ) => void;
+  moveCabinetsBatchTransient: (positionsById: Record<string, [number, number, number]>) => void;
+  commitMoveCabinetsBatch: (positionsById: Record<string, [number, number, number]>) => void;
+  removeCabinetsBatch: (ids: string[]) => void;
   setOpenElement: (id: string, elementKey: string, isOpen: boolean) => void;
   setCabinetOpenElements: (id: string, openElements: Record<string, boolean>, isOpen?: boolean) => void;
   setRoomPlannerOpen: (open: boolean) => void;
@@ -1219,6 +1232,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
   draggingCabinetId: null,
   draggingWallId: null,
   draggingAuxCountertopId: null,
+  multiSelectMode: false,
+  selectedCabinetIds: [],
   countertopConfig: DEFAULT_COUNTERTOP_CONFIG,
   islandBackConfig: DEFAULT_ISLAND_BACK_CONFIG,
   auxiliaryCountertops: [],
@@ -1619,6 +1634,7 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
         history,
         cabinets: state.cabinets.filter((c) => c.id !== id),
         activeCabinetId: state.activeCabinetId === id ? null : state.activeCabinetId,
+        selectedCabinetIds: state.selectedCabinetIds.filter((sid) => sid !== id),
       };
     }),
   setActiveCabinet: (id) =>
@@ -1742,6 +1758,254 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
     set((state) => ({
       cabinets: state.cabinets.map((c) => (c.id === id ? { ...c, ...updates } : c)),
     })),
+  setMultiSelectMode: (enabled) =>
+    set((state) => {
+      if (enabled) {
+        const seeded =
+          state.selectedCabinetIds.length > 0
+            ? state.selectedCabinetIds.filter((id) => state.cabinets.some((c) => c.id === id))
+            : state.activeCabinetId && state.cabinets.some((c) => c.id === state.activeCabinetId)
+              ? [state.activeCabinetId]
+              : [];
+        return {
+          multiSelectMode: true,
+          toolMode: 'select',
+          selectedCabinetIds: seeded,
+          activeCabinetId: null,
+          activeArchElementId: null,
+          activeWallId: null,
+          activeAuxCountertopId: null,
+        };
+      }
+      return {
+        multiSelectMode: false,
+        selectedCabinetIds: [],
+      };
+    }),
+  toggleCabinetSelection: (id) =>
+    set((state) => {
+      if (!state.cabinets.some((c) => c.id === id)) return state;
+      const exists = state.selectedCabinetIds.includes(id);
+      const nextIds = exists
+        ? state.selectedCabinetIds.filter((sid) => sid !== id)
+        : [...state.selectedCabinetIds, id];
+      return {
+        selectedCabinetIds: nextIds,
+        activeCabinetId: null,
+        activeArchElementId: null,
+        activeWallId: null,
+        activeAuxCountertopId: null,
+      };
+    }),
+  setSelectedCabinetIds: (ids) =>
+    set((state) => {
+      const validSet = new Set(state.cabinets.map((c) => c.id));
+      const unique = Array.from(new Set(ids)).filter((id) => validSet.has(id));
+      return {
+        selectedCabinetIds: unique,
+        activeCabinetId: unique.length > 0 ? null : state.activeCabinetId,
+        activeArchElementId: unique.length > 0 ? null : state.activeArchElementId,
+        activeWallId: unique.length > 0 ? null : state.activeWallId,
+        activeAuxCountertopId: unique.length > 0 ? null : state.activeAuxCountertopId,
+      };
+    }),
+  clearMultiSelection: () =>
+    set({
+      selectedCabinetIds: [],
+    }),
+  moveCabinetsBatchTransient: (positionsById) =>
+    set((state) => ({
+      cabinets: state.cabinets.map((c) =>
+        positionsById[c.id] ? { ...c, position: positionsById[c.id] } : c
+      ),
+    })),
+  commitMoveCabinetsBatch: (positionsById) =>
+    set((state) => {
+      const effectiveWalls =
+        state.walls && state.walls.length > 0
+          ? state.walls
+          : state.roomConfig?.vertices && state.roomConfig.vertices.length >= 3
+            ? generateWallsFromRoom(state.roomConfig)
+            : [];
+      const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
+      const nextCabinets = state.cabinets.map((c) => {
+        const nextPos = positionsById[c.id];
+        if (!nextPos) return c;
+        return {
+          ...c,
+          position: constrainInsideRoomAndWalls(
+            nextPos,
+            c.rotation || 0,
+            c.width,
+            c.depth,
+            c.height,
+            effectiveWalls,
+            roomPoly,
+            state.architecturalElements
+          ),
+        };
+      });
+      return { cabinets: nextCabinets };
+    }),
+  updateCabinetsBatch: (ids, updater) =>
+    set((state) => {
+      const idSet = new Set(ids);
+      const targets = state.cabinets.filter((c) => idSet.has(c.id));
+      if (targets.length === 0) return state;
+
+      const history = saveSnapshot(state);
+      let workingCabinets = state.cabinets;
+      const depthChangedIds = new Set<string>();
+
+      for (const targetCab of targets) {
+        const currentCab = workingCabinets.find((c) => c.id === targetCab.id);
+        if (!currentCab) continue;
+        const rawPatch = typeof updater === 'function' ? updater(currentCab) : updater;
+        if (!rawPatch || Object.keys(rawPatch).length === 0) continue;
+
+        // Salvaguarda estricta: en edición grupal nunca se altera ancho ni rotación
+        const { width: _ignoredWidth, rotation: _ignoredRot, ...safePatch } = rawPatch;
+        if (Object.keys(safePatch).length === 0) continue;
+
+        if (safePatch.depth !== undefined) {
+          depthChangedIds.add(currentCab.id);
+        }
+        workingCabinets = resolveCabinetsWithResize(workingCabinets, currentCab.id, safePatch);
+      }
+
+      const effectiveWalls =
+        state.walls && state.walls.length > 0
+          ? state.walls
+          : state.roomConfig?.vertices && state.roomConfig.vertices.length >= 3
+            ? generateWallsFromRoom(state.roomConfig)
+            : [];
+      const roomPoly = state.roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
+
+      const peninsulaWingIds = new Set<string>();
+      for (const w of detectPeninsulaWings(workingCabinets)) {
+        w.wingCabinetIds.forEach((wid) => peninsulaWingIds.add(wid));
+      }
+
+      const aligned = workingCabinets.map((c) => {
+        if (
+          effectiveWalls.length > 0 &&
+          depthChangedIds.has(c.id) &&
+          !peninsulaWingIds.has(c.id) &&
+          !(c.isPeninsulaConnector && c.peninsulaConnectorMode !== 'corner_blind') &&
+          c.variant !== 'corner_l' &&
+          c.variant !== 'base_corner_l' &&
+          (c.type === 'wall' || c.type === 'base' || c.type === 'tall' || c.variant === 'deco_hood')
+        ) {
+          let bestWall: any = null;
+          let bestDist = Infinity;
+          let bestS = 0;
+          let bestNormal: [number, number] = [0, 1];
+          let bestWallLen = 0;
+
+          const cabSin = Math.sin(c.rotation || 0);
+          const cabCos = Math.cos(c.rotation || 0);
+
+          for (const w of effectiveWalls) {
+            const x1 = w.start[0];
+            const z1 = w.start[1];
+            const x2 = w.end[0];
+            const z2 = w.end[1];
+            const dx = x2 - x1;
+            const dz = z2 - z1;
+            const wallLen = Math.hypot(dx, dz);
+            if (wallLen < 1) continue;
+
+            const uX = dx / wallLen;
+            const uZ = dz / wallLen;
+            const [nX, nZ] = getWallInwardNormal(x1, z1, x2, z2, roomPoly);
+            const isInteriorWall = Boolean(
+              w.isInterior || (w.id && !w.id.startsWith('wall_v_') && !/^wall_\d+_/.test(w.id))
+            );
+            const candidateDirs = isInteriorWall ? [1, -1] : [1];
+            const s = (c.position[0] - x1) * uX + (c.position[2] - z1) * uZ;
+            const sClamped = Math.max(c.width / 2 + 0.5, Math.min(wallLen - c.width / 2 - 0.5, s));
+            const projX = x1 + sClamped * uX;
+            const projZ = z1 + sClamped * uZ;
+            const dist = Math.hypot(c.position[0] - projX, c.position[2] - projZ);
+
+            for (const dir of candidateDirs) {
+              const curNX = nX * dir;
+              const curNZ = nZ * dir;
+              const dot = curNX * cabSin + curNZ * cabCos;
+              if (dot <= 0.7) continue;
+
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestWall = w;
+                bestS = sClamped;
+                bestNormal = [curNX, curNZ];
+                bestWallLen = wallLen;
+              }
+            }
+          }
+
+          if (bestWall && bestDist < 120) {
+            const wallThickness = bestWall.thickness || state.roomConfig?.wallThickness || 20;
+            const flushDist = wallThickness / 2 + c.depth / 2;
+            const uX = (bestWall.end[0] - bestWall.start[0]) / bestWallLen;
+            const uZ = (bestWall.end[1] - bestWall.start[1]) / bestWallLen;
+            const newX = bestWall.start[0] + bestS * uX + flushDist * bestNormal[0];
+            const newZ = bestWall.start[1] + bestS * uZ + flushDist * bestNormal[1];
+            const rot = Math.atan2(bestNormal[0], bestNormal[1]);
+
+            const candidateBox = getCabinetBox2D({
+              position: [newX, c.position[1], newZ],
+              width: c.width,
+              depth: c.depth,
+              height: c.height,
+              rotation: rot,
+              type: c.type,
+            });
+            const wouldCollide = workingCabinets.some((other) => {
+              if (other.id === c.id) return false;
+              return checkOBBCollision(candidateBox, getCabinetBox2D(other), 0.6).colliding;
+            });
+
+            if (!wouldCollide) {
+              return {
+                ...c,
+                position: [newX, c.position[1], newZ] as [number, number, number],
+              };
+            }
+          }
+        }
+        return c;
+      });
+
+      const clamped = aligned.map((c) => ({
+        ...c,
+        position: constrainInsideRoomAndWalls(
+          c.position,
+          c.rotation || 0,
+          c.width,
+          c.depth,
+          c.height,
+          effectiveWalls,
+          roomPoly,
+          state.architecturalElements
+        ),
+      }));
+
+      return { history, cabinets: clamped };
+    }),
+  removeCabinetsBatch: (ids) =>
+    set((state) => {
+      const idSet = new Set(ids);
+      if (idSet.size === 0) return state;
+      const history = saveSnapshot(state);
+      return {
+        history,
+        cabinets: state.cabinets.filter((c) => !idSet.has(c.id)),
+        activeCabinetId:
+          state.activeCabinetId && idSet.has(state.activeCabinetId) ? null : state.activeCabinetId,
+        selectedCabinetIds: state.selectedCabinetIds.filter((sid) => !idSet.has(sid)),
+      };
+    }),
   setDraggingWallId: (id) => set({ draggingWallId: id }),
   setDrawingStart: (pos) => set({ drawingStart: pos }),
   setShowSocle: (val) => set((state) => ({ history: saveSnapshot(state), showSocle: val })),
@@ -2956,6 +3220,8 @@ export const useKitchenStore = create<KitchenState>((set, get) => {
       draggingCabinetId: null,
       draggingWallId: null,
       draggingAuxCountertopId: null,
+      multiSelectMode: false,
+      selectedCabinetIds: [],
       walls: defaultWalls,
       roomConfig: defaultRoom,
       wallColor: '#E2E8F0',

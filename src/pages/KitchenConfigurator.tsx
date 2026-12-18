@@ -42,15 +42,16 @@ import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
 import { calculatePolygonArea } from '../utils/roomGeometry';
 import { KitchenMepPanel } from '../components/kitchen/KitchenMepPanel';
 import { detectMepClashes } from '../utils/mepClashDetection';
-import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan } from '../utils/kitchenCollision';
-import { ArrowLeft, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Armchair, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock, Eye, User } from 'lucide-react';
+import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan, constrainInsideRoomAndWalls, getCabinetBox2D, checkOBBCollision } from '../utils/kitchenCollision';
+import { ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Armchair, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock, Eye, User, CheckSquare, AlertTriangle } from 'lucide-react';
 import { HandlesSection } from '../components/kitchen/HandlesSection';
 import { useAdminStore } from '../store/adminStore';
 import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
 import { AdminBackofficeModal } from '../components/admin/AdminBackofficeModal';
 import { exportKitchenCommercialPdf } from '../utils/kitchenCommercialPdfGenerator';
 import { calculateKitchenDualQuote } from '../utils/kitchenB2BPricing';
-import { HANDLE_CATALOG } from '../types/handle';
+import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish } from '../types/handle';
+import { getAccessoryDimensionBoundsMm } from '../types/accessories';
 
 import { DecorationSection } from '../components/kitchen/DecorationSection';
 import { NanoBananaRenderModal } from '../components/common/NanoBananaRenderModal';
@@ -137,7 +138,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
   const isLight = theme === 'light';
 
-  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, auxiliaryCountertops, activeAuxCountertopId, addAuxiliaryCountertop, removeAuxiliaryCountertop, setActiveAuxCountertopId, mepPoints, handleConfig, undo, redo, canUndo, canRedo } = useKitchenStore();
+  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, auxiliaryCountertops, activeAuxCountertopId, addAuxiliaryCountertop, removeAuxiliaryCountertop, setActiveAuxCountertopId, mepPoints, handleConfig, undo, redo, canUndo, canRedo, multiSelectMode, selectedCabinetIds, setMultiSelectMode, toggleCabinetSelection, setSelectedCabinetIds, clearMultiSelection, updateCabinetsBatch, removeCabinetsBatch } = useKitchenStore();
 
   const [isBackofficeOpen, setIsBackofficeOpen] = useState(false);
   const [backofficeInitialTab, setBackofficeInitialTab] = useState<AiBackofficeTab | undefined>(undefined);
@@ -1010,7 +1011,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   };
 
   const hasSelectedModuleTarget = Boolean(
-    activeCabinetId || activeArchElementId || activeWallId || activeAuxCountertopId
+    activeCabinetId ||
+    activeArchElementId ||
+    activeWallId ||
+    activeAuxCountertopId ||
+    (multiSelectMode && selectedCabinetIds.length > 0)
   );
 
   // Auto-switch right tab to 'module' when an item is selected, and fall back to 'materials' when deselected
@@ -1030,7 +1035,10 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       if (activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select') {
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && activeCabinetId) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && multiSelectMode && selectedCabinetIds.length > 0) {
+        e.preventDefault();
+        removeCabinetsBatch(selectedCabinetIds);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && activeCabinetId) {
         e.preventDefault();
         removeCabinet(activeCabinetId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && activeArchElementId) {
@@ -1040,6 +1048,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         e.preventDefault();
         removeWall(activeWallId);
       } else if (e.key === 'Escape') {
+        if (multiSelectMode) {
+          setMultiSelectMode(false);
+        }
         setActiveCabinet(null);
         setActiveArchElement(null);
         setActiveWall(null);
@@ -1048,7 +1059,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeCabinetId, activeArchElementId, activeWallId, removeCabinet, removeArchitecturalElement, removeWall, setActiveCabinet, setActiveArchElement, setActiveWall]);
+  }, [activeCabinetId, activeArchElementId, activeWallId, multiSelectMode, selectedCabinetIds, removeCabinet, removeCabinetsBatch, removeArchitecturalElement, removeWall, setMultiSelectMode, setActiveCabinet, setActiveArchElement, setActiveWall]);
 
   const handleTextureSelect = (url: string, mat: string, thicknessMm?: number) => {
     // Protección estricta: Piedras y cuarzos Qstone aplican ÚNICAMENTE a cubiertas
@@ -2572,6 +2583,25 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 </div>
               </div>
             )}
+            {multiSelectMode && toolMode === 'select' && (
+              <div className={`absolute bottom-3 lg:bottom-[58px] xl:bottom-[62px] 2xl:bottom-[72px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
+                isLeftSidebarCollapsed
+                  ? 'lg:left-2 xl:left-2.5 2xl:left-3'
+                  : 'lg:left-[226px] xl:left-[244px] 2xl:left-[284px]'
+              } ${
+                isRightSidebarCollapsed
+                  ? 'lg:right-2 xl:right-2.5 2xl:right-3'
+                  : 'lg:right-[292px] xl:right-[316px] 2xl:right-[368px]'
+              }`}>
+                <div className={`backdrop-blur-xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
+                  isLight ? 'bg-orange-50/95 border-orange-200 text-orange-800 shadow-[0_6px_24px_rgba(15,23,42,0.08)]' : 'bg-orange-500/20 border-orange-500/40 text-orange-200'
+                }`}>
+                  {selectedCabinetIds.length === 0
+                    ? 'Selección múltiple activa: arrastra un recuadro sobre los muebles o haz clic en cada uno. ESC para salir.'
+                    : `${selectedCabinetIds.length} ${selectedCabinetIds.length === 1 ? 'mueble seleccionado' : 'muebles seleccionados'} — Arrastra uno seleccionado para moverlos juntos (Shift+recuadro para sumar). ESC para salir.`}
+                </div>
+              </div>
+            )}
 
             {/* Menú Inferior Flotante (Dock de Acciones Rápidas - Centrado en el espacio real entre paneles) */}
             <div className={`hidden lg:flex absolute bottom-2 xl:bottom-2.5 2xl:bottom-3.5 z-20 items-center justify-center pointer-events-none transition-all ${
@@ -2588,10 +2618,37 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   ? 'bg-white/88 border-slate-200/85 shadow-[0_10px_30px_rgba(15,23,42,0.08)]'
                   : 'bg-zinc-950/85 border-white/15 shadow-[0_10px_30px_rgba(0,0,0,0.5)]'
               }`}>
+                {/* 0. Selección Múltiple */}
+                <button
+                  type="button"
+                  onClick={() => setMultiSelectMode(!multiSelectMode)}
+                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                    multiSelectMode
+                      ? isLight
+                        ? 'bg-orange-500/15 text-orange-700 font-semibold ring-1 ring-orange-400/50'
+                        : 'bg-orange-500/25 text-orange-300 font-semibold ring-1 ring-orange-500/50'
+                      : isLight
+                        ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                  }`}
+                  title="Activar selección múltiple por recuadro de arrastre o clic"
+                >
+                  <CheckSquare size={14} className={multiSelectMode ? 'text-orange-500' : 'text-slate-400'} />
+                  <span>Selección Múltiple</span>
+                  {multiSelectMode && selectedCabinetIds.length > 0 && (
+                    <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold leading-none tabular-nums ${
+                      isLight ? 'bg-orange-500 text-white' : 'bg-orange-500 text-black'
+                    }`}>
+                      {selectedCabinetIds.length}
+                    </span>
+                  )}
+                </button>
+
                 {/* 1. Dibujar Muro */}
                 <button
                   type="button"
                   onClick={() => {
+                    if (multiSelectMode) setMultiSelectMode(false);
                     if (activeCabinetId) setActiveCabinet(null);
                     if (activeArchElementId) setActiveArchElement(null);
                     if (toolMode === 'draw_wall') {
@@ -2946,7 +3003,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 }`}
                 title="Propiedades del elemento seleccionado"
               >
-                <span className="truncate">Módulo</span>
+                <span className="truncate">
+                  {multiSelectMode && selectedCabinetIds.length > 0
+                    ? `Grupo (${selectedCabinetIds.length})`
+                    : 'Módulo'}
+                </span>
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
                 {rightTab === 'module' && (
                   <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
@@ -3649,6 +3710,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     </div>
                   </div>
                 </div>
+              </div>
+            ) : multiSelectMode && selectedCabinetIds.length > 0 ? (
+              <div className="mb-4">
+                <MultiSelectBatchPanel
+                  isLight={isLight}
+                  effectiveWalls={effectiveWalls}
+                />
               </div>
             ) : activeCabinetId && activeCabinet ? (
               <div className="mb-4">
@@ -5561,5 +5629,1539 @@ function ModuleMenuIcon({ kind, size = 14, className }: { kind: ModuleMenuIconKi
         </svg>
       );
   }
+}
+
+// ============================================================================
+// PANEL DE EDICIÓN GRUPAL (SELECCIÓN MÚLTIPLE CON RESTRICCIONES DE MEDIDAS)
+// ============================================================================
+
+const BATCH_APPLIANCE_CONSTRAINTS: Record<
+  string,
+  {
+    fixedHeightCm?: number;
+    fixedDepthCm?: number;
+    minHeightCm?: number;
+    maxHeightCm?: number;
+    lockReason: string;
+  }
+> = {
+  tall_oven_micro: {
+    fixedDepthCm: 60,
+    minHeightCm: 200,
+    maxHeightCm: 240,
+    lockReason: 'profundidad fija 600 mm por horno y microondas empotrados',
+  },
+  tall_oven_vent: {
+    fixedHeightCm: 215,
+    fixedDepthCm: 60,
+    lockReason: 'medida fija por hornos empotrados y ventilación técnica',
+  },
+  tall_microwave_niche: {
+    fixedDepthCm: 60,
+    minHeightCm: 160,
+    maxHeightCm: 240,
+    lockReason: 'profundidad fija 600 mm por nicho de microondas portátil',
+  },
+  wall_microwave_niche: {
+    fixedDepthCm: 38,
+    minHeightCm: 65,
+    maxHeightCm: 120,
+    lockReason: 'profundidad fija 380 mm por nicho de microondas portátil',
+  },
+  wall_hood_new_flow: {
+    fixedDepthCm: 35,
+    minHeightCm: 55,
+    maxHeightCm: 95,
+    lockReason: 'profundidad fija 350 mm según norma de campana Kubli Neu Flow 60',
+  },
+};
+
+const DRAWER_SLIDE_MIN_DEPTH_MM = 300; // 30 cm exterior mínimo (corredera 250 mm + holgura técnica + fondo)
+
+const DRAWER_SLIDE_VARIANTS = new Set([
+  '4_drawers',
+  'base_4_drawers',
+  '3_drawers_veggie',
+  'base_3_drawers_veggie',
+  '2_pot_drawers',
+  'base_2_pot_drawers',
+  '2_drawers_1_pot',
+  'base_2_drawers_1_pot',
+  '1_door_1_drawer',
+  'base_1_door_1_drawer',
+  'cooktop_3_drawers',
+  'base_cooktop_3_drawers',
+  'sink_u_drawer',
+  'base_sink_u_drawer',
+  'spice_rack',
+  'base_spice_rack',
+  'tall_inner_drawers',
+  'closet_drawers',
+  'closet_inner_drawers',
+  'island_4_drawers',
+  'island_2_drawers_1_pot',
+  'island_cooktop_3_drawers',
+]);
+
+interface CabinetDimLimitInfo {
+  id: string;
+  modNumber: number;
+  label: string;
+  minHeightMm: number;
+  maxHeightMm: number;
+  minHeightReason: string;
+  maxHeightReason: string;
+  minDepthMm: number;
+  maxDepthMm: number;
+  minDepthReason: string;
+  maxDepthReason: string;
+  naturalMinHeightMm: number;
+  naturalMaxHeightMm: number;
+  naturalMinDepthMm: number;
+  naturalMaxDepthMm: number;
+}
+
+interface BatchDimensionAlert {
+  axis: 'height' | 'depth';
+  attemptedMm: number;
+  stoppedAtMm: number;
+  direction: 'min' | 'max';
+  blockers: { id: string; modNumber: number; label: string; limitMm: number; reason: string }[];
+}
+
+function hasDrawerSlides(cab: CabinetType): boolean {
+  if (cab.variant && DRAWER_SLIDE_VARIANTS.has(cab.variant)) return true;
+  if (cab.variant && (cab.variant.includes('drawer') || cab.variant.includes('spice_rack'))) return true;
+  if (cab.innerDrawers) return true;
+  if (cab.variant === 'tall_oven_micro' && cab.towerLowerType === 'drawers') return true;
+  if (typeof cab.drawersCount === 'number' && cab.drawersCount > 0) return true;
+  return false;
+}
+
+function computeCabinetDimLimitInfo(
+  cab: CabinetType,
+  modNumber: number,
+  socleHeightCm: number
+): CabinetDimLimitInfo {
+  const label = getCabinetLabel(cab, modNumber - 1);
+  const isDeco = cab.type === 'decoration' || Boolean(cab.variant?.startsWith('deco_'));
+
+  if (isDeco) {
+    const fixedH = Math.round((cab.height || 80) * 10);
+    const fixedD = Math.round((cab.depth || 60) * 10);
+    return {
+      id: cab.id,
+      modNumber,
+      label,
+      minHeightMm: fixedH,
+      maxHeightMm: fixedH,
+      minHeightReason: `Alto fijo de ${fixedH} mm (equipamiento/decoración)`,
+      maxHeightReason: `Alto fijo de ${fixedH} mm (equipamiento/decoración)`,
+      minDepthMm: fixedD,
+      maxDepthMm: fixedD,
+      minDepthReason: `Profundidad fija de ${fixedD} mm (equipamiento/decoración)`,
+      maxDepthReason: `Profundidad fija de ${fixedD} mm (equipamiento/decoración)`,
+      naturalMinHeightMm: fixedH,
+      naturalMaxHeightMm: fixedH,
+      naturalMinDepthMm: fixedD,
+      naturalMaxDepthMm: fixedD,
+    };
+  }
+
+  // Límites naturales de categoría
+  let naturalMinHeightMm = cab.type === 'closet' || cab.type === 'tall' ? 1400 : cab.type === 'base' || cab.type === 'island' ? 700 : 300;
+  let naturalMaxHeightMm = cab.type === 'closet' ? 2600 : cab.type === 'tall' ? 2400 : cab.type === 'wall' ? 1200 : 1000;
+  let naturalMinDepthMm = cab.variant === 'tall_terminal_shelves' ? 150 : cab.type === 'closet' ? 400 : cab.type === 'island' ? 300 : 250;
+  let naturalMaxDepthMm = cab.variant === 'tall_terminal_shelves' ? 500 : cab.type === 'island' ? 1200 : 800;
+
+  let minHeightMm = naturalMinHeightMm;
+  let maxHeightMm = naturalMaxHeightMm;
+  let minHeightReason = `Mínimo constructivo de categoría (${minHeightMm} mm)`;
+  let maxHeightReason = `Máximo constructivo de categoría (${maxHeightMm} mm)`;
+
+  let minDepthMm = naturalMinDepthMm;
+  let maxDepthMm = naturalMaxDepthMm;
+  let minDepthReason = `Mínimo constructivo de categoría (${minDepthMm} mm)`;
+  let maxDepthReason = `Máximo constructivo de categoría (${maxDepthMm} mm)`;
+
+  // 1. Restricciones por correderas en cajoneras (confirmado: 300 mm mínimo)
+  if (hasDrawerSlides(cab) && DRAWER_SLIDE_MIN_DEPTH_MM > minDepthMm) {
+    minDepthMm = DRAWER_SLIDE_MIN_DEPTH_MM;
+    minDepthReason = `Mínimo ${DRAWER_SLIDE_MIN_DEPTH_MM} mm requerido por correderas telescópicas (largo mínimo 250 mm + holgura técnica)`;
+  }
+
+  // 2. Lavaplatos y encimera empotrada
+  const isSinkOrCooktop =
+    cab.variant === 'base_sink_2_doors' ||
+    cab.variant === 'sink_2_doors' ||
+    cab.variant === 'sink_u_drawer' ||
+    cab.variant === 'base_sink_u_drawer' ||
+    cab.variant === 'base_cooktop_3_drawers' ||
+    cab.variant === 'cooktop_3_drawers' ||
+    cab.variant === 'island_sink_2_doors' ||
+    cab.variant === 'island_cooktop_3_drawers';
+  if (isSinkOrCooktop && 550 > minDepthMm) {
+    minDepthMm = 550;
+    minDepthReason = 'Mínimo 550 mm requerido por lavaplatos o encimera empotrada';
+  }
+
+  // 3. Conector de península
+  if (cab.isPeninsulaConnector && 550 > minDepthMm) {
+    minDepthMm = 550;
+    minDepthReason = 'Mínimo 550 mm requerido para conector estructural de península';
+  }
+
+  // 4. Esquinero en L
+  const isCornerL = cab.variant === 'corner_l' || cab.variant === 'base_corner_l';
+  if (isCornerL) {
+    const rightD = cab.cornerRightDepth && cab.cornerRightDepth > 0 ? cab.cornerRightDepth : 60;
+    const cornerMinD = Math.round((rightD + 20) * 10);
+    const cornerMaxD = Math.min(1200, Math.round((rightD + 55) * 10));
+    if (cornerMinD > minDepthMm) {
+      minDepthMm = cornerMinD;
+      minDepthReason = `Mínimo ${cornerMinD} mm por geometría del esquinero en L (brazo derecho ${Math.round(rightD * 10)} mm + 200 mm)`;
+    }
+    if (cornerMaxD < maxDepthMm) {
+      maxDepthMm = cornerMaxD;
+      maxDepthReason = `Máximo ${cornerMaxD} mm por geometría del esquinero en L`;
+    }
+  }
+
+  // 5. Restricciones por electrodomésticos empotrados
+  const appConstraint = cab.variant ? BATCH_APPLIANCE_CONSTRAINTS[cab.variant] : undefined;
+  if (appConstraint) {
+    if (appConstraint.fixedHeightCm !== undefined) {
+      const fH = Math.round(appConstraint.fixedHeightCm * 10);
+      minHeightMm = fH;
+      maxHeightMm = fH;
+      minHeightReason = `Alto fijo de ${fH} mm (${appConstraint.lockReason})`;
+      maxHeightReason = `Alto fijo de ${fH} mm (${appConstraint.lockReason})`;
+    } else {
+      if (appConstraint.minHeightCm !== undefined) {
+        const mnH = Math.round(appConstraint.minHeightCm * 10);
+        if (mnH > minHeightMm) {
+          minHeightMm = mnH;
+          minHeightReason = `Alto mínimo ${mnH} mm (${appConstraint.lockReason})`;
+        }
+      }
+      if (appConstraint.maxHeightCm !== undefined) {
+        const mxH = Math.round(appConstraint.maxHeightCm * 10);
+        if (mxH < maxHeightMm) {
+          maxHeightMm = mxH;
+          maxHeightReason = `Alto máximo ${mxH} mm (${appConstraint.lockReason})`;
+        }
+      }
+    }
+    if (appConstraint.fixedDepthCm !== undefined) {
+      const fD = Math.round(appConstraint.fixedDepthCm * 10);
+      minDepthMm = fD;
+      maxDepthMm = fD;
+      minDepthReason = `Profundidad fija de ${fD} mm (${appConstraint.lockReason})`;
+      maxDepthReason = `Profundidad fija de ${fD} mm (${appConstraint.lockReason})`;
+    }
+  }
+
+  // 6. Restricciones por accesorios interiores instalados (Riñón Starax, Carrusel, Basurero, etc.)
+  const accBounds = getAccessoryDimensionBoundsMm(cab, 18, Math.round(socleHeightCm * 10));
+  if (accBounds.minHeightMm !== undefined && accBounds.minHeightMm > minHeightMm) {
+    minHeightMm = Math.round(accBounds.minHeightMm);
+    minHeightReason = `Alto mínimo ${minHeightMm} mm por accesorio interior "${accBounds.minHeightSpec?.shortLabel || 'instalado'}"`;
+  }
+  if (accBounds.maxHeightMm !== undefined && accBounds.maxHeightMm < maxHeightMm) {
+    maxHeightMm = Math.round(accBounds.maxHeightMm);
+    maxHeightReason = `Alto máximo ${maxHeightMm} mm por accesorio interior "${accBounds.maxHeightSpec?.shortLabel || 'instalado'}"`;
+  }
+  if (accBounds.minDepthMm !== undefined && accBounds.minDepthMm > minDepthMm) {
+    minDepthMm = Math.round(accBounds.minDepthMm);
+    minDepthReason = `Profundidad mínima ${minDepthMm} mm por accesorio interior "${accBounds.minDepthSpec?.shortLabel || 'instalado'}"`;
+  }
+
+  return {
+    id: cab.id,
+    modNumber,
+    label,
+    minHeightMm,
+    maxHeightMm,
+    minHeightReason,
+    maxHeightReason,
+    minDepthMm,
+    maxDepthMm,
+    minDepthReason,
+    maxDepthReason,
+    naturalMinHeightMm,
+    naturalMaxHeightMm,
+    naturalMinDepthMm,
+    naturalMaxDepthMm,
+  };
+}
+
+type BatchFinishPart =
+  | 'all'
+  | 'structure'
+  | 'doors'
+  | 'drawerFronts'
+  | 'drawerInner'
+  | 'shelves'
+  | 'back'
+  | 'socle'
+  | 'coverPanels';
+
+const BATCH_FINISH_PART_LABELS: { id: BatchFinishPart; label: string }[] = [
+  { id: 'all', label: 'Todo' },
+  { id: 'structure', label: 'Casco' },
+  { id: 'doors', label: 'Puertas' },
+  { id: 'drawerFronts', label: 'Frentes Cajón' },
+  { id: 'drawerInner', label: 'Int. Cajón' },
+  { id: 'shelves', label: 'Repisas' },
+  { id: 'back', label: 'Fondo' },
+  { id: 'socle', label: 'Zócalo' },
+  { id: 'coverPanels', label: 'Costados' },
+];
+
+function MultiSelectBatchPanel({
+  isLight,
+  effectiveWalls,
+}: {
+  isLight: boolean;
+  effectiveWalls: any[];
+}) {
+  const {
+    cabinets,
+    selectedCabinetIds,
+    setSelectedCabinetIds,
+    toggleCabinetSelection,
+    clearMultiSelection,
+    setMultiSelectMode,
+    updateCabinetsBatch,
+    removeCabinetsBatch,
+    socleHeight,
+    roomConfig,
+    architecturalElements,
+    qstoneCatalog,
+    setCountertopConfig,
+    golaSystem,
+    setGolaSystem,
+    handleConfig: storeHandleConfig,
+  } = useKitchenStore();
+  const globalState = useStore();
+
+  const [batchPart, setBatchPart] = useState<BatchFinishPart>('all');
+  const [moveStepCm, setMoveStepCm] = useState<number>(5);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [dimAlert, setDimAlert] = useState<BatchDimensionAlert | null>(null);
+  const [openSections, setOpenSections] = useState({
+    dimensions: true,
+    move: true,
+    finishes: true,
+    extras: false,
+  });
+
+  const selectedEntries = useMemo(() => {
+    const idSet = new Set(selectedCabinetIds);
+    return cabinets
+      .map((cab, idx) => ({ cab, modNumber: idx + 1 }))
+      .filter((entry) => idSet.has(entry.cab.id));
+  }, [cabinets, selectedCabinetIds]);
+
+  const selectedCabinets = useMemo(
+    () => selectedEntries.map((e) => e.cab),
+    [selectedEntries]
+  );
+
+  // Limpiar alerta cuando cambia la selección
+  useEffect(() => {
+    setDimAlert(null);
+    setMoveError(null);
+  }, [selectedCabinetIds]);
+
+  const groupConstraints = useMemo(() => {
+    const perCab = selectedEntries.map(({ cab, modNumber }) =>
+      computeCabinetDimLimitInfo(cab, modNumber, socleHeight ?? 10)
+    );
+    if (perCab.length === 0) return null;
+
+    const effectiveMinHeightMm = Math.max(...perCab.map((p) => p.minHeightMm));
+    const effectiveMaxHeightMm = Math.min(...perCab.map((p) => p.maxHeightMm));
+    const sliderMinHeightMm = Math.min(...perCab.map((p) => p.naturalMinHeightMm));
+    const sliderMaxHeightMm = Math.max(...perCab.map((p) => p.naturalMaxHeightMm));
+    const heightConflict = effectiveMinHeightMm > effectiveMaxHeightMm;
+
+    const effectiveMinDepthMm = Math.max(...perCab.map((p) => p.minDepthMm));
+    const effectiveMaxDepthMm = Math.min(...perCab.map((p) => p.maxDepthMm));
+    const sliderMinDepthMm = Math.min(...perCab.map((p) => p.naturalMinDepthMm));
+    const sliderMaxDepthMm = Math.max(...perCab.map((p) => p.naturalMaxDepthMm));
+    const depthConflict = effectiveMinDepthMm > effectiveMaxDepthMm;
+
+    const heightsMm = selectedCabinets.map((c) => Math.round((c.height || 0) * 10));
+    const depthsMm = selectedCabinets.map((c) => Math.round((c.depth || 0) * 10));
+    const curMinH = Math.min(...heightsMm);
+    const curMaxH = Math.max(...heightsMm);
+    const curMinD = Math.min(...depthsMm);
+    const curMaxD = Math.max(...depthsMm);
+
+    const limitingMinDepth = perCab.filter((p) => p.minDepthMm === effectiveMinDepthMm);
+    const limitingMaxDepth = perCab.filter((p) => p.maxDepthMm === effectiveMaxDepthMm);
+    const limitingMinHeight = perCab.filter((p) => p.minHeightMm === effectiveMinHeightMm);
+    const limitingMaxHeight = perCab.filter((p) => p.maxHeightMm === effectiveMaxHeightMm);
+
+    return {
+      perCab,
+      effectiveMinHeightMm,
+      effectiveMaxHeightMm,
+      sliderMinHeightMm,
+      sliderMaxHeightMm,
+      heightConflict,
+      effectiveMinDepthMm,
+      effectiveMaxDepthMm,
+      sliderMinDepthMm,
+      sliderMaxDepthMm,
+      depthConflict,
+      curMinH,
+      curMaxH,
+      isUniformH: curMinH === curMaxH,
+      curMinD,
+      curMaxD,
+      isUniformD: curMinD === curMaxD,
+      limitingMinDepth,
+      limitingMaxDepth,
+      limitingMinHeight,
+      limitingMaxHeight,
+    };
+  }, [selectedEntries, selectedCabinets, socleHeight]);
+
+  const [heightInputText, setHeightInputText] = useState('');
+  const [depthInputText, setDepthInputText] = useState('');
+  const heightFocusedRef = React.useRef(false);
+  const depthFocusedRef = React.useRef(false);
+
+  useEffect(() => {
+    if (!groupConstraints) return;
+    if (!heightFocusedRef.current) {
+      setHeightInputText(groupConstraints.isUniformH ? String(groupConstraints.curMinH) : '');
+    }
+    if (!depthFocusedRef.current) {
+      setDepthInputText(groupConstraints.isUniformD ? String(groupConstraints.curMinD) : '');
+    }
+  }, [groupConstraints]);
+
+  if (selectedEntries.length === 0 || !groupConstraints) return null;
+
+  const applyBatchHeightMm = (attemptedMmRaw: number) => {
+    const attemptedMm = Math.round(attemptedMmRaw);
+    if (!Number.isFinite(attemptedMm) || attemptedMm <= 0) return;
+
+    if (groupConstraints.heightConflict) {
+      setDimAlert({
+        axis: 'height',
+        attemptedMm,
+        stoppedAtMm: groupConstraints.curMinH,
+        direction: 'min',
+        blockers: [
+          ...groupConstraints.limitingMinHeight.map((b) => ({
+            id: b.id,
+            modNumber: b.modNumber,
+            label: b.label,
+            limitMm: b.minHeightMm,
+            reason: b.minHeightReason,
+          })),
+          ...groupConstraints.limitingMaxHeight.map((b) => ({
+            id: b.id,
+            modNumber: b.modNumber,
+            label: b.label,
+            limitMm: b.maxHeightMm,
+            reason: b.maxHeightReason,
+          })),
+        ],
+      });
+      return;
+    }
+
+    if (attemptedMm < groupConstraints.effectiveMinHeightMm) {
+      const clampedMm = groupConstraints.effectiveMinHeightMm;
+      const blockers = groupConstraints.perCab
+        .filter((p) => attemptedMm < p.minHeightMm)
+        .sort((a, b) => b.minHeightMm - a.minHeightMm)
+        .map((p) => ({
+          id: p.id,
+          modNumber: p.modNumber,
+          label: p.label,
+          limitMm: p.minHeightMm,
+          reason: p.minHeightReason,
+        }));
+      setDimAlert({
+        axis: 'height',
+        attemptedMm,
+        stoppedAtMm: clampedMm,
+        direction: 'min',
+        blockers,
+      });
+      setHeightInputText(String(clampedMm));
+      updateCabinetsBatch(selectedCabinetIds, { height: clampedMm / 10 });
+      return;
+    }
+
+    if (attemptedMm > groupConstraints.effectiveMaxHeightMm) {
+      const clampedMm = groupConstraints.effectiveMaxHeightMm;
+      const blockers = groupConstraints.perCab
+        .filter((p) => attemptedMm > p.maxHeightMm)
+        .sort((a, b) => a.maxHeightMm - b.maxHeightMm)
+        .map((p) => ({
+          id: p.id,
+          modNumber: p.modNumber,
+          label: p.label,
+          limitMm: p.maxHeightMm,
+          reason: p.maxHeightReason,
+        }));
+      setDimAlert({
+        axis: 'height',
+        attemptedMm,
+        stoppedAtMm: clampedMm,
+        direction: 'max',
+        blockers,
+      });
+      setHeightInputText(String(clampedMm));
+      updateCabinetsBatch(selectedCabinetIds, { height: clampedMm / 10 });
+      return;
+    }
+
+    setDimAlert(null);
+    setHeightInputText(String(attemptedMm));
+    updateCabinetsBatch(selectedCabinetIds, { height: attemptedMm / 10 });
+  };
+
+  const applyBatchDepthMm = (attemptedMmRaw: number) => {
+    const attemptedMm = Math.round(attemptedMmRaw);
+    if (!Number.isFinite(attemptedMm) || attemptedMm <= 0) return;
+
+    if (groupConstraints.depthConflict) {
+      setDimAlert({
+        axis: 'depth',
+        attemptedMm,
+        stoppedAtMm: groupConstraints.curMinD,
+        direction: 'min',
+        blockers: [
+          ...groupConstraints.limitingMinDepth.map((b) => ({
+            id: b.id,
+            modNumber: b.modNumber,
+            label: b.label,
+            limitMm: b.minDepthMm,
+            reason: b.minDepthReason,
+          })),
+          ...groupConstraints.limitingMaxDepth.map((b) => ({
+            id: b.id,
+            modNumber: b.modNumber,
+            label: b.label,
+            limitMm: b.maxDepthMm,
+            reason: b.maxDepthReason,
+          })),
+        ],
+      });
+      return;
+    }
+
+    if (attemptedMm < groupConstraints.effectiveMinDepthMm) {
+      const clampedMm = groupConstraints.effectiveMinDepthMm;
+      const blockers = groupConstraints.perCab
+        .filter((p) => attemptedMm < p.minDepthMm)
+        .sort((a, b) => b.minDepthMm - a.minDepthMm)
+        .map((p) => ({
+          id: p.id,
+          modNumber: p.modNumber,
+          label: p.label,
+          limitMm: p.minDepthMm,
+          reason: p.minDepthReason,
+        }));
+      setDimAlert({
+        axis: 'depth',
+        attemptedMm,
+        stoppedAtMm: clampedMm,
+        direction: 'min',
+        blockers,
+      });
+      setDepthInputText(String(clampedMm));
+      updateCabinetsBatch(selectedCabinetIds, { depth: clampedMm / 10 });
+      return;
+    }
+
+    if (attemptedMm > groupConstraints.effectiveMaxDepthMm) {
+      const clampedMm = groupConstraints.effectiveMaxDepthMm;
+      const blockers = groupConstraints.perCab
+        .filter((p) => attemptedMm > p.maxDepthMm)
+        .sort((a, b) => a.maxDepthMm - b.maxDepthMm)
+        .map((p) => ({
+          id: p.id,
+          modNumber: p.modNumber,
+          label: p.label,
+          limitMm: p.maxDepthMm,
+          reason: p.maxDepthReason,
+        }));
+      setDimAlert({
+        axis: 'depth',
+        attemptedMm,
+        stoppedAtMm: clampedMm,
+        direction: 'max',
+        blockers,
+      });
+      setDepthInputText(String(clampedMm));
+      updateCabinetsBatch(selectedCabinetIds, { depth: clampedMm / 10 });
+      return;
+    }
+
+    setDimAlert(null);
+    setDepthInputText(String(attemptedMm));
+    updateCabinetsBatch(selectedCabinetIds, { depth: attemptedMm / 10 });
+  };
+
+  const handleBatchNudge = (dx: number, dz: number) => {
+    const selectedSet = new Set(selectedCabinetIds);
+    const roomPoly = roomConfig?.vertices?.map((v) => [v.x, v.y] as [number, number]) || [];
+    let effDx = dx;
+    let effDz = dz;
+
+    for (const cab of selectedCabinets) {
+      const candPos: [number, number, number] = [cab.position[0] + effDx, cab.position[1], cab.position[2] + effDz];
+      const clampedPos = constrainInsideRoomAndWalls(
+        candPos,
+        cab.rotation || 0,
+        cab.width,
+        cab.depth,
+        cab.height,
+        effectiveWalls,
+        roomPoly,
+        architecturalElements
+      );
+      effDx += clampedPos[0] - candPos[0];
+      effDz += clampedPos[2] - candPos[2];
+    }
+
+    if (Math.abs(effDx) < 0.05 && Math.abs(effDz) < 0.05) {
+      setMoveError('Tope de muro o límite de habitación alcanzado.');
+      return;
+    }
+
+    for (const cab of selectedCabinets) {
+      const nextPos: [number, number, number] = [
+        Math.round((cab.position[0] + effDx) * 10) / 10,
+        cab.position[1],
+        Math.round((cab.position[2] + effDz) * 10) / 10,
+      ];
+      const candBox = getCabinetBox2D({
+        position: nextPos,
+        width: cab.width,
+        depth: cab.depth,
+        height: cab.height,
+        rotation: cab.rotation || 0,
+        type: cab.type,
+      });
+      const collides = cabinets.some((other) => {
+        if (selectedSet.has(other.id)) return false;
+        return checkOBBCollision(candBox, getCabinetBox2D(other), 0.6).colliding;
+      });
+      if (collides) {
+        setMoveError('Movimiento detenido: el grupo colisionaría con otro mueble no seleccionado.');
+        return;
+      }
+    }
+
+    setMoveError(null);
+    updateCabinetsBatch(selectedCabinetIds, (cab) => ({
+      position: [
+        Math.round((cab.position[0] + effDx) * 10) / 10,
+        cab.position[1],
+        Math.round((cab.position[2] + effDz) * 10) / 10,
+      ],
+    }));
+  };
+
+  const hasWallSelected = selectedCabinets.some((c) => c.type === 'wall');
+  const handleBatchWallElevation = (dyCm: number) => {
+    const wallIds = selectedCabinets.filter((c) => c.type === 'wall').map((c) => c.id);
+    if (wallIds.length === 0) return;
+    const maxWallH = roomConfig?.wallHeight || 250;
+    updateCabinetsBatch(wallIds, (cab) => {
+      const curBottom = cab.position[1] - cab.height / 2;
+      const nextBottom = Math.max(90, Math.min(maxWallH - cab.height, Math.round(curBottom + dyCm)));
+      return {
+        position: [cab.position[0], nextBottom + cab.height / 2, cab.position[2]],
+      };
+    });
+  };
+
+  const handleBatchTextureSelect = (url: string, mat: 'hpl' | 'melamina' | 'durolac', thicknessMm?: number) => {
+    const isExplicitCabinetMat = mat === 'melamina' || mat === 'hpl' || mat === 'durolac';
+    const isStone =
+      !isExplicitCabinetMat &&
+      qstoneCatalog.some(
+        (p) =>
+          p.id === url ||
+          (Boolean(p.textureUrl) && !p.textureUrl?.startsWith('#') && !url.startsWith('#') && p.textureUrl === url)
+      );
+    if (isStone) {
+      const matchedProd =
+        qstoneCatalog.find(
+          (p) =>
+            p.id === url ||
+            (Boolean(p.textureUrl) && !p.textureUrl?.startsWith('#') && !url.startsWith('#') && p.textureUrl === url)
+        ) || qstoneCatalog[0];
+      if (matchedProd) {
+        setCountertopConfig({ selectedProductId: matchedProd.id, enabled: true });
+      }
+      return;
+    }
+
+    const urlLower = url.toLowerCase();
+    const effectiveMat: 'melamina' | 'hpl' =
+      mat === 'hpl' ||
+      urlLower.includes('abet') ||
+      urlLower.includes('laminati') ||
+      urlLower.includes('fiore') ||
+      urlLower.includes('broccato')
+        ? 'hpl'
+        : 'melamina';
+
+    updateCabinetsBatch(selectedCabinetIds, (cab) => {
+      if (cab.type === 'decoration' || cab.variant?.startsWith('deco_')) return {};
+      if (batchPart === 'all') {
+        return {
+          structureColor: url,
+          structureMaterial: effectiveMat,
+          doorColor: url,
+          doorMaterial: effectiveMat,
+          drawerFrontColor: url,
+          drawerFrontMaterial: effectiveMat,
+          drawerInnerColor: url,
+          drawerInnerMaterial: effectiveMat,
+          shelfColor: url,
+          shelfMaterial: effectiveMat,
+          backColor: url,
+          backMaterial: effectiveMat,
+          socleColor: url,
+          socleMaterial: effectiveMat,
+          ...(cab.leftCoverPanel?.enabled
+            ? { leftCoverPanel: { ...cab.leftCoverPanel, color: url, material: effectiveMat } }
+            : {}),
+          ...(cab.rightCoverPanel?.enabled
+            ? { rightCoverPanel: { ...cab.rightCoverPanel, color: url, material: effectiveMat } }
+            : {}),
+        };
+      }
+      if (batchPart === 'structure') return { structureColor: url, structureMaterial: effectiveMat };
+      if (batchPart === 'doors') return { doorColor: url, doorMaterial: effectiveMat };
+      if (batchPart === 'drawerFronts') return { drawerFrontColor: url, drawerFrontMaterial: effectiveMat };
+      if (batchPart === 'drawerInner') return { drawerInnerColor: url, drawerInnerMaterial: effectiveMat };
+      if (batchPart === 'shelves') return { shelfColor: url, shelfMaterial: effectiveMat };
+      if (batchPart === 'back') {
+        const isDuro = mat === 'durolac' || thicknessMm === 3;
+        return {
+          backColor: url,
+          backMaterial: isDuro ? 'durolac' : effectiveMat,
+          backThickness: thicknessMm || (isDuro ? 3 : 15),
+        };
+      }
+      if (batchPart === 'socle') return { socleColor: url, socleMaterial: effectiveMat };
+      if (batchPart === 'coverPanels') {
+        return {
+          ...(cab.leftCoverPanel?.enabled
+            ? { leftCoverPanel: { ...cab.leftCoverPanel, color: url, material: effectiveMat } }
+            : {}),
+          ...(cab.rightCoverPanel?.enabled
+            ? { rightCoverPanel: { ...cab.rightCoverPanel, color: url, material: effectiveMat } }
+            : {}),
+        };
+      }
+      return {};
+    });
+  };
+
+  const applyBatchHandleModel = (modelId: HandleModelId) => {
+    const item = HANDLE_CATALOG.find((m) => m.id === modelId);
+    if (!item) return;
+    if (golaSystem !== 'none' && modelId !== 'none') {
+      setGolaSystem('none');
+    }
+    const baseFinish: HandleFinish = item.finishes.includes(storeHandleConfig.finish)
+      ? storeHandleConfig.finish
+      : item.finishes[0] || 'negro';
+    const baseLen = item.lengths.includes(storeHandleConfig.lengthMm)
+      ? storeHandleConfig.lengthMm
+      : item.lengths[0] || 0;
+
+    updateCabinetsBatch(selectedCabinetIds, (cab) => ({
+      handleConfig: {
+        ...(cab.handleConfig || storeHandleConfig),
+        model: modelId,
+        finish: baseFinish,
+        lengthMm: baseLen,
+      },
+    }));
+  };
+
+  const applyBatchHandleFinish = (finish: HandleFinish) => {
+    if (golaSystem !== 'none') setGolaSystem('none');
+    updateCabinetsBatch(selectedCabinetIds, (cab) => ({
+      handleConfig: {
+        ...(cab.handleConfig || storeHandleConfig),
+        finish,
+      },
+    }));
+  };
+
+  const sectionCardCls = `rounded-xl border overflow-hidden ${
+    isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+  }`;
+
+  const heightSliderVal = Math.max(
+    groupConstraints.sliderMinHeightMm,
+    Math.min(groupConstraints.sliderMaxHeightMm, groupConstraints.curMinH)
+  );
+  const depthSliderVal = Math.max(
+    groupConstraints.sliderMinDepthMm,
+    Math.min(groupConstraints.sliderMaxDepthMm, groupConstraints.curMinD)
+  );
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {/* Cabecera Selección Múltiple */}
+      <div className={`p-3 rounded-xl border flex flex-col gap-2.5 ${
+        isLight
+          ? 'bg-orange-50/80 border-orange-200/90 text-slate-800'
+          : 'bg-orange-500/10 border-orange-500/30 text-slate-100'
+      }`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <CheckSquare size={15} className="text-orange-500 shrink-0" />
+            <span className="text-xs font-bold uppercase tracking-wider truncate">
+              Selección Múltiple ({selectedEntries.length})
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSelectedCabinetIds(cabinets.map((c) => c.id))}
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer transition-colors ${
+                isLight
+                  ? 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  : 'bg-white/10 text-slate-200 hover:bg-white/20'
+              }`}
+              title="Seleccionar todos los muebles de la escena"
+            >
+              Todos
+            </button>
+            <button
+              type="button"
+              onClick={() => clearMultiSelection()}
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer transition-colors ${
+                isLight
+                  ? 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+                  : 'bg-white/10 text-slate-300 hover:text-white'
+              }`}
+              title="Limpiar selección"
+            >
+              Limpiar
+            </button>
+            <button
+              type="button"
+              onClick={() => setMultiSelectMode(false)}
+              className={`p-1 rounded-md cursor-pointer transition-colors ${
+                isLight
+                  ? 'text-slate-500 hover:text-slate-900 hover:bg-white/80'
+                  : 'text-slate-400 hover:text-white hover:bg-white/10'
+              }`}
+              title="Salir de selección múltiple (ESC)"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+
+        {/* Chips de muebles seleccionados */}
+        <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-0.5">
+          {selectedEntries.map(({ cab, modNumber }) => (
+            <span
+              key={cab.id}
+              className={`inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded-md text-[10px] font-medium border ${
+                isLight
+                  ? 'bg-white border-orange-200/90 text-slate-700'
+                  : 'bg-zinc-900/80 border-orange-500/30 text-slate-200'
+              }`}
+            >
+              <span className="font-bold text-orange-600 dark:text-orange-400">M{modNumber}</span>
+              <span className="truncate max-w-[110px]">{getCabinetLabel(cab, modNumber - 1)}</span>
+              <button
+                type="button"
+                onClick={() => toggleCabinetSelection(cab.id)}
+                className="p-0.5 rounded hover:bg-orange-500/15 text-slate-400 hover:text-rose-500 cursor-pointer"
+                title="Quitar de la selección"
+              >
+                <X size={10} />
+              </button>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* ALARMA DE RESTRICCIÓN DE MEDIDA (TOPE ACTIVO) */}
+      {dimAlert && (
+        <div className={`p-3 rounded-xl border flex flex-col gap-2 animate-in fade-in duration-150 ${
+          isLight
+            ? 'bg-rose-50 border-rose-300 text-rose-950'
+            : 'bg-rose-500/15 border-rose-500/40 text-rose-100'
+        }`}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle size={15} className="text-rose-500 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold leading-snug">
+                  {dimAlert.axis === 'depth' ? 'Profundidad' : 'Alto'} detenido en {dimAlert.stoppedAtMm} mm
+                </div>
+                <div className={`text-[10px] mt-0.5 ${isLight ? 'text-rose-700' : 'text-rose-200/90'}`}>
+                  Intentaste aplicar {dimAlert.attemptedMm} mm, pero {dimAlert.blockers.length === 1 ? 'un mueble tiene restricción' : `${dimAlert.blockers.length} muebles tienen restricción`}:
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDimAlert(null)}
+              className="p-0.5 rounded text-rose-400 hover:text-rose-600 cursor-pointer shrink-0"
+              title="Cerrar alarma"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {dimAlert.blockers.map((b) => (
+              <div
+                key={`${b.id}-${b.limitMm}`}
+                className={`p-2 rounded-lg border flex items-start justify-between gap-2 ${
+                  isLight ? 'bg-white/90 border-rose-200' : 'bg-black/30 border-rose-500/30'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-bold truncate">
+                    MOD {b.modNumber} · {b.label}
+                  </div>
+                  <div className={`text-[10px] leading-snug ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                    {b.reason}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleCabinetSelection(b.id)}
+                  className={`shrink-0 px-2 py-1 rounded-md text-[9.5px] font-bold uppercase tracking-wide cursor-pointer transition-colors ${
+                    isLight
+                      ? 'bg-rose-100 hover:bg-rose-200 text-rose-800'
+                      : 'bg-rose-500/25 hover:bg-rose-500/40 text-rose-200'
+                  }`}
+                  title="Quitar este mueble del grupo para poder ajustar el resto"
+                >
+                  Quitar
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* SECCIÓN 1: ALTO Y PROFUNDIDAD EN BLOQUE (ANCHO PROTEGIDO) */}
+      <div className={sectionCardCls}>
+        <button
+          type="button"
+          onClick={() => setOpenSections((s) => ({ ...s, dimensions: !s.dimensions }))}
+          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
+            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Ruler size={14} className="text-orange-500 shrink-0" />
+            <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
+              Alto y Profundidad
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+              isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
+            }`}>
+              <Lock size={9} />
+              Ancho fijo
+            </span>
+            {openSections.dimensions ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+          </div>
+        </button>
+
+        {openSections.dimensions && (
+          <div className={`p-3 border-t flex flex-col gap-3.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+            {/* ALTO TOTAL EN BLOQUE */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                  Alto Total (mm)
+                </span>
+                <span className={`text-[10px] font-mono tabular-nums ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {groupConstraints.isUniformH
+                    ? `${groupConstraints.curMinH} mm`
+                    : `Mixto (${groupConstraints.curMinH}–${groupConstraints.curMaxH} mm)`}
+                </span>
+              </div>
+
+              {groupConstraints.heightConflict ? (
+                <div className={`p-2 rounded-lg border text-[10px] leading-snug flex items-start gap-1.5 ${
+                  isLight ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                }`}>
+                  <AlertTriangle size={13} className="text-amber-500 shrink-0 mt-0.5" />
+                  <span>
+                    Sin rango de alto común (mín. {groupConstraints.effectiveMinHeightMm} mm &gt; máx. {groupConstraints.effectiveMaxHeightMm} mm). Quita los módulos de distinta categoría para unificar el alto.
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => applyBatchHeightMm((groupConstraints.isUniformH ? groupConstraints.curMinH : heightSliderVal) - 10)}
+                      className={`px-2 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                        isLight ? 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-200'
+                      }`}
+                      title="Reducir 10 mm"
+                    >
+                      −10
+                    </button>
+                    <input
+                      type="number"
+                      value={heightInputText}
+                      placeholder={groupConstraints.isUniformH ? String(groupConstraints.curMinH) : `${groupConstraints.curMinH}–${groupConstraints.curMaxH}`}
+                      onFocus={() => {
+                        heightFocusedRef.current = true;
+                      }}
+                      onChange={(e) => setHeightInputText(e.target.value)}
+                      onBlur={() => {
+                        heightFocusedRef.current = false;
+                        const parsed = parseFloat(heightInputText);
+                        if (Number.isFinite(parsed) && parsed > 0) {
+                          applyBatchHeightMm(parsed);
+                        } else {
+                          setHeightInputText(groupConstraints.isUniformH ? String(groupConstraints.curMinH) : '');
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          (e.currentTarget as HTMLInputElement).blur();
+                        }
+                      }}
+                      className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-xs font-mono font-semibold text-center ${
+                        isLight
+                          ? 'bg-white border-slate-200 text-slate-900 focus:border-orange-400 outline-none'
+                          : 'bg-black/40 border-white/15 text-white focus:border-orange-500 outline-none'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => applyBatchHeightMm((groupConstraints.isUniformH ? groupConstraints.curMaxH : heightSliderVal) + 10)}
+                      className={`px-2 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                        isLight ? 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-200'
+                      }`}
+                      title="Aumentar 10 mm"
+                    >
+                      +10
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={groupConstraints.sliderMinHeightMm}
+                    max={groupConstraints.sliderMaxHeightMm}
+                    step={5}
+                    value={heightSliderVal}
+                    onChange={(e) => applyBatchHeightMm(Number(e.target.value))}
+                    className="w-full cursor-pointer accent-orange-500"
+                  />
+                  <div className={`flex items-center justify-between text-[9.5px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    <span>Tope mín: <strong className="tabular-nums">{groupConstraints.effectiveMinHeightMm} mm</strong></span>
+                    <span>Tope máx: <strong className="tabular-nums">{groupConstraints.effectiveMaxHeightMm} mm</strong></span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className={`h-px ${isLight ? 'bg-slate-100' : 'bg-white/10'}`} />
+
+            {/* PROFUNDIDAD EN BLOQUE */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                  Profundidad (mm)
+                </span>
+                <span className={`text-[10px] font-mono tabular-nums ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {groupConstraints.isUniformD
+                    ? `${groupConstraints.curMinD} mm`
+                    : `Mixto (${groupConstraints.curMinD}–${groupConstraints.curMaxD} mm)`}
+                </span>
+              </div>
+
+              {groupConstraints.depthConflict ? (
+                <div className={`p-2 rounded-lg border text-[10px] leading-snug flex items-start gap-1.5 ${
+                  isLight ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                }`}>
+                  <AlertTriangle size={13} className="text-amber-500 shrink-0 mt-0.5" />
+                  <span>
+                    Sin profundidad común válida (mín. {groupConstraints.effectiveMinDepthMm} mm &gt; máx. {groupConstraints.effectiveMaxDepthMm} mm). Quita el módulo con profundidad fija para continuar.
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => applyBatchDepthMm((groupConstraints.isUniformD ? groupConstraints.curMinD : depthSliderVal) - 10)}
+                      className={`px-2 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                        isLight ? 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-200'
+                      }`}
+                      title="Reducir 10 mm"
+                    >
+                      −10
+                    </button>
+                    <input
+                      type="number"
+                      value={depthInputText}
+                      placeholder={groupConstraints.isUniformD ? String(groupConstraints.curMinD) : `${groupConstraints.curMinD}–${groupConstraints.curMaxD}`}
+                      onFocus={() => {
+                        depthFocusedRef.current = true;
+                      }}
+                      onChange={(e) => setDepthInputText(e.target.value)}
+                      onBlur={() => {
+                        depthFocusedRef.current = false;
+                        const parsed = parseFloat(depthInputText);
+                        if (Number.isFinite(parsed) && parsed > 0) {
+                          applyBatchDepthMm(parsed);
+                        } else {
+                          setDepthInputText(groupConstraints.isUniformD ? String(groupConstraints.curMinD) : '');
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          (e.currentTarget as HTMLInputElement).blur();
+                        }
+                      }}
+                      className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-xs font-mono font-semibold text-center ${
+                        isLight
+                          ? 'bg-white border-slate-200 text-slate-900 focus:border-orange-400 outline-none'
+                          : 'bg-black/40 border-white/15 text-white focus:border-orange-500 outline-none'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => applyBatchDepthMm((groupConstraints.isUniformD ? groupConstraints.curMaxD : depthSliderVal) + 10)}
+                      className={`px-2 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                        isLight ? 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-200'
+                      }`}
+                      title="Aumentar 10 mm"
+                    >
+                      +10
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={groupConstraints.sliderMinDepthMm}
+                    max={groupConstraints.sliderMaxDepthMm}
+                    step={5}
+                    value={depthSliderVal}
+                    onChange={(e) => applyBatchDepthMm(Number(e.target.value))}
+                    className="w-full cursor-pointer accent-orange-500"
+                  />
+                  <div className={`flex items-center justify-between text-[9.5px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    <span>Tope mín: <strong className="tabular-nums">{groupConstraints.effectiveMinDepthMm} mm</strong></span>
+                    <span>Tope máx: <strong className="tabular-nums">{groupConstraints.effectiveMaxDepthMm} mm</strong></span>
+                  </div>
+                  {groupConstraints.effectiveMinDepthMm > groupConstraints.sliderMinDepthMm && (
+                    <div className={`text-[9.5px] leading-snug px-2 py-1 rounded-md border ${
+                      isLight ? 'bg-amber-50/70 border-amber-200/80 text-amber-800' : 'bg-amber-500/10 border-amber-500/25 text-amber-300'
+                    }`}>
+                      Límite activo: <strong>MOD {groupConstraints.limitingMinDepth[0]?.modNumber}</strong> ({groupConstraints.limitingMinDepth[0]?.minDepthReason})
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* SECCIÓN 2: MOVER EN BLOQUE (SIN ROTACIÓN) */}
+      <div className={sectionCardCls}>
+        <button
+          type="button"
+          onClick={() => setOpenSections((s) => ({ ...s, move: !s.move }))}
+          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
+            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Move3D size={14} className="text-orange-500 shrink-0" />
+            <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
+              Mover en Bloque
+            </span>
+          </div>
+          {openSections.move ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+        </button>
+
+        {openSections.move && (
+          <div className={`p-3 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+            <p className={`text-[10.5px] leading-snug ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              Arrastra cualquier mueble seleccionado en el visor 3D/2D o desplaza el bloque con precisión:
+            </p>
+            <div className="flex items-center justify-between gap-1.5">
+              <span className={`text-[10px] font-semibold uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                Paso
+              </span>
+              <div className="flex items-center gap-1">
+                {[1, 5, 10].map((step) => (
+                  <button
+                    key={step}
+                    type="button"
+                    onClick={() => setMoveStepCm(step)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer transition-colors ${
+                      moveStepCm === step
+                        ? 'bg-orange-500 text-white'
+                        : isLight
+                          ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                    }`}
+                  >
+                    {step} cm
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 max-w-[168px] mx-auto w-full">
+              <div />
+              <button
+                type="button"
+                onClick={() => handleBatchNudge(0, -moveStepCm)}
+                className={`p-2 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
+                }`}
+                title={`Mover -Z (${moveStepCm} cm)`}
+              >
+                <ArrowUp size={14} />
+              </button>
+              <div />
+              <button
+                type="button"
+                onClick={() => handleBatchNudge(-moveStepCm, 0)}
+                className={`p-2 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
+                }`}
+                title={`Mover Izquierda -X (${moveStepCm} cm)`}
+              >
+                <ArrowLeft size={14} />
+              </button>
+              <div className={`rounded-lg flex items-center justify-center text-[9.5px] font-mono font-bold ${
+                isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/5 text-slate-400'
+              }`}>
+                {moveStepCm}cm
+              </div>
+              <button
+                type="button"
+                onClick={() => handleBatchNudge(moveStepCm, 0)}
+                className={`p-2 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
+                }`}
+                title={`Mover Derecha +X (${moveStepCm} cm)`}
+              >
+                <ArrowRight size={14} />
+              </button>
+              <div />
+              <button
+                type="button"
+                onClick={() => handleBatchNudge(0, moveStepCm)}
+                className={`p-2 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                  isLight ? 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-orange-500/20 text-slate-200'
+                }`}
+                title={`Mover +Z (${moveStepCm} cm)`}
+              >
+                <ArrowDown size={14} />
+              </button>
+              <div />
+            </div>
+
+            {hasWallSelected && (
+              <div className={`pt-2 border-t flex items-center justify-between gap-2 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                <span className={`text-[10.5px] font-semibold ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                  Altura Aéreos (Y)
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleBatchWallElevation(-moveStepCm)}
+                    className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold cursor-pointer ${
+                      isLight ? 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-200'
+                    }`}
+                  >
+                    Bajar −{moveStepCm}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBatchWallElevation(moveStepCm)}
+                    className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold cursor-pointer ${
+                      isLight ? 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700' : 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-200'
+                    }`}
+                  >
+                    Subir +{moveStepCm}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {moveError && (
+              <div className={`p-2 rounded-lg border text-[10px] font-medium flex items-center gap-1.5 ${
+                isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/15 border-rose-500/30 text-rose-200'
+              }`}>
+                <AlertTriangle size={12} className="text-rose-500 shrink-0" />
+                <span>{moveError}</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* SECCIÓN 3: ACABADOS Y MATERIALES EN BLOQUE */}
+      <div className={sectionCardCls}>
+        <button
+          type="button"
+          onClick={() => setOpenSections((s) => ({ ...s, finishes: !s.finishes }))}
+          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
+            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Palette size={14} className="text-orange-500 shrink-0" />
+            <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
+              Acabados en Bloque
+            </span>
+          </div>
+          {openSections.finishes ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+        </button>
+
+        {openSections.finishes && (
+          <div className={`p-2.5 border-t flex flex-col gap-2.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+            <div className="flex flex-wrap gap-1">
+              {BATCH_FINISH_PART_LABELS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setBatchPart(item.id);
+                    globalState.setTargetPart(item.id as any);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors ${
+                    batchPart === item.id
+                      ? 'bg-orange-500 text-white'
+                      : isLight
+                        ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <TexturesSection
+              onSelectTexture={handleBatchTextureSelect}
+              title={`Aplicar a: ${BATCH_FINISH_PART_LABELS.find((p) => p.id === batchPart)?.label || 'Todo'}`}
+              badgeText={`${selectedEntries.length} módulos`}
+              isLight={isLight}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* SECCIÓN 4: OTRAS PROPIEDADES EN BLOQUE (VETA, TIRADORES, APERTURA, HPL) */}
+      <div className={sectionCardCls}>
+        <button
+          type="button"
+          onClick={() => setOpenSections((s) => ({ ...s, extras: !s.extras }))}
+          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
+            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Sliders size={14} className="text-orange-500 shrink-0" />
+            <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
+              Veta, Tiradores y Apertura
+            </span>
+          </div>
+          {openSections.extras ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+        </button>
+
+        {openSections.extras && (
+          <div className={`p-3 border-t flex flex-col gap-3 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+            {/* Dirección de Veta */}
+            <div className="flex flex-col gap-1.5">
+              <span className={`text-[10.5px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                Dirección de Veta
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateCabinetsBatch(selectedCabinetIds, {
+                      grainDirection: 'vertical',
+                      grainElements: {},
+                    })
+                  }
+                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    isLight ? 'bg-slate-50 border-slate-200 hover:border-orange-400 text-slate-700' : 'bg-white/5 border-white/10 hover:border-orange-500 text-slate-200'
+                  }`}
+                >
+                  Vertical
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateCabinetsBatch(selectedCabinetIds, {
+                      grainDirection: 'horizontal',
+                      grainElements: {},
+                    })
+                  }
+                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    isLight ? 'bg-slate-50 border-slate-200 hover:border-orange-400 text-slate-700' : 'bg-white/5 border-white/10 hover:border-orange-500 text-slate-200'
+                  }`}
+                >
+                  Horizontal
+                </button>
+              </div>
+            </div>
+
+            {/* Apertura Puertas y Cajones */}
+            <div className="flex flex-col gap-1.5">
+              <span className={`text-[10.5px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                Puertas y Cajones
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateCabinetsBatch(selectedCabinetIds, {
+                      isOpen: true,
+                      openElements: {},
+                    })
+                  }
+                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    isLight ? 'bg-slate-50 border-slate-200 hover:border-orange-400 text-slate-700' : 'bg-white/5 border-white/10 hover:border-orange-500 text-slate-200'
+                  }`}
+                >
+                  Abrir Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateCabinetsBatch(selectedCabinetIds, {
+                      isOpen: false,
+                      openElements: {},
+                    })
+                  }
+                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    isLight ? 'bg-slate-50 border-slate-200 hover:border-orange-400 text-slate-700' : 'bg-white/5 border-white/10 hover:border-orange-500 text-slate-200'
+                  }`}
+                >
+                  Cerrar Todos
+                </button>
+              </div>
+            </div>
+
+            {/* Tiradores del Grupo */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className={`text-[10.5px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                  Tiradores del Grupo
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateCabinetsBatch(selectedCabinetIds, { handleConfig: undefined })}
+                  className="text-[10px] text-orange-500 hover:underline font-semibold cursor-pointer"
+                >
+                  Usar global
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {HANDLE_CATALOG.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => applyBatchHandleModel(item.id)}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-medium truncate text-left cursor-pointer transition-colors ${
+                      isLight ? 'bg-slate-50 border-slate-200 hover:border-orange-400 text-slate-700' : 'bg-white/5 border-white/10 hover:border-orange-500 text-slate-200'
+                    }`}
+                  >
+                    {item.name}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {(['negro', 'aluminio', 'acero', 'dorado', 'bronce', 'blanco'] as HandleFinish[]).map((fin) => (
+                  <button
+                    key={fin}
+                    type="button"
+                    onClick={() => applyBatchHandleFinish(fin)}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9.5px] font-medium cursor-pointer ${
+                      isLight ? 'bg-white border-slate-200 hover:border-orange-400 text-slate-700' : 'bg-white/5 border-white/10 hover:border-orange-500 text-slate-200'
+                    }`}
+                    title={`Aplicar acabado ${FINISH_LABELS[fin] || fin}`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                      style={{ backgroundColor: FINISH_HEX[fin] || '#333' }}
+                    />
+                    <span>{FINISH_LABELS[fin] || fin}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Balanceador HPL */}
+            <div className="flex flex-col gap-1.5">
+              <span className={`text-[10.5px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                Balanceador HPL
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => updateCabinetsBatch(selectedCabinetIds, { hplBalancer: true })}
+                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    isLight ? 'bg-slate-50 border-slate-200 hover:border-orange-400 text-slate-700' : 'bg-white/5 border-white/10 hover:border-orange-500 text-slate-200'
+                  }`}
+                >
+                  Activar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateCabinetsBatch(selectedCabinetIds, { hplBalancer: false })}
+                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    isLight ? 'bg-slate-50 border-slate-200 hover:border-orange-400 text-slate-700' : 'bg-white/5 border-white/10 hover:border-orange-500 text-slate-200'
+                  }`}
+                >
+                  Desactivar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ELIMINAR EN BLOQUE */}
+      <button
+        type="button"
+        onClick={() => removeCabinetsBatch(selectedCabinetIds)}
+        className={`w-full py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+          isLight
+            ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-700'
+            : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/35 text-rose-300'
+        }`}
+      >
+        <Trash2 size={13} />
+        <span>Eliminar {selectedEntries.length} muebles seleccionados</span>
+      </button>
+    </div>
+  );
 }
 

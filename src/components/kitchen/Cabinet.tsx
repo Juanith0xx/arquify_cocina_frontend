@@ -2079,7 +2079,7 @@ interface CabinetProps extends CabinetType {
 
 function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, cornerLeftDepth, cornerRightDepth, towerLowerType, towerRearVentilation, accessories }: CabinetProps) {
    const assemblyHighlight = useAssemblyHighlight();
-   const { activeCabinetId, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
+   const { activeCabinetId, selectedCabinetIds, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
    const handleConfig = propHandleConfig || storeHandleConfig;
 
    // Sanitización estricta: Piedras y cuarzos Qstone aplican ÚNICAMENTE a la cubierta.
@@ -2155,7 +2155,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
    const isGolaGloballyActive = golaSystem === 'aluminum' || golaSystem === 'black';
    const showHandle = !isGolaGloballyActive && handleConfig && handleConfig.model !== 'none';
    const isPestanaHandle = handleConfig?.model === 'ce' || handleConfig?.model === 'oslo';
-   const isActive = activeCabinetId === id;
+   const isMultiSelected = selectedCabinetIds.includes(id);
+   const isActive = activeCabinetId === id || isMultiSelected;
    const is2D = viewMode === '2d';
 
    const isElementOpen = (key: string) => {
@@ -6114,7 +6115,7 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
           </group>
 
           {/* 4. Tooltip Flotante Moderno "MÓDULO ACTIVO" (Elevado, Anclado por Base y Compacto) */}
-          {cabinetIndex >= 0 && (
+          {cabinetIndex >= 0 && !(isMultiSelected && selectedCabinetIds.length > 1) && (
             <group position={[0, height / 2, 0]} renderOrder={1005}>
               {/* Conector vertical fino estilo callout CAD desde la cubierta hasta el pop-up */}
               <Line
@@ -6255,11 +6256,23 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
          onPointerDown={(e) => {
             if (assemblyHighlight.active) return;
             if (e.button !== 0) return;
-            const currentTool = useKitchenStore.getState().toolMode;
+            const st = useKitchenStore.getState();
+            const currentTool = st.toolMode;
             if (currentTool.startsWith('place_') || currentTool === 'move_active') {
               return;
             }
             e.stopPropagation();
+            if (st.multiSelectMode) {
+              if (e.nativeEvent) {
+                (e.nativeEvent as any).__cabinetMultiHandled = true;
+              }
+              if (st.selectedCabinetIds.includes(id)) {
+                setDraggingCabinetId(id);
+              } else {
+                st.toggleCabinetSelection(id);
+              }
+              return;
+            }
             setActiveCabinet(id);
             setDraggingCabinetId(id);
           }}
