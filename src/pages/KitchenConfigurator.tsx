@@ -445,6 +445,50 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     effectiveRole === 'superadmin' || effectiveRole === 'tenant_admin' || effectiveRole === 'operator'
   );
 
+  const userAvatarKey = currentUser?.id
+    ? `arquify_avatar_${currentUser.id}`
+    : currentUser?.email
+    ? `arquify_avatar_${currentUser.email.trim().toLowerCase()}`
+    : supabaseUser?.id
+    ? `arquify_avatar_${supabaseUser.id}`
+    : null;
+
+  const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(() => {
+    if (currentUser?.avatar_url) return currentUser.avatar_url;
+    if (supabaseUser?.avatar_url) return supabaseUser.avatar_url;
+    if (userAvatarKey && typeof window !== 'undefined') {
+      try {
+        return localStorage.getItem(userAvatarKey);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  });
+  const [hasAvatarError, setHasAvatarError] = useState(false);
+
+  useEffect(() => {
+    setHasAvatarError(false);
+    if (currentUser?.avatar_url) {
+      setUserAvatarUrl(currentUser.avatar_url);
+      return;
+    }
+    if (supabaseUser?.avatar_url) {
+      setUserAvatarUrl(supabaseUser.avatar_url);
+      return;
+    }
+    if (userAvatarKey && typeof window !== 'undefined') {
+      try {
+        setUserAvatarUrl(localStorage.getItem(userAvatarKey));
+        return;
+      } catch {
+        setUserAvatarUrl(null);
+        return;
+      }
+    }
+    setUserAvatarUrl(null);
+  }, [currentUser?.avatar_url, supabaseUser?.avatar_url, userAvatarKey, isBackofficeOpen]);
+
   // Control de Acceso y Trazabilidad en Auditoría del Superadmin
   useEffect(() => {
     if (!isAuthenticated) {
@@ -1671,7 +1715,14 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               title="Opciones de vista, tema y cuenta"
               aria-label="Menú de usuario y utilidades"
             >
-              {(currentUser?.full_name || currentUser?.email || supabaseUser?.email) ? (
+              {userAvatarUrl && !hasAvatarError ? (
+                <img
+                  src={userAvatarUrl}
+                  alt="Foto de perfil"
+                  className="w-full h-full object-cover"
+                  onError={() => setHasAvatarError(true)}
+                />
+              ) : (currentUser?.full_name || currentUser?.email || supabaseUser?.email) ? (
                 <span className="uppercase text-[11px]">
                   {(currentUser?.full_name || currentUser?.email || supabaseUser?.email || 'A').charAt(0)}
                 </span>
