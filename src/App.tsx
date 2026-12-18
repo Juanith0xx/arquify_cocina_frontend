@@ -84,6 +84,7 @@ export default function App() {
     if (!assemblyParams && !arModelId) {
       checkSession();
       void useAdminStore.getState().syncCloudTextures();
+      void useAdminStore.getState().syncCloudSupplies();
     } else if (assemblyParams) {
       void useAdminStore.getState().syncCloudTextures();
     }

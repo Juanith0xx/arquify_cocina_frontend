@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   DollarSign,
   Search,
@@ -101,9 +101,15 @@ export function SuppliesPriceTab({
     addSupply,
     deleteSupply,
     resetSuppliesToDefault,
+    syncCloudSupplies,
+    saveSupplyToCloud,
     themeMode
   } = useAdminStore();
   const isLight = themeMode === 'light';
+
+  useEffect(() => {
+    void syncCloudSupplies();
+  }, [syncCloudSupplies]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | SupplyCategory>('all');
@@ -124,25 +130,49 @@ export function SuppliesPriceTab({
 
   const isProvider = !isSuperAdmin && Boolean(currentProviderId || currentProviderName);
 
-  // Modal para agregar nuevo insumo / material
+  // Modal para agregar nuevo insumo
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [newCategory, setNewCategory] = useState<SupplyCategory>('cubiertas_qstone');
+  const [isSavingSupply, setIsSavingSupply] = useState(false);
+  const [newCategory, setNewCategory] = useState<SupplyCategory>('herrajes');
   const [newName, setNewName] = useState('');
   const [newCode, setNewCode] = useState('');
   const [newSpec, setNewSpec] = useState('');
-  const [newUnit, setNewUnit] = useState('m²');
-  const [newPrice, setNewPrice] = useState<number>(180000);
+  const [newUnit, setNewUnit] = useState('Unid.');
+  const [newPrice, setNewPrice] = useState<number>(0);
   const [newStock, setNewStock] = useState<number>(50);
   const [newSupplier, setNewSupplier] = useState(
-    isProvider ? (currentProviderName || 'Mi Empresa') : 'Qstone Chile'
+    isProvider ? (currentProviderName || 'Mi Empresa') : ''
   );
   const [newNotes, setNewNotes] = useState('');
 
   const [newUnitFormat, setNewUnitFormat] = useState<'caja' | 'galon' | 'tinaja' | 'rollo' | 'metro_lineal' | 'unidad'>('unidad');
   const [newCoverageM2, setNewCoverageM2] = useState<number>(1);
   const [newCommissionPercent, setNewCommissionPercent] = useState<number>(20);
-  const [newProviderNetPrice, setNewProviderNetPrice] = useState<number>(10000);
+  const [newProviderNetPrice, setNewProviderNetPrice] = useState<number>(0);
   const [newImageUrl, setNewImageUrl] = useState<string>('');
+
+  const getDefaultUnitForCategory = (cat: SupplyCategory) => {
+    if (cat === 'cubiertas_qstone') return 'm²';
+    if (cat === 'melamina') return 'Plancha (4.57 m²)';
+    return 'Unid.';
+  };
+
+  const resetNewSupplyForm = (initialCategory: SupplyCategory = 'herrajes') => {
+    setNewCategory(initialCategory);
+    setNewName('');
+    setNewCode('');
+    setNewSpec('');
+    setNewUnit(getDefaultUnitForCategory(initialCategory));
+    setNewProviderNetPrice(0);
+    setNewCommissionPercent(20);
+    setNewPrice(0);
+    setNewStock(50);
+    setNewSupplier(isProvider ? (currentProviderName || 'Mi Empresa') : '');
+    setNewNotes('');
+    setNewUnitFormat('unidad');
+    setNewCoverageM2(1);
+    setNewImageUrl('');
+  };
 
   const categories: { id: 'all' | SupplyCategory; label: string; icon: any }[] = [
     { id: 'all', label: 'Todos los Insumos', icon: Filter },
@@ -326,45 +356,60 @@ export function SuppliesPriceTab({
     }
   };
 
-  const handleCreateSupply = (e: React.FormEvent) => {
+  const handleCreateSupply = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingSupply) return;
     if (!newName.trim() || !newCode.trim()) {
       alert('Por favor ingrese al menos el nombre y código del insumo.');
       return;
     }
 
-    const netPrice = Math.max(0, Number(newProviderNetPrice) || Number(newPrice));
+    const createdName = newName.trim();
+    const netPrice = Math.max(0, Number(newProviderNetPrice) || 0);
     const commPct = Math.max(0, Number(newCommissionPercent) || 0);
-    const calculatedFinalPrice = Math.round(netPrice * (1 + commPct / 100));
+    const parsedFinalPrice = Math.max(0, Math.round(Number(newPrice) || 0));
+    const finalPrice =
+      parsedFinalPrice > 0 ? parsedFinalPrice : Math.round(netPrice * (1 + commPct / 100));
 
-    addSupply({
-      category: newCategory,
-      name: newName.trim(),
-      code: newCode.trim().toUpperCase(),
-      spec: newSpec.trim() || 'Especificación estándar',
-      unit: newUnit.trim() || 'Unid.',
-      priceClp: calculatedFinalPrice,
-      providerNetPriceClp: netPrice,
-      commissionPercentage: commPct,
-      unitFormat: newUnitFormat,
-      coveragePerUnitM2: Math.max(0.1, Number(newCoverageM2) || 1),
-      imageUrl: newImageUrl.trim(),
-      supplier: isProvider ? (currentProviderName || 'Mi Empresa') : (newSupplier.trim() || 'Proveedor General'),
-      stockRef: Math.max(0, Number(newStock) || 0),
-      providerId: currentProviderId,
-      notes: newNotes.trim()
-    });
+    setIsSavingSupply(true);
+    try {
+      const newId = addSupply(
+        {
+          category: newCategory,
+          name: createdName,
+          code: newCode.trim().toUpperCase(),
+          spec: newSpec.trim() || 'Especificación estándar',
+          unit: newUnit.trim() || 'Unid.',
+          priceClp: finalPrice,
+          providerNetPriceClp: netPrice,
+          commissionPercentage: commPct,
+          unitFormat: newUnitFormat,
+          coveragePerUnitM2: Math.max(0.1, Number(newCoverageM2) || 1),
+          imageUrl: newImageUrl.trim(),
+          supplier: isProvider
+            ? currentProviderName || 'Mi Empresa'
+            : newSupplier.trim() || 'Proveedor General',
+          stockRef: Math.max(0, Number(newStock) || 0),
+          providerId: currentProviderId,
+          notes: newNotes.trim(),
+        },
+        { skipCloudSync: true }
+      );
 
-    setIsAddModalOpen(false);
-    // Limpiar campos
-    setNewName('');
-    setNewCode('');
-    setNewSpec('');
-    setNewPrice(180000);
-    setNewStock(50);
-    setNewNotes('');
-    setNewImageUrl('');
-    showToast(`Producto "${newName}" agregado al catálogo con éxito.`);
+      const cloudRes = await saveSupplyToCloud(newId, true);
+
+      setIsAddModalOpen(false);
+      resetNewSupplyForm(selectedCategory !== 'all' ? selectedCategory : 'herrajes');
+      if (cloudRes.ok) {
+        showToast(`Insumo "${createdName}" guardado en el catálogo y base de datos.`);
+      } else {
+        showToast(
+          `Insumo "${createdName}" guardado localmente (pendiente de sincronización con BD: ${cloudRes.error || 'sin conexión'}).`
+        );
+      }
+    } finally {
+      setIsSavingSupply(false);
+    }
   };
 
   const getCategoryBadge = (cat: SupplyCategory) => {
@@ -424,13 +469,7 @@ export function SuppliesPriceTab({
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => {
-              if (isProvider) {
-                setNewSupplier(currentProviderName || 'Mi Empresa');
-              } else {
-                setNewCategory('cubiertas_qstone');
-                setNewUnit('m²');
-                setNewSupplier('Qstone Chile');
-              }
+              resetNewSupplyForm(selectedCategory !== 'all' ? selectedCategory : 'herrajes');
               setIsAddModalOpen(true);
             }}
             className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
@@ -728,373 +767,563 @@ export function SuppliesPriceTab({
         </div>
       </div>
 
-      {/* Modal: Agregar Insumo / Material */}
+      {/* Modal: Agregar Nuevo Insumo */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
-            <div className="p-5 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/50">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                  <Sparkles size={16} />
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            className={`rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border animate-in zoom-in-95 duration-200 ${
+              isLight
+                ? 'bg-white border-zinc-200 text-zinc-900'
+                : 'bg-zinc-900 border-zinc-800 text-white'
+            }`}
+          >
+            {/* Header Modal */}
+            <div
+              className={`shrink-0 px-6 py-4 border-b flex items-center justify-between gap-4 ${
+                isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-900/80 border-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                    isLight
+                      ? 'bg-amber-50 border-amber-200 text-amber-600'
+                      : 'bg-amber-500/20 border-amber-500/30 text-amber-400'
+                  }`}
+                >
+                  <Sparkles size={19} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">
-                    {isProvider ? `Nuevo Producto de ${currentProviderName || 'Proveedor'}` : 'Nuevo Insumo o Cubierta'}
+                  <h3 className={`text-lg font-bold leading-tight ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+                    {isProvider ? `Nuevo Producto de ${currentProviderName || 'Proveedor'}` : 'Nuevo Insumo'}
                   </h3>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className={`text-sm mt-0.5 ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
                     {isProvider
-                      ? 'Carga un nuevo insumo con su valor venta y stock disponible en tu inventario'
-                      : 'Incorpora materiales de marmolería Qstone, herrajes o tableros con costo unitario'}
+                      ? 'Registra un nuevo insumo con su precio de venta y stock disponible'
+                      : 'Registra un nuevo insumo en el catálogo con su precio, formato y stock disponible'}
                   </p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setIsAddModalOpen(false)}
-                className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800"
+                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  isLight
+                    ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200/80'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
+                }`}
+                aria-label="Cerrar modal"
               >
-                <X size={16} />
+                <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateSupply} className="p-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Categoría
-                  </label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => {
-                      const cat = e.target.value as SupplyCategory;
-                      setNewCategory(cat);
-                      if (cat === 'cubiertas_qstone') {
-                        setNewUnit('m²');
-                        if (!isProvider) setNewSupplier('Qstone Chile');
-                      } else if (cat === 'melamina') {
-                        setNewUnit('Plancha (4.57 m²)');
-                        if (!isProvider) setNewSupplier('Arauco / Masisa');
-                      } else {
-                        setNewUnit('Unid.');
-                      }
-                    }}
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="cubiertas_qstone">Cubiertas Qstone (Cuarzo / Sinterizado / MO)</option>
-                    <option value="melamina">Melaminas & Tableros</option>
-                    <option value="herrajes">Herrajes & Accesorios</option>
-                    <option value="madera">Madera & Enchapados</option>
-                    <option value="fijaciones_sellantes">Fijaciones & Sellos</option>
-                    <option value="pisos">Pisos (Porcelanato, Flotante, Madera)</option>
-                    <option value="muros">Muros (Pintura, Papel Mural, Revestimientos)</option>
-                    <option value="cortinas">Cortinas</option>
-                    <option value="ventanas">Ventanas</option>
-                    <option value="puertas">Puertas</option>
-                    <option value="focos">Focos & Iluminación</option>
-                    <option value="rodones_burletes">Rodones & Burletes</option>
-                    <option value="marqueteria">Marquetería de Muros y Cielo</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Código SKU / Modelo
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ej: QS-CUA-CALACAT-20"
-                    value={newCode}
-                    onChange={(e) => setNewCode(e.target.value)}
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                  Nombre del Insumo / Material
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Qstone Cuarzo Calacatta Gold 20mm"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Precio Neto Proveedor ($)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="500"
-                    required
-                    value={newProviderNetPrice}
-                    onChange={(e) => {
-                      const net = Number(e.target.value);
-                      setNewProviderNetPrice(net);
-                      setNewPrice(Math.round(net * (1 + newCommissionPercent / 100)));
-                    }}
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-amber-400 font-bold focus:outline-none focus:border-amber-500 font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    % Ganancia Arquify
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="1"
-                    required
-                    value={newCommissionPercent}
-                    onChange={(e) => {
-                      const comm = Number(e.target.value);
-                      setNewCommissionPercent(comm);
-                      setNewPrice(Math.round(newProviderNetPrice * (1 + comm / 100)));
-                    }}
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-orange-400 font-bold focus:outline-none focus:border-amber-500 font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Precio Venta Final ($ CLP)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="500"
-                    required
-                    value={newPrice}
-                    onChange={(e) => setNewPrice(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-emerald-400 font-extrabold focus:outline-none focus:border-amber-500 font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Stock Disponible
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={newStock}
-                    onChange={(e) => setNewStock(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-sky-400 font-bold focus:outline-none focus:border-amber-500 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Formato Comercial de Venta
-                  </label>
-                  <select
-                    value={newUnitFormat}
-                    onChange={(e) => setNewUnitFormat(e.target.value as any)}
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="caja">Caja (Pisos / Porcelanato)</option>
-                    <option value="tinaja">Tinaja (Pintura 5G)</option>
-                    <option value="galon">Galón (Pintura / Sellos)</option>
-                    <option value="rollo">Rollo (Papel Mural)</option>
-                    <option value="metro_lineal">Metro Lineal (Rodones / Marquetería)</option>
-                    <option value="unidad">Unidad (Cortinas / Focos / Ventanas / Puertas)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Rendimiento por Formato (m²)
-                  </label>
-                  <input
-                    type="number"
-                    min="0.1"
-                    step="0.1"
-                    value={newCoverageM2}
-                    onChange={(e) => setNewCoverageM2(Number(e.target.value))}
-                    placeholder="Ej: 1.44 m²/caja o 5.3 m²/rollo"
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-amber-300 font-bold focus:outline-none focus:border-amber-500 font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Sección de Foto de Producto o Muestra de Color */}
-              <div className="p-3.5 bg-zinc-950/90 border border-zinc-800 rounded-xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <ImageIcon size={14} className="text-amber-400" /> Foto de Producto o Tono / Muestra de Color
-                  </label>
-                  {newImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setNewImageUrl('')}
-                      className="text-[10px] text-rose-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer transition-colors"
-                    >
-                      <Trash2 size={11} /> Quitar Foto/Color
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-center gap-3">
-                  {/* Vista Previa */}
-                  <div className="w-16 h-16 rounded-xl border border-zinc-700/80 bg-zinc-900 flex items-center justify-center overflow-hidden shrink-0 shadow-inner relative">
-                    {newImageUrl ? (
-                      newImageUrl.startsWith('#') ? (
-                        <div
-                          className="w-full h-full flex flex-col items-center justify-center text-[9px] font-mono font-bold text-white p-1 text-center"
-                          style={{ backgroundColor: newImageUrl }}
-                        >
-                          <span className="bg-black/60 px-1 py-0.5 rounded text-[8px] backdrop-blur-xs">
-                            {newImageUrl}
-                          </span>
-                        </div>
-                      ) : (
-                        <img
-                          src={newImageUrl}
-                          alt="Vista previa"
-                          className="w-full h-full object-cover"
-                        />
-                      )
-                    ) : (
-                      <div className="text-center text-zinc-500 flex flex-col items-center">
-                        <ImageIcon size={20} className="mb-0.5 opacity-60" />
-                        <span className="text-[9px]">Sin foto</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Acciones de carga */}
-                  <div className="flex-1 w-full space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="file"
-                        ref={fileInputRef}
-                        accept="image/*"
-                        onChange={handleFileChange}
-                        className="hidden"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={isProcessingImage}
-                        className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            <form onSubmit={handleCreateSupply} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+                {/* Bloque 1: Identificación del Insumo */}
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                          isLight ? 'text-zinc-700' : 'text-zinc-300'
+                        }`}
                       >
-                        <Upload size={13} />
-                        {isProcessingImage ? 'Procesando...' : 'Subir Foto / Archivo'}
-                      </button>
-
-                      <label className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer relative">
-                        <Palette size={13} className="text-orange-400" />
-                        <span>Elegir Tono Color</span>
-                        <input
-                          type="color"
-                          value={newImageUrl.startsWith('#') ? newImageUrl : '#8FA2A6'}
-                          onChange={(e) => setNewImageUrl(e.target.value)}
-                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                        />
+                        Categoría
                       </label>
+                      <select
+                        value={newCategory}
+                        onChange={(e) => {
+                          const cat = e.target.value as SupplyCategory;
+                          setNewCategory(cat);
+                          setNewUnit(getDefaultUnitForCategory(cat));
+                        }}
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-amber-500 transition-colors ${
+                          isLight
+                            ? 'bg-zinc-50 border-zinc-300 text-zinc-900'
+                            : 'bg-zinc-950 border-zinc-800 text-white'
+                        }`}
+                      >
+                        <option value="herrajes">Herrajes & Accesorios</option>
+                        <option value="melamina">Melaminas & Tableros</option>
+                        <option value="madera">Madera & Enchapados</option>
+                        <option value="fijaciones_sellantes">Fijaciones & Sellos</option>
+                        <option value="cubiertas_qstone">Cubiertas y Piedras</option>
+                        <option value="pisos">Pisos (Porcelanato, Flotante, Madera)</option>
+                        <option value="muros">Muros (Pintura, Papel Mural, Revestimientos)</option>
+                        <option value="cortinas">Cortinas</option>
+                        <option value="ventanas">Ventanas</option>
+                        <option value="puertas">Puertas</option>
+                        <option value="focos">Focos & Iluminación</option>
+                        <option value="rodones_burletes">Rodones & Burletes</option>
+                        <option value="marqueteria">Marquetería de Muros y Cielo</option>
+                      </select>
                     </div>
 
-                    <div className="relative">
+                    <div>
+                      <label
+                        className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                          isLight ? 'text-zinc-700' : 'text-zinc-300'
+                        }`}
+                      >
+                        Código SKU / Modelo
+                      </label>
                       <input
                         type="text"
-                        placeholder="O escribe URL web de la imagen (https://...)"
-                        value={newImageUrl}
-                        onChange={(e) => setNewImageUrl(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-[11px] text-white placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+                        required
+                        placeholder="Ej: INS-HER-001"
+                        value={newCode}
+                        onChange={(e) => setNewCode(e.target.value)}
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm font-mono focus:outline-none focus:border-amber-500 transition-colors ${
+                          isLight
+                            ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                            : 'bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600'
+                        }`}
                       />
                     </div>
                   </div>
-                </div>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Unidad de Medida
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="m², Plancha, Unid."
-                    value={newUnit}
-                    onChange={(e) => setNewUnit(e.target.value)}
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Proveedor
-                  </label>
-                  {isProvider ? (
-                    <div className="w-full px-3 py-2 bg-zinc-950/80 border border-zinc-800 rounded-xl text-xs text-orange-400 font-semibold truncate flex items-center gap-1.5">
-                      <Building size={12} className="text-orange-500 shrink-0" />
-                      <span className="truncate">{currentProviderName || 'Mi Empresa'}</span>
-                    </div>
-                  ) : (
+                  <div>
+                    <label
+                      className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                        isLight ? 'text-zinc-700' : 'text-zinc-300'
+                      }`}
+                    >
+                      Nombre del Insumo
+                    </label>
                     <input
                       type="text"
                       required
-                      placeholder="Ej: Qstone Chile"
-                      value={newSupplier}
-                      onChange={(e) => setNewSupplier(e.target.value)}
-                      className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
+                      placeholder="Ej: Bisagra cazoleta 35mm cierre suave"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-amber-500 transition-colors ${
+                        isLight
+                          ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                          : 'bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600'
+                      }`}
                     />
-                  )}
+                  </div>
+                </div>
+
+                {/* Bloque 2: Precios y Stock */}
+                <div
+                  className={`p-4 rounded-xl border space-y-3 ${
+                    isLight ? 'bg-zinc-50/80 border-zinc-200' : 'bg-zinc-950/70 border-zinc-800'
+                  }`}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                          isLight ? 'text-zinc-700' : 'text-zinc-300'
+                        }`}
+                      >
+                        Precio Neto Proveedor ($ CLP)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="100"
+                        required
+                        value={newProviderNetPrice}
+                        onChange={(e) => {
+                          const net = Math.max(0, Number(e.target.value) || 0);
+                          setNewProviderNetPrice(net);
+                          setNewPrice(Math.round(net * (1 + newCommissionPercent / 100)));
+                        }}
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm font-bold font-mono focus:outline-none focus:border-amber-500 transition-colors ${
+                          isLight
+                            ? 'bg-white border-zinc-300 text-amber-700'
+                            : 'bg-zinc-950 border-zinc-800 text-amber-400'
+                        }`}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                          isLight ? 'text-zinc-700' : 'text-zinc-300'
+                        }`}
+                      >
+                        % Ganancia Arquify
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="500"
+                        step="1"
+                        required
+                        value={newCommissionPercent}
+                        onChange={(e) => {
+                          const comm = Math.max(0, Number(e.target.value) || 0);
+                          setNewCommissionPercent(comm);
+                          setNewPrice(Math.round(newProviderNetPrice * (1 + comm / 100)));
+                        }}
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm font-bold font-mono focus:outline-none focus:border-amber-500 transition-colors ${
+                          isLight
+                            ? 'bg-white border-zinc-300 text-orange-600'
+                            : 'bg-zinc-950 border-zinc-800 text-orange-400'
+                        }`}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                          isLight ? 'text-zinc-700' : 'text-zinc-300'
+                        }`}
+                      >
+                        Precio Venta Final ($ CLP)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="100"
+                        required
+                        value={newPrice}
+                        onChange={(e) => {
+                          const finalVal = Math.max(0, Number(e.target.value) || 0);
+                          setNewPrice(finalVal);
+                          if (newProviderNetPrice > 0) {
+                            const derivedPct = Math.max(
+                              0,
+                              Math.round(((finalVal - newProviderNetPrice) / newProviderNetPrice) * 100)
+                            );
+                            setNewCommissionPercent(derivedPct);
+                          }
+                        }}
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm font-extrabold font-mono focus:outline-none focus:border-amber-500 transition-colors ${
+                          isLight
+                            ? 'bg-white border-zinc-300 text-emerald-700'
+                            : 'bg-zinc-950 border-zinc-800 text-emerald-400'
+                        }`}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                          isLight ? 'text-zinc-700' : 'text-zinc-300'
+                        }`}
+                      >
+                        Stock Disponible
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={newStock}
+                        onChange={(e) => setNewStock(Math.max(0, Number(e.target.value) || 0))}
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm font-bold font-mono focus:outline-none focus:border-amber-500 transition-colors ${
+                          isLight
+                            ? 'bg-white border-zinc-300 text-sky-700'
+                            : 'bg-zinc-950 border-zinc-800 text-sky-400'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bloque 3: Formato, Unidad y Proveedor */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                        isLight ? 'text-zinc-700' : 'text-zinc-300'
+                      }`}
+                    >
+                      Formato Comercial de Venta
+                    </label>
+                    <select
+                      value={newUnitFormat}
+                      onChange={(e) => setNewUnitFormat(e.target.value as any)}
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-amber-500 transition-colors ${
+                        isLight
+                          ? 'bg-zinc-50 border-zinc-300 text-zinc-900'
+                          : 'bg-zinc-950 border-zinc-800 text-white'
+                      }`}
+                    >
+                      <option value="unidad">Unidad (Herrajes, Focos, Accesorios)</option>
+                      <option value="caja">Caja (Pisos, Porcelanato, Tornillería)</option>
+                      <option value="metro_lineal">Metro Lineal (Cantos, Perfiles, Rodones)</option>
+                      <option value="galon">Galón (Pintura, Selladores)</option>
+                      <option value="tinaja">Tinaja (Pintura 5G)</option>
+                      <option value="rollo">Rollo (Papel Mural, Tapacanto)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                        isLight ? 'text-zinc-700' : 'text-zinc-300'
+                      }`}
+                    >
+                      Rendimiento por Formato (m²)
+                    </label>
+                    <input
+                      type="number"
+                      min="0.1"
+                      step="0.1"
+                      value={newCoverageM2}
+                      onChange={(e) => setNewCoverageM2(Number(e.target.value))}
+                      placeholder="Ej: 1.44 m²/caja o 1"
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-sm font-bold font-mono focus:outline-none focus:border-amber-500 transition-colors ${
+                        isLight
+                          ? 'bg-zinc-50 border-zinc-300 text-amber-700 placeholder:text-zinc-400'
+                          : 'bg-zinc-950 border-zinc-800 text-amber-300 placeholder:text-zinc-600'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                        isLight ? 'text-zinc-700' : 'text-zinc-300'
+                      }`}
+                    >
+                      Unidad de Medida
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ej: Unid., Par, Caja, m², Plancha"
+                      value={newUnit}
+                      onChange={(e) => setNewUnit(e.target.value)}
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-amber-500 transition-colors ${
+                        isLight
+                          ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                          : 'bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                        isLight ? 'text-zinc-700' : 'text-zinc-300'
+                      }`}
+                    >
+                      Proveedor
+                    </label>
+                    {isProvider ? (
+                      <div
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm font-semibold truncate flex items-center gap-2 ${
+                          isLight
+                            ? 'bg-orange-50 border-orange-200 text-orange-700'
+                            : 'bg-zinc-950/80 border-zinc-800 text-orange-400'
+                        }`}
+                      >
+                        <Building size={15} className="text-orange-500 shrink-0" />
+                        <span className="truncate">{currentProviderName || 'Mi Empresa'}</span>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ej: Nombre del proveedor o marca"
+                        value={newSupplier}
+                        onChange={(e) => setNewSupplier(e.target.value)}
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-amber-500 transition-colors ${
+                          isLight
+                            ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                            : 'bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600'
+                        }`}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Bloque 4: Foto de Producto o Muestra de Color */}
+                <div
+                  className={`p-4 border rounded-xl space-y-3 ${
+                    isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-950/90 border-zinc-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      className={`text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 ${
+                        isLight ? 'text-zinc-700' : 'text-zinc-300'
+                      }`}
+                    >
+                      <ImageIcon size={15} className={isLight ? 'text-amber-600' : 'text-amber-400'} />
+                      Foto de Producto o Tono / Muestra de Color
+                    </label>
+                    {newImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewImageUrl('')}
+                        className={`text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                          isLight ? 'text-rose-600 hover:text-rose-700' : 'text-rose-400 hover:text-rose-300'
+                        }`}
+                      >
+                        <Trash2 size={13} /> Quitar Foto/Color
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
+                    {/* Vista Previa */}
+                    <div
+                      className={`w-20 h-20 rounded-xl border flex items-center justify-center overflow-hidden shrink-0 shadow-inner relative ${
+                        isLight ? 'border-zinc-300 bg-white' : 'border-zinc-700/80 bg-zinc-900'
+                      }`}
+                    >
+                      {newImageUrl ? (
+                        newImageUrl.startsWith('#') ? (
+                          <div
+                            className="w-full h-full flex flex-col items-center justify-center text-[10px] font-mono font-bold text-white p-1 text-center"
+                            style={{ backgroundColor: newImageUrl }}
+                          >
+                            <span className="bg-black/60 px-1.5 py-0.5 rounded text-[10px] backdrop-blur-xs">
+                              {newImageUrl}
+                            </span>
+                          </div>
+                        ) : (
+                          <img
+                            src={newImageUrl}
+                            alt="Vista previa"
+                            className="w-full h-full object-cover"
+                          />
+                        )
+                      ) : (
+                        <div className={`text-center flex flex-col items-center ${isLight ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          <ImageIcon size={22} className="mb-1 opacity-70" />
+                          <span className="text-[11px] font-medium">Sin foto</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Acciones de carga */}
+                    <div className="flex-1 w-full space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <input
+                          type="file"
+                          ref={fileInputRef}
+                          accept="image/*"
+                          onChange={handleFileChange}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={isProcessingImage}
+                          className={`px-3.5 py-2 border rounded-xl text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                            isLight
+                              ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                              : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40'
+                          }`}
+                        >
+                          <Upload size={15} />
+                          {isProcessingImage ? 'Procesando...' : 'Subir Foto / Archivo'}
+                        </button>
+
+                        <label
+                          className={`px-3.5 py-2 border rounded-xl text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer relative ${
+                            isLight
+                              ? 'bg-white hover:bg-zinc-100 text-zinc-700 border-zinc-300'
+                              : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
+                          }`}
+                        >
+                          <Palette size={15} className="text-orange-500" />
+                          <span>Elegir Tono Color</span>
+                          <input
+                            type="color"
+                            value={newImageUrl.startsWith('#') ? newImageUrl : '#8FA2A6'}
+                            onChange={(e) => setNewImageUrl(e.target.value)}
+                            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="relative">
+                        <input
+                          type="text"
+                          placeholder="O escribe la URL web de la imagen (https://...)"
+                          value={newImageUrl}
+                          onChange={(e) => setNewImageUrl(e.target.value)}
+                          className={`w-full px-3.5 py-2 border rounded-xl text-sm focus:outline-none focus:border-amber-500 transition-colors ${
+                            isLight
+                              ? 'bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                              : 'bg-zinc-900 border-zinc-800 text-white placeholder:text-zinc-500'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bloque 5: Especificación y Notas Técnicas */}
+                <div className="space-y-4">
+                  <div>
+                    <label
+                      className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                        isLight ? 'text-zinc-700' : 'text-zinc-300'
+                      }`}
+                    >
+                      Especificación Técnica / Formato
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Acero niquelado, apertura 110°, incluye base clip"
+                      value={newSpec}
+                      onChange={(e) => setNewSpec(e.target.value)}
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-amber-500 transition-colors ${
+                        isLight
+                          ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                          : 'bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      className={`block text-xs font-bold uppercase tracking-wide mb-1.5 ${
+                        isLight ? 'text-zinc-700' : 'text-zinc-300'
+                      }`}
+                    >
+                      Notas de Taller / Criterio de Montaje
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Ej: Considerar perforación de cazoleta de 35 mm y holgura lateral estándar."
+                      value={newNotes}
+                      onChange={(e) => setNewNotes(e.target.value)}
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-amber-500 resize-none transition-colors ${
+                        isLight
+                          ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                          : 'bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600'
+                      }`}
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                  Especificación Técnica / Formato
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: Formato 3.20 x 1.60 m, espesor 20mm, acabado pulido brillante"
-                  value={newSpec}
-                  onChange={(e) => setNewSpec(e.target.value)}
-                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-1.5">
-                  Notas de Taller / Criterio de Montaje
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Ej: Para cubiertas sinterizadas de 12mm requiere base de melamina completa 18mm como soporte continuo."
-                  value={newNotes}
-                  onChange={(e) => setNewNotes(e.target.value)}
-                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-amber-500 resize-none"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-zinc-800 flex items-center justify-end gap-3">
+              {/* Footer Modal */}
+              <div
+                className={`shrink-0 px-6 py-4 border-t flex items-center justify-end gap-3 ${
+                  isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-900/80 border-zinc-800'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-xs font-semibold transition-colors"
+                  disabled={isSavingSupply}
+                  className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                    isLight
+                      ? 'bg-zinc-200 hover:bg-zinc-300 text-zinc-800'
+                      : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
+                  }`}
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-md cursor-pointer"
+                  disabled={isSavingSupply}
+                  className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold rounded-xl text-sm flex items-center gap-2 transition-colors shadow-md cursor-pointer"
                 >
-                  <Save size={14} /> Guardar en Catálogo
+                  <Save size={16} />
+                  {isSavingSupply ? 'Guardando...' : 'Guardar en Catálogo'}
                 </button>
               </div>
             </form>

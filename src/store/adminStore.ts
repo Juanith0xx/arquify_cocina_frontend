@@ -8,6 +8,11 @@ import {
   saveCloudTexture,
   deleteCloudTexture,
 } from '../utils/texturesApiService';
+import {
+  fetchCloudSupplies,
+  saveCloudSupply,
+  deleteCloudSupply,
+} from '../utils/suppliesApiService';
 import { MASISA_RIBBED_CLADDING_SPECS, getRibbedPreviewUrl, extractRibbedIdFromString } from '../utils/ribbedCladdingTextures';
 
 export type ProjectType = 'closet' | 'kitchen' | 'special' | 'hpl-bathroom' | 'office' | 'chair';
@@ -380,9 +385,14 @@ export interface AdminState {
   supplies: SupplyItem[];
   updateSupplyPrice: (id: string, newPrice: number) => void;
   updateSupply: (id: string, updates: Partial<SupplyItem>) => void;
-  addSupply: (supply: Omit<SupplyItem, 'id'>) => string;
+  addSupply: (supply: Omit<SupplyItem, 'id'>, options?: { skipCloudSync?: boolean }) => string;
   deleteSupply: (id: string) => void;
   resetSuppliesToDefault: () => void;
+  syncCloudSupplies: () => Promise<void>;
+  saveSupplyToCloud: (
+    id: string,
+    isNew?: boolean
+  ) => Promise<{ ok: boolean; supply?: SupplyItem; error?: string }>;
 
   // Texturas y Decorativos
   textures: CustomTextureItem[];
@@ -3295,10 +3305,18 @@ const saveToLocalStorage = (state: {
     data: sanitizeObjectForStorage(p.data),
   }));
 
+  // 3. Sanitizar insumos (evitar data URLs base64 gigantes en localStorage)
+  const cleanSupplies = (state.supplies || []).map((s) =>
+    s.imageUrl && (s.imageUrl.startsWith('data:image') || s.imageUrl.length > 4000)
+      ? { ...s, imageUrl: '' }
+      : s
+  );
+
   const cleanState = {
     ...state,
     textures: cleanTextures,
     projects: cleanProjects,
+    supplies: cleanSupplies,
   };
 
   try {
@@ -4334,6 +4352,8 @@ export const useAdminStore = create<AdminState>((set, get) => {
       persist({ supplies: currentSupplies, textures: currentTextures });
       if (updatedTexId) {
         void get().saveTextureToCloud(updatedTexId, false);
+      } else {
+        void get().saveSupplyToCloud(id, false);
       }
       try {
         useKitchenStore.getState().updateQstoneCatalogItemPrice(id, validPrice);
@@ -4368,6 +4388,8 @@ export const useAdminStore = create<AdminState>((set, get) => {
       persist({ supplies: currentSupplies, textures: currentTextures });
       if (updatedTexId) {
         void get().saveTextureToCloud(updatedTexId, false);
+      } else {
+        void get().saveSupplyToCloud(id, false);
       }
       try {
         if (updates.priceClp !== undefined) {
@@ -4384,14 +4406,18 @@ export const useAdminStore = create<AdminState>((set, get) => {
       }
     },
 
-    addSupply: (supplyData) => {
-      const newId = `sup-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    addSupply: (supplyData, options) => {
+      const newId = `ins-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       const newItem: SupplyItem = {
         ...supplyData,
         id: newId,
       };
       const currentSupplies = [newItem, ...get().supplies];
       persist({ supplies: currentSupplies });
+
+      if (!options?.skipCloudSync) {
+        void get().saveSupplyToCloud(newId, true);
+      }
 
       if (supplyData.category === 'cubiertas_qstone') {
         try {
@@ -4420,6 +4446,9 @@ export const useAdminStore = create<AdminState>((set, get) => {
     deleteSupply: (id) => {
       const currentSupplies = get().supplies.filter((s) => s.id !== id);
       persist({ supplies: currentSupplies });
+      if (!id.startsWith('sup-')) {
+        void deleteCloudSupply(id);
+      }
       try {
         useKitchenStore.getState().removeQstoneCatalogItem(id);
       } catch (e) {}
@@ -4432,6 +4461,41 @@ export const useAdminStore = create<AdminState>((set, get) => {
           useKitchenStore.getState().updateQstoneCatalogItemPrice(s.id, s.priceClp);
         });
       } catch (e) {}
+    },
+
+    syncCloudSupplies: async () => {
+      const cloudSupplies = await fetchCloudSupplies();
+      if (!cloudSupplies) return;
+
+      const cloudMap = new Map<string, SupplyItem>();
+      cloudSupplies.forEach((item) => {
+        if (item && item.id) cloudMap.set(item.id, item);
+      });
+
+      const currentSupplies = get().supplies;
+      const existingIds = new Set(currentSupplies.map((s) => s.id));
+      const newFromCloud = cloudSupplies.filter((s) => s && s.id && !existingIds.has(s.id));
+      const updatedExisting = currentSupplies.map((s) => {
+        const remote = cloudMap.get(s.id);
+        return remote ? { ...s, ...remote } : s;
+      });
+
+      persist({ supplies: [...newFromCloud, ...updatedExisting] });
+    },
+
+    saveSupplyToCloud: async (id, isNew = false) => {
+      const target = get().supplies.find((s) => s.id === id);
+      if (!target) {
+        return { ok: false, error: 'Insumo no encontrado en el estado local' };
+      }
+
+      const res = await saveCloudSupply(target, isNew);
+      if (res.ok && res.supply) {
+        const canonical = res.supply;
+        const currentSupplies = get().supplies.map((s) => (s.id === id ? canonical : s));
+        persist({ supplies: currentSupplies });
+      }
+      return res;
     },
 
     textures: initial.textures,
