@@ -16,6 +16,8 @@ import {
 import {
   detectContinuousCabinetRuns,
   computeLateralRegruesoDropCm,
+  computeIslandBackPanelEndTrimsMm,
+  getRunEffectiveRegruesoCm,
 } from './countertopNesting';
 import {
   getAvailableRunsForAuxCountertop,
@@ -489,13 +491,36 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
     const h = cab.height;
     const d = cab.depth;
     
-    // Base, tall and island cabinet legs/socle
+    // Base, tall, island and embedded closet cabinet legs/socle
     const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island';
-    const socleH = kState.socleHeight ?? 10;
-    const legsHeight = isBaseOrTall ? socleH : 0;
+    const isClosetCab = cab.type === 'closet';
+    const socleH = isClosetCab ? (cab.closetSocleHeight ?? 7) : (kState.socleHeight ?? 10);
+    const legsHeight = (isBaseOrTall || isClosetCab) ? socleH : 0;
     const cabH = h - legsHeight;
     const innerW = w - thickness * 2;
     const innerH = cabH - thickness * ((cab.type === 'base' || cab.type === 'island') ? 1 : 2);
+
+    // Deducción de regrueso delantero alineada al milímetro con Cabinet.tsx (3D)
+    const cabRunForRegrueso = (kState.countertopConfig?.enabled && (cab.type === 'base' || cab.type === 'island'))
+      ? (countertopRuns.find((r) => r.cabinets.some((c) => c.id === cab.id)) || null)
+      : null;
+    const isHpl8mmCountertop = Boolean(
+      activeCountertopProduct && (activeCountertopProduct.thicknessMm === 8 || activeCountertopProduct.materialType === 'hpl_abet')
+    );
+    const stoneThicknessCm = (activeCountertopProduct?.thicknessMm || 20) / 10;
+    const rawCabRegruesoCm = (kState.countertopConfig?.enabled && (cab.type === 'base' || cab.type === 'island') && !isHpl8mmCountertop)
+      ? (cabRunForRegrueso
+          ? getRunEffectiveRegruesoCm(cabRunForRegrueso, kState.countertopConfig, activeCountertopProduct)
+          : (cab.type === 'island'
+              ? (kState.countertopConfig.islandRegruesoCm ?? kState.countertopConfig.regruesoCm ?? 0)
+              : (kState.countertopConfig.baseRegruesoCm ?? kState.countertopConfig.regruesoCm ?? 0)))
+      : 0;
+    const calcFrontRegruesoDeduct = (isGolaFlag: boolean) =>
+      isGolaFlag
+        ? Math.max(0, rawCabRegruesoCm - 3.5)
+        : (rawCabRegruesoCm > 0
+            ? (Math.max(0, rawCabRegruesoCm - stoneThicknessCm) + (rawCabRegruesoCm > stoneThicknessCm ? 0.3 : 0))
+            : 0);
     
     // 1. Laterales (Sides)
     const isBaseGola = (kState.golaSystem === 'aluminum' || kState.golaSystem === 'black') && (cab.type === 'base' || cab.type === 'island');
@@ -1423,7 +1448,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
                 notes: `P/ ${hwSpec.slideName}`
             });
             // Fondo de cajón interior
-            const botSpecs = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness);
+            const botSpecs = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness, cab.drawerBottomMaterial || state.drawerBottomMaterial);
             parts.push({
                 name: `Fondo Cajón Interior ${i + 1} ${cabName}`,
                 moduleId: cab.id,
@@ -1453,10 +1478,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
         });
     } else if (cab.variant === 'sink_u_drawer') {
         const isGola = (kState.golaSystem === 'aluminum' || kState.golaSystem === 'black') && (cab.type === 'base' || cab.type === 'island');
-        const regruesoCm = (ctConfig?.enabled && (cab.type === 'base' || cab.type === 'island'))
-            ? (cab.type === 'island' ? (ctConfig.islandRegruesoCm ?? ctConfig.regruesoCm ?? 0) : (ctConfig.baseRegruesoCm ?? ctConfig.regruesoCm ?? 0))
-            : 0;
-        const regruesoDeduction = isGola ? Math.max(0, regruesoCm - 3.5) : regruesoCm;
+        const regruesoDeduction = calcFrontRegruesoDeduct(isGola);
         
         let lowerH = (cabH - gap * 3) / 2;
         let upperH = (cabH - gap * 3) / 2;
@@ -1524,7 +1546,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
             edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
             notes: `Testero posterior p/ ${hwSpec.slideName}`
         });
-        const botSpecsSink = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness);
+        const botSpecsSink = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness, cab.drawerBottomMaterial || state.drawerBottomMaterial);
         parts.push({
             name: `Fondo Cajón Inferior ${cabName}`,
             moduleId: cab.id, moduleIndex: index, qty: 1,
@@ -1585,11 +1607,8 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
         });
     } else if (cab.variant === 'spice_rack') {
         const isGola = (kState.golaSystem === 'aluminum' || kState.golaSystem === 'black') && (cab.type === 'base' || cab.type === 'island');
-        const regruesoCm = (ctConfig?.enabled && (cab.type === 'base' || cab.type === 'island'))
-            ? (cab.type === 'island' ? (ctConfig.islandRegruesoCm ?? ctConfig.regruesoCm ?? 0) : (ctConfig.baseRegruesoCm ?? ctConfig.regruesoCm ?? 0))
-            : 0;
-        const regruesoDeduction = isGola ? Math.max(0, regruesoCm - 3.5) : regruesoCm;
-        const doorH = isGola ? (cabH - 3.5 - gap * 2) : (cabH - regruesoDeduction - gap * 2);
+        const regruesoDeduction = calcFrontRegruesoDeduct(isGola);
+        const doorH = isGola ? (cabH - 3.5 - regruesoDeduction - gap * 2) : (cabH - regruesoDeduction - gap * 2);
 
         // 1. Frente Exterior Especiero
         parts.push({
@@ -1868,7 +1887,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
                     notes: `Testero posterior p/ ${hwSpec.slideName}`
                 });
                 // Fondo
-                const botSpecs = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness);
+                const botSpecs = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness, cab.drawerBottomMaterial || state.drawerBottomMaterial);
                 parts.push({
                     name: `Fondo Cajón Clóset ${cabName} (${i + 1})`,
                     moduleId: cab.id, moduleIndex: index, qty: 1,
@@ -1901,12 +1920,8 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
     } else if (cab.variant === '1_door' || cab.variant === 'wall_1_door' || cab.variant === 'tall_1_door') {
         // Restricción técnica: Mueble base 1_door y despensa tall_1_door mantienen 1 sola puerta (máx 600mm) sin duplicar
         const isGola = (kState.golaSystem === 'aluminum' || kState.golaSystem === 'black') && (cab.type === 'base' || cab.type === 'island');
-        const ctConfig = kState.countertopConfig;
-        const regruesoCm = (ctConfig?.enabled && (cab.type === 'base' || cab.type === 'island'))
-            ? (cab.type === 'island' ? (ctConfig.islandRegruesoCm ?? ctConfig.regruesoCm ?? 0) : (ctConfig.baseRegruesoCm ?? ctConfig.regruesoCm ?? 0))
-            : 0;
-        const regruesoDeduction = isGola ? Math.max(0, regruesoCm - 3.5) : regruesoCm;
-        const rawDoorH = isGola ? (cabH - 3.5 - gap * 2) : (cabH - regruesoDeduction - gap * 2);
+        const regruesoDeduction = calcFrontRegruesoDeduct(isGola);
+        const rawDoorH = isGola ? (cabH - 3.5 - regruesoDeduction - gap * 2) : (cabH - regruesoDeduction - gap * 2);
 
         const doorLeaves = (cab.variant === '1_door' || cab.variant === 'tall_1_door') ? 1 : (w > 60 ? 2 : 1);
         const doorW = doorLeaves === 2 ? ((w - gap * 3) / 2) * 10 : (w - gap * 2) * 10;
@@ -1924,12 +1939,8 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
         });
     } else if (cab.variant === '2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') {
         const isGola = (kState.golaSystem === 'aluminum' || kState.golaSystem === 'black') && (cab.type === 'base' || cab.type === 'island');
-        const ctConfig = kState.countertopConfig;
-        const regruesoCm = (ctConfig?.enabled && (cab.type === 'base' || cab.type === 'island'))
-            ? (cab.type === 'island' ? (ctConfig.islandRegruesoCm ?? ctConfig.regruesoCm ?? 0) : (ctConfig.baseRegruesoCm ?? ctConfig.regruesoCm ?? 0))
-            : 0;
-        const regruesoDeduction = isGola ? Math.max(0, regruesoCm - 3.5) : regruesoCm;
-        const rawDoorH = isGola ? (cabH - 3.5 - gap * 2) : (cabH - regruesoDeduction - gap * 2);
+        const regruesoDeduction = calcFrontRegruesoDeduct(isGola);
+        const rawDoorH = isGola ? (cabH - 3.5 - regruesoDeduction - gap * 2) : (cabH - regruesoDeduction - gap * 2);
 
         const doorLeaves = Math.max(2, Math.ceil(w / 60));
         const totalCanteria = (doorLeaves + 1) * gap;
@@ -2050,7 +2061,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
                     edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
                     notes: `Testero posterior p/ ${hwSpec.slideName}`
                 });
-                const botSpecs = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness);
+                const botSpecs = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness, cab.drawerBottomMaterial || state.drawerBottomMaterial);
                 parts.push({
                     name: `Fondo Cacerolero Torre ${cabName} (${i + 1})`,
                     moduleId: cab.id, moduleIndex: index, qty: 1,
@@ -2394,10 +2405,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
         }
 
         // Modificación de altura de frentes de cajón según el regrueso delantero de cubierta (0 a 5 cm)
-        const regruesoCm = (ctConfig?.enabled && (cab.type === 'base' || cab.type === 'island'))
-            ? (cab.type === 'island' ? (ctConfig.islandRegruesoCm ?? ctConfig.regruesoCm ?? 0) : (ctConfig.baseRegruesoCm ?? ctConfig.regruesoCm ?? 0))
-            : 0;
-        const regruesoDeduction = isGola ? Math.max(0, regruesoCm - 3.5) : regruesoCm;
+        const regruesoDeduction = calcFrontRegruesoDeduct(isGola);
         if (regruesoDeduction > 0 && drawerHeights.length > 0) {
             const topIdx = drawerHeights.length - 1;
             drawerHeights[topIdx] = Math.max(8, Number((drawerHeights[topIdx] - regruesoDeduction).toFixed(1)));
@@ -2523,7 +2531,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
                 notes: `Testero posterior p/ ${hwSpec.slideName}`
             });
             // Fondo de cajón según reglas técnicas (Durolac 3mm si blanco y <=50cm, sino misma melamina)
-            const botSpecs = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness);
+            const botSpecs = getDrawerBottomSpecs(w, cInnerMat, cab.drawerInnerMaterial || state.drawerInnerMaterial, thickness, cab.drawerBottomMaterial || state.drawerBottomMaterial);
             parts.push({
                 name: `Fondo Cajón ${cabName} (${i+1})`,
                 moduleId: cab.id, moduleIndex: index, qty: 1,
@@ -2554,18 +2562,120 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
     }
   });
 
+  // Panel Trasero Continuo y Costados Decorativos de Isla (si están habilitados en modo decorativo)
+  if (kState.islandBackConfig?.enabled && kState.islandBackConfig.materialType === 'decorative') {
+    const islandRunsForBack = (
+      countertopRuns.length > 0
+        ? countertopRuns
+        : detectContinuousCabinetRuns(
+            cabinets,
+            kState.countertopConfig,
+            kState.walls,
+            kState.architecturalElements,
+            kState.roomConfig,
+            kState.islandBackConfig
+          )
+    ).filter((r) => r.type === 'island');
+
+    const backThickMm = Math.round((kState.islandBackConfig.thicknessCm || thickness) * 10);
+    const backColorVal = kState.islandBackConfig.decorativeColor || state.doorColor || state.structureColor;
+    const isIslandBackHpl =
+      kState.islandBackConfig.decorativeMaterial === 'hpl' ||
+      isHplFinish(backColorVal, kState.islandBackConfig.decorativeMaterial);
+    const islandGrain = kState.islandBackConfig.grainDirection || 'horizontal';
+    const socleGapMm = (kState.socleHeight ?? 10) * 10;
+
+    islandRunsForBack.forEach((run, rIdx) => {
+      const { leftTrimMm, rightTrimMm } = computeIslandBackPanelEndTrimsMm(
+        run,
+        kState.countertopConfig,
+        kState.islandBackConfig
+      );
+      const totalLenMm = Math.max(100, run.totalLengthMm - leftTrimMm - rightTrimMm);
+      const hMm =
+        kState.islandBackConfig.heightMode === 'to_floor'
+          ? run.heightMm
+          : Math.max(100, run.heightMm - socleGapMm);
+      const maxLenMm = 2440;
+      const segmentCount = Math.ceil(totalLenMm / maxLenMm);
+      const segLenMm = totalLenMm / segmentCount;
+      const firstCabId = run.cabinets[0]?.id || `island_run_${rIdx + 1}`;
+
+      parts.push({
+        name: `Costado Decorativo Panel Trasero Isla ${rIdx + 1}${segmentCount > 1 ? ` (${segmentCount} Tramos)` : ' (Monolítico)'}`,
+        moduleId: firstCabId,
+        moduleIndex: rIdx,
+        qty: segmentCount,
+        length: Number(segLenMm.toFixed(1)),
+        width: Number(hMm.toFixed(1)),
+        thickness: backThickMm,
+        material: backColorVal,
+        materialCategory: 'cover',
+        isHpl: isIslandBackHpl,
+        grainDirection: islandGrain,
+        edgeL1: true,
+        edgeL2: true,
+        edgeW1: true,
+        edgeW2: true,
+        notes: `Revestimiento continuo isla (${kState.islandBackConfig.heightMode === 'to_floor' ? 'a piso' : 'con zócalo'})`,
+      });
+
+      if (kState.islandBackConfig.sidesEnabled) {
+        const sideDepthMm = Math.round((kState.islandBackConfig.sideDepthCm || (run.depthMm / 10)) * 10);
+        const sideHMm =
+          (kState.islandBackConfig.sideHeightMode || kState.islandBackConfig.heightMode) === 'to_floor'
+            ? run.heightMm
+            : Math.max(100, run.heightMm - socleGapMm);
+        parts.push({
+          name: `Costado Decorativo Lateral Isla ${rIdx + 1}`,
+          moduleId: firstCabId,
+          moduleIndex: rIdx,
+          qty: 2,
+          length: Number(sideHMm.toFixed(1)),
+          width: Number(sideDepthMm.toFixed(1)),
+          thickness: backThickMm,
+          material: backColorVal,
+          materialCategory: 'cover',
+          isHpl: isIslandBackHpl,
+          grainDirection: islandGrain,
+          edgeL1: true,
+          edgeL2: true,
+          edgeW1: true,
+          edgeW2: true,
+          notes: 'Costados laterales decorativos de isla',
+        });
+      }
+    });
+  }
+
   parts.forEach(p => {
     const cab = cabinets.find(c => c.id === p.moduleId);
+    if (!p.grainDirection) {
+      const grainKey = p.name.includes('Puerta')
+        ? 'door-0'
+        : (p.name.includes('Frente Cajón') ? 'drawer-0' : undefined);
+      p.grainDirection =
+        (grainKey && cab?.grainElements?.[grainKey]) ||
+        cab?.grainDirection ||
+        'vertical';
+    }
+    if (p.materialCategory && p.isHpl !== undefined) {
+      return;
+    }
     const isFront = (p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Escuadra Esquinero')) &&
                     !p.name.toLowerCase().includes('contrafrente') &&
                     !p.name.toLowerCase().includes('amarre') &&
                     !p.name.toLowerCase().includes('caja');
-    const isBack = p.thickness === 3 || p.thickness === 3.5 || p.name.includes('Fondo') || p.name.includes('Trasera');
+    const isBack = p.thickness <= 6;
     const isCover = p.name.includes('Tapa Lateral') || p.name.includes('Costado Decorativo');
 
     if (isFront) {
       p.materialCategory = 'doors';
-      p.isHpl = isHplFinish(p.material, cab?.doorMaterial, cab);
+      const isDrawerFront = p.name.includes('Frente Cajón') || p.name.includes('Frente Falso');
+      const frontMatType = isDrawerFront
+        ? (cab?.drawerFrontMaterial || state.drawerFrontMaterial || cab?.doorMaterial)
+        : (cab?.doorMaterial || state.doorMaterial);
+      p.isHpl = isHplFinish(p.material, frontMatType, cab);
     } else if (isCover) {
       p.materialCategory = 'cover';
       const coverMatType = (p.name.includes('Izq') ? cab?.leftCoverPanel?.material : cab?.rightCoverPanel?.material) || cab?.doorMaterial;
@@ -2575,7 +2685,10 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
       p.isHpl = false;
     } else {
       p.materialCategory = 'structure';
-      p.isHpl = false;
+      const structMatType = p.name.includes('Repisa')
+        ? (cab?.shelfMaterial || state.shelfMaterial)
+        : (cab?.structureMaterial || state.structureMaterial);
+      p.isHpl = isHplFinish(p.material, structMatType, cab);
     }
   });
 
@@ -2600,10 +2713,12 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
     const m2PorPlacaMDF = 2.44 * 1.83; // 4.465 m²
     const m2PorPlacaHPL = 3.05 * 1.30; // 3.965 m²
 
-    // Agrupación por material / decorativo para cálculo multidecorativo exacto
-    const melDoorsByColor: Record<string, { m2: number; name: string }> = {};
+    // Agrupación por material / decorativo y espesor para cálculo multidecorativo exacto
+    const melDoorsByColor: Record<string, { m2: number; name: string; thicknessMm: number }> = {};
     const hplDoorsByColor: Record<string, { m2Hpl: number; m2Mdf: number; name: string }> = {};
-    const structByColor: Record<string, { m2: number; name: string }> = {};
+    const mdfSustratoByThickness: Record<number, number> = {};
+    let totalHplBalancerM2 = 0;
+    const structByColor: Record<string, { m2: number; name: string; thicknessMm: number }> = {};
     let backsM2 = 0;
     
     // Tapacantos agrupados por material / decorativo
@@ -2612,37 +2727,48 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
 
     allParts.forEach(p => {
       const pArea = (p.length * p.width * p.qty) / 1000000;
-      const isFront = (p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Panel Ciego')) &&
-                      !p.name.toLowerCase().includes('contrafrente') &&
-                      !p.name.toLowerCase().includes('amarre') &&
-                      !p.name.toLowerCase().includes('caja');
-      const isBack = p.thickness === 3 || p.name.includes('Fondo') || p.name.includes('Trasera');
-      const isHPL = p.isHpl !== undefined ? p.isHpl : (isFront && isHplFinish(p.material, undefined, cabinets.find(c => c.id === p.moduleId)));
-      const colorVal = p.material || (isFront ? state.doorColor : state.structureColor);
+      const cab = cabinets.find(c => c.id === p.moduleId);
+      const partThickMm = Math.round(p.thickness || thicknessMm);
+      const isBack = p.materialCategory === 'backs' || p.thickness <= 6;
+      const isFrontOrCover =
+        p.materialCategory === 'doors' ||
+        p.materialCategory === 'cover' ||
+        ((p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Escuadra Esquinero') || p.name.includes('Tapa Lateral') || p.name.includes('Costado Decorativo')) &&
+          !p.name.toLowerCase().includes('contrafrente') &&
+          !p.name.toLowerCase().includes('amarre') &&
+          !p.name.toLowerCase().includes('caja'));
+      const isHPL = p.isHpl !== undefined ? p.isHpl : (isFrontOrCover && isHplFinish(p.material, undefined, cab));
+      const colorVal = p.material || (isFrontOrCover ? state.doorColor : state.structureColor);
       const colorName = getColorName(colorVal);
+      const useBalancer = cab?.hplBalancer ?? state.hplBalancer ?? true;
 
       if (isBack) {
         backsM2 += pArea;
-      } else if (isFront) {
-        if (isHPL) {
-          // Norma de fabricación: el laminado HPL se corta 1 cm (10mm) más ancho y más largo para prensado y refilado
-          const hplPieceArea = (((p.length + 10) * (p.width + 10)) * p.qty) / 1000000;
-          if (!hplDoorsByColor[colorVal]) {
-            hplDoorsByColor[colorVal] = { m2Hpl: 0, m2Mdf: 0, name: colorName };
-          }
-          hplDoorsByColor[colorVal].m2Hpl += hplPieceArea;
-          hplDoorsByColor[colorVal].m2Mdf += pArea;
-        } else {
-          if (!melDoorsByColor[colorVal]) {
-            melDoorsByColor[colorVal] = { m2: 0, name: colorName };
-          }
-          melDoorsByColor[colorVal].m2 += pArea;
+      } else if (isHPL) {
+        // Norma de fabricación: el laminado HPL se corta 1 cm (10mm) más ancho y más largo para prensado y refilado
+        const hplSingleFaceArea = (((p.length + 10) * (p.width + 10)) * p.qty) / 1000000;
+        if (!hplDoorsByColor[colorVal]) {
+          hplDoorsByColor[colorVal] = { m2Hpl: 0, m2Mdf: 0, name: colorName };
         }
+        // Si hplBalancer es false, el mismo HPL decorativo va en ambas caras (frente + trascara)
+        hplDoorsByColor[colorVal].m2Hpl += useBalancer ? hplSingleFaceArea : (hplSingleFaceArea * 2);
+        hplDoorsByColor[colorVal].m2Mdf += pArea;
+        if (useBalancer) {
+          totalHplBalancerM2 += hplSingleFaceArea;
+        }
+        mdfSustratoByThickness[partThickMm] = (mdfSustratoByThickness[partThickMm] || 0) + pArea;
+      } else if (isFrontOrCover) {
+        const key = `${colorVal}__${partThickMm}`;
+        if (!melDoorsByColor[key]) {
+          melDoorsByColor[key] = { m2: 0, name: colorName, thicknessMm: partThickMm };
+        }
+        melDoorsByColor[key].m2 += pArea;
       } else {
-        if (!structByColor[colorVal]) {
-          structByColor[colorVal] = { m2: 0, name: colorName };
+        const key = `${colorVal}__${partThickMm}`;
+        if (!structByColor[key]) {
+          structByColor[key] = { m2: 0, name: colorName, thicknessMm: partThickMm };
         }
-        structByColor[colorVal].m2 += pArea;
+        structByColor[key].m2 += pArea;
       }
 
       // Tapacantos
@@ -2651,7 +2777,7 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
       const extraMeters = (p.extraEdgeMeters || 0) * p.qty;
       const meters = ((((cantosL * p.length) + (cantosW * p.width)) * p.qty) / 1000) + extraMeters;
       if (meters > 0) {
-        if (isFront) {
+        if (isFrontOrCover) {
           if (!cantosFrontByColor[colorVal]) {
             cantosFrontByColor[colorVal] = { meters: 0, name: colorName };
           }
@@ -2665,7 +2791,7 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
       }
     });
 
-    // 0.1 Tableros de Puertas / Frentes Melamina Estándar (por decorativo)
+    // 0.1 Tableros de Puertas / Frentes Melamina Estándar (por decorativo y espesor)
     Object.values(melDoorsByColor).forEach(item => {
       if (item.m2 > 0) {
         const requiredDoorsBoards = Math.max(1, Math.ceil((item.m2 * 1.18) / m2PorPlacaMDF));
@@ -2674,13 +2800,13 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
           Categoria: 'Tableros',
           Item: `Plancha Melamina Puertas y Frentes (${item.name})`,
           Cantidad: requiredDoorsBoards,
-          Unidad: `Planchas (2440x1830x${thicknessMm}mm)`,
+          Unidad: `Planchas (2440x1830x${item.thicknessMm}mm)`,
           Detalles: `Área neta: ${item.m2.toFixed(2)} m² | Aprovechamiento est.: ${eff}%`
         });
       }
     });
 
-    // 0.2 Tableros HPL por cada decorativo independiente y Sustrato MDF Crudo 18mm consolidado
+    // 0.2 Tableros HPL por cada decorativo independiente, Contrabalanceador y Sustrato MDF Crudo por espesor
     let totalMdfSustratoM2 = 0;
     Object.values(hplDoorsByColor).forEach(item => {
       if (item.m2Hpl > 0) {
@@ -2697,27 +2823,44 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
       }
     });
 
-    if (totalMdfSustratoM2 > 0) {
-      const reqMdfSustrato = Math.max(1, Math.ceil((totalMdfSustratoM2 * 1.18) / m2PorPlacaMDF));
-      const effMdf = ((totalMdfSustratoM2 / (reqMdfSustrato * m2PorPlacaMDF)) * 100).toFixed(1);
+    if (totalHplBalancerM2 > 0) {
+      const reqBalancer = Math.max(1, Math.ceil((totalHplBalancerM2 * 1.15) / m2PorPlacaHPL));
+      const effBal = ((totalHplBalancerM2 / (reqBalancer * m2PorPlacaHPL)) * 100).toFixed(1);
       hardware.push({
         Categoria: 'Tableros',
-        Item: 'Plancha MDF Crudo / Sustrato Base p/ HPL (18mm)',
-        Cantidad: reqMdfSustrato,
-        Unidad: 'Planchas (2440x1830x18mm)',
-        Detalles: `Alma base desnuda para prensado HPL 18mm. Área neta: ${totalMdfSustratoM2.toFixed(2)} m² | Efic.: ${effMdf}%`
+        Item: 'Plancha Contrabalanceador HPL Blanco (0.9mm)',
+        Cantidad: reqBalancer,
+        Unidad: 'Planchas (3050x1300x0.9mm)',
+        Detalles: `Trascara balanceadora para prensado HPL. Área corte: ${totalHplBalancerM2.toFixed(2)} m² | Efic.: ${effBal}%`
       });
+    }
+
+    Object.entries(mdfSustratoByThickness).forEach(([thickStr, sustratoM2]) => {
+      if (sustratoM2 <= 0) return;
+      const sustratoThick = Number(thickStr) || thicknessMm;
+      const reqMdfSustrato = Math.max(1, Math.ceil((sustratoM2 * 1.18) / m2PorPlacaMDF));
+      const effMdf = ((sustratoM2 / (reqMdfSustrato * m2PorPlacaMDF)) * 100).toFixed(1);
+      hardware.push({
+        Categoria: 'Tableros',
+        Item: `Plancha MDF Crudo / Sustrato Base p/ HPL (${sustratoThick}mm)`,
+        Cantidad: reqMdfSustrato,
+        Unidad: `Planchas (2440x1830x${sustratoThick}mm)`,
+        Detalles: `Alma base desnuda para prensado HPL ${sustratoThick}mm. Área neta: ${sustratoM2.toFixed(2)} m² | Efic.: ${effMdf}%`
+      });
+    });
+
+    if (totalMdfSustratoM2 > 0) {
       const litersGlue = Math.max(1, Math.ceil(totalMdfSustratoM2 * 0.35));
       hardware.push({
         Categoria: 'Insumos',
         Item: 'Adhesivo de Contacto Alta Resistencia (Prensado HPL)',
         Cantidad: litersGlue,
         Unidad: 'Litros / Galón',
-        Detalles: `Pegado de alta resistencia HPL sobre sustrato MDF 18mm (${(totalMdfSustratoM2 * 2).toFixed(1)} m² caras)`
+        Detalles: `Pegado de alta resistencia HPL sobre sustrato MDF (${(totalMdfSustratoM2 * 2).toFixed(1)} m² caras)`
       });
     }
 
-    // 0.3 Tableros de Estructura y Cajas de Cajón (por decorativo)
+    // 0.3 Tableros de Estructura y Cajas de Cajón (por decorativo y espesor)
     Object.values(structByColor).forEach(item => {
       if (item.m2 > 0) {
         const requiredStructBoards = Math.max(1, Math.ceil((item.m2 * 1.15) / m2PorPlacaMDF));
@@ -2726,7 +2869,7 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
           Categoria: 'Tableros',
           Item: `Plancha Melamina Estructura y Cajones (${item.name})`,
           Cantidad: requiredStructBoards,
-          Unidad: `Planchas (2440x1830x${thicknessMm}mm)`,
+          Unidad: `Planchas (2440x1830x${item.thicknessMm}mm)`,
           Detalles: `Área neta: ${item.m2.toFixed(2)} m² | Aprovechamiento est.: ${effStruct}%`
         });
       }
@@ -2802,7 +2945,7 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
     let closetRodsLengthMm = 0;
     let closetFlangesCount = 0;
     
-    const baseCabinets = cabinets.filter(c => c.type === 'base' || c.type === 'island' || c.type === 'tall' || c.type === 'closet');
+    const baseCabinets = cabinets.filter(c => c.type === 'base' || c.type === 'island' || c.type === 'tall');
     
     cabinets.forEach(cab => {
         if (cab.type === 'decoration' || cab.variant?.startsWith('deco_')) {
@@ -2949,7 +3092,7 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
         } else if (cab.type === 'closet' || cab.variant?.startsWith('closet_')) {
             const isClosetDoors = Boolean(cab.hasDoors || cab.variant === 'closet_2_doors' || cab.variant === 'closet_inner_drawers');
             if (isClosetDoors) {
-                const doorLeaves = Math.max(1, Math.ceil(cab.width / 60));
+                const doorLeaves = cab.width > 50 ? 2 : 1;
                 const closetDoorHMm = Math.round((cabBodyH - gap * 2) * 10);
                 totalHinges += doorLeaves * getHingesCountByHeight(closetDoorHMm);
             }
@@ -3092,7 +3235,7 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
         });
     });
 
-    const isHafele = kState.drawerHardware === 'Hafele';
+    const isHafele = state.drawerHardware === 'Hafele';
 
     // 3. BISAGRAS Y SISTEMAS ELEVADORES (Quincallería)
     if (totalHinges > 0) {
@@ -3357,15 +3500,27 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
         if (cab.type === 'decoration' || cab.variant?.startsWith('deco_') || cab.variant === 'open' || cab.variant === 'wall_open' || cab.variant === 'tall_open' || cab.variant === 'tall_terminal_shelves' || cab.variant?.includes('wine_rack')) {
             return 0;
         }
+        if (cab.type === 'closet' || cab.variant?.startsWith('closet_')) {
+            const isClosetDoors = Boolean(cab.hasDoors || cab.variant === 'closet_2_doors' || cab.variant === 'closet_inner_drawers');
+            const doorHandles = isClosetDoors ? (cab.width > 50 ? 2 : 1) : 0;
+            const extDrawers = (!isClosetDoors || cab.innerDrawers === false) ? (cab.drawersCount ?? 0) : 0;
+            return doorHandles + extDrawers;
+        }
         const v = cab.variant || (cab.width > 60 ? '2_doors' : '1_door');
-        if (v === '1_door' || v === 'spice_rack' || v === 'sink_1_door' || v === 'wall_1_door' || v === 'tall_1_door' || v === 'wall_lift_up' || v === 'wall_microwave_niche' || v === 'wall_door_shelf' || v === 'corner_l' || v === 'wall_corner_l' || v?.startsWith('corner_blind') || v === 'corner_blind' || v?.startsWith('wall_corner_blind')) {
+        if (v === '1_door' || v === 'spice_rack' || v === 'sink_1_door' || v === 'wall_1_door' || v === 'tall_1_door' || v === 'tall_inner_drawers' || v === 'wall_lift_up' || v === 'wall_microwave_niche' || v === 'wall_door_shelf' || v === 'corner_l' || v === 'base_corner_l' || v === 'wall_corner_l' || v?.startsWith('corner_blind') || v === 'corner_blind' || v?.startsWith('wall_corner_blind')) {
             return 1;
         }
-        if (v === '2_doors' || v === '1_door_1_drawer' || v === '2_drawers' || v === 'sink_2_doors' || v === 'sink_2_drawers_u' || v === 'wall_2_doors' || v === 'wall_hood_new_flow' || v === 'wall_lift_up_double' || v === 'tall_2_doors' || v === 'tall_split_2_doors' || v === 'tall_oven_micro' || v === 'tall_oven_vent' || v === 'tall_microwave_niche') {
+        if (v === '2_doors' || v === '1_door_1_drawer' || v === '2_drawers' || v === '2_pot_drawers' || v === 'sink_2_doors' || v === 'base_sink_2_doors' || v === 'sink_u_drawer' || v === 'sink_2_drawers_u' || v === 'base_cooktop_3_drawers' || v === 'cooktop_3_drawers' || v === 'wall_2_doors' || v === 'wall_hood_new_flow' || v === 'wall_lift_up_double' || v === 'tall_2_doors' || v === 'tall_split_2_doors' || v === 'tall_oven_vent' || v === 'tall_microwave_niche') {
             return 2;
         }
-        if (v === '3_drawers' || v === '1_drawer_2_pot_drawers') {
+        if (v === 'tall_oven_micro') {
+            return cab.towerLowerType === 'drawers' ? 3 : 2;
+        }
+        if (v === '3_drawers' || v === '3_drawers_veggie' || v === 'base_3_drawers_veggie' || v === '2_drawers_1_pot' || v === '1_drawer_2_pot_drawers') {
             return 3;
+        }
+        if (v === '4_drawers') {
+            return 4;
         }
         if (v === 'tall_2_doors_4_drawers' || v === 'tall_6_drawers') {
             return 6;
@@ -3375,9 +3530,8 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
 
     cabinets.forEach(cab => {
         if (cab.type === 'decoration' || cab.variant?.startsWith('deco_')) return;
-        const isBaseOrIsland = cab.type === 'base' || cab.type === 'island';
-        // En sistema Gola, los muebles base/isla no llevan tiradores frontales
-        if (isGolaActive && isBaseOrIsland) return;
+        // En sistema Gola global (alineado con 3D Cabinet.tsx:2156, 2D Blueprint y CNC), no se instalan tiradores sobrepuestos
+        if (isGolaActive) return;
 
         const count = getCabinetHandlesCount(cab);
         if (count <= 0) return;

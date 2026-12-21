@@ -99,12 +99,18 @@ export function Blueprint() {
   const hplOversize = 20;
 
   allParts.forEach((p, index) => {
-    const color = mapPartToColor(p);
-    let materialType = state.structureMaterial;
-    if (p.material === 'Melamina Frente') materialType = state.doorMaterial;
-    else if (p.material === 'Melamina Frente Cajón') materialType = state.drawerFrontMaterial;
-    else if (p.material === 'Melamina Zócalo') materialType = state.socleMaterial;
-    else if (p.material === 'Melamina Fondo') materialType = 'melamina';
+    // Excluir tubos metálicos del nesting de tableros de madera/melamina
+    if (p.material === 'Tubo Metálico Ovalado') return;
+
+    const mod = state.modules.find((m) => m.id === p.moduleId);
+    const color =
+      p.material && p.material !== 'Melamina Cuerpo' && p.material !== 'Melamina Frente' && p.material !== 'Melamina Frente Cajón' && p.material !== 'Melamina Zócalo' && p.material !== 'Melamina Fondo'
+        ? p.material
+        : mapPartToColor(p);
+    const isHplPart = Boolean(p.isHpl);
+    const isBack = p.materialCategory === 'backs' || p.thickness <= 6 || p.material === 'Durolac Blanco 3mm';
+    const partThickMm = Math.round(p.thickness || state.thickness * 10);
+    const useBalancer = mod?.overrides?.hplBalancer ?? state.hplBalancer ?? true;
 
     let finalW = p.width;
     let finalL = p.length;
@@ -116,30 +122,35 @@ export function Blueprint() {
       finalW = p.length;
       finalL = p.width;
       allowRotation = false;
-    } else if (p.grainDirection === 'vertical' || materialType === 'hpl' || color.startsWith('/textures') || color.startsWith('http') || color.startsWith('data:')) {
+    } else if (p.grainDirection === 'vertical' || isHplPart || color.startsWith('/textures') || color.startsWith('http') || color.startsWith('data:')) {
       allowRotation = false; // keep vertical or preserve pattern
     }
 
-    const isBack = p.material === 'Melamina Fondo' || p.thickness === 3 || p.name.startsWith('Trasera') || p.name.startsWith('Fondo Cajón');
-
-    if (materialType === 'hpl') {
+    if (isHplPart && !isBack) {
       addPartToBoard(`HPL_CARA_${color}`, `PLANCHA HPL - COLOR: ${getColorName(color)}`, color, 3050, 1300, {
-        id: "part-hpl-cara-" + index, name: p.name + " (Cara)", width: finalW + hplOversize, length: finalL + hplOversize, qty: p.qty, color: color, edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2, allowRotation
+        id: "part-hpl-cara-" + index,
+        name: p.name + (useBalancer ? " (Cara)" : " (2 Caras)"),
+        width: finalW + hplOversize,
+        length: finalL + hplOversize,
+        qty: useBalancer ? p.qty : (p.qty * 2),
+        color: color,
+        edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2,
+        allowRotation
       });
-      addPartToBoard(`MDF_SUSTRATO`, `PLANCHA MDF DESNUDO 15MM (SUSTRATO HPL)`, "#e5e5e5", 2500, 1830, {
-        id: "part-mdf-" + index, name: p.name + " (Sustrato)", width: finalW, length: finalL, qty: p.qty, color: "#e5e5e5", edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2, allowRotation: true // MDF substrate can be rotated freely
+      addPartToBoard(`MDF_SUSTRATO_${partThickMm}MM`, `PLANCHA MDF DESNUDO ${partThickMm}MM (SUSTRATO HPL)`, "#e5e5e5", 2500, 1830, {
+        id: "part-mdf-" + index, name: p.name + ` (Sustrato ${partThickMm}mm)`, width: finalW, length: finalL, qty: p.qty, color: "#e5e5e5", edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2, allowRotation: true
       });
-      if (state.hplBalancer) {
+      if (useBalancer) {
         addPartToBoard(`HPL_BALANCER`, `PLANCHA HPL BLANCO 0.9MM (TRASCARA BALANCEADOR)`, "#ffffff", 3050, 1300, {
-          id: "part-hpl-bal-" + index, name: p.name + " (Trascara)", width: finalW + hplOversize, length: finalL + hplOversize, qty: p.qty, color: "#ffffff", edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2, allowRotation
+          id: "part-hpl-bal-" + index, name: p.name + " (Trascara)", width: finalW + hplOversize, length: finalL + hplOversize, qty: p.qty, color: "#ffffff", edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2, allowRotation: true
         });
       }
     } else if (isBack) {
-      addPartToBoard(`DUROLAC_${color}`, `PLANCHA DUROLAC / MDF 3MM (FONDOS Y TRASERAS) - COLOR: ${getColorName(color)}`, color, 2440, 1830, {
+      addPartToBoard(`DUROLAC_${color}_3MM`, `PLANCHA DUROLAC / MDF 3MM (FONDOS Y TRASERAS) - COLOR: ${getColorName(color)}`, color, 2440, 1830, {
         id: "part-durolac-" + index, name: p.name, width: finalW, length: finalL, qty: p.qty, color: color, edgeL1: false, edgeL2: false, edgeW1: false, edgeW2: false, allowRotation: true
       });
     } else {
-      addPartToBoard(`MEL_${color}`, `PLANCHA MELAMINA ${state.thickness * 10}MM - COLOR: ${getColorName(color)}`, color, 2500, 1830, {
+      addPartToBoard(`MEL_${color}_${partThickMm}MM`, `PLANCHA MELAMINA ${partThickMm}MM - COLOR: ${getColorName(color)}`, color, 2500, 1830, {
         id: "part-" + index, name: p.name, width: finalW, length: finalL, qty: p.qty, color: color, edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2, allowRotation
       });
     }
@@ -169,10 +180,10 @@ export function Blueprint() {
         <div>FECHA: {new Date().toLocaleDateString()}</div>
       </div>
       <div className="w-2/4 border-r border-black p-2 flex flex-col justify-center text-[10px] space-y-0.5">
-        <div><span className="font-bold">Estructura:</span> {state.thickness}mm Laminado {getColorName(state.structureColor)}</div>
-        <div><span className="font-bold">Trasera:</span> 3mm {getColorName(state.backColor)}</div>
-        <div><span className="font-bold">Tapacantos:</span> PVC {(state.edgeBandingThicknessFronts || 2.0).toFixed(2)}mm en frentes, {(state.edgeBandingThicknessCabinets || 0.45).toFixed(2)}mm resto.</div>
-        <div><span className="font-bold">Herrajes:</span> {state.assemblyType === 'minifix' ? 'Minifix + Tarugo' : 'Soberbio / Spax'}, Correderas {state.drawerHardware}.</div>
+        <div><span className="font-bold">Estructura:</span> {Math.round(state.thickness * 10)}mm {state.structureMaterial === 'hpl' ? 'HPL sobre MDF' : 'Melamina'} {getColorName(state.structureColor)}</div>
+        <div><span className="font-bold">Trasera:</span> {state.backThickness || 3}mm {getColorName(state.backColor)}</div>
+        <div><span className="font-bold">Tapacantos:</span> PVC {(state.edgeBandingThicknessFronts || 1.0).toFixed(2)}mm en frentes, {(state.edgeBandingThicknessCabinets || 1.0).toFixed(2)}mm resto.</div>
+        <div><span className="font-bold">Herrajes:</span> Cascos {state.assemblyType === 'minifix' ? 'Minifix' : 'Spax'} / Cajones {state.drawerAssemblyType === 'minifix' ? 'Minifix' : 'Spax'}, Correderas {state.drawerHardware}.</div>
       </div>
       <div className="w-1/4 p-2 flex flex-col items-end justify-between">
         <div className="text-right">

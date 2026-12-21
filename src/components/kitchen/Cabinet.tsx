@@ -2263,7 +2263,8 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
       };
    };
 
-   const thickness = 1.5;
+   const rawStoreThickness = useStore((s) => s.thickness);
+   const thickness = rawStoreThickness && rawStoreThickness >= 1.2 ? Number(rawStoreThickness.toFixed(2)) : 1.8;
 
    // Riel Gola Continuo (Provelcar 300cm):
    // Pasa continuo a lo ancho completo del gabinete (-width/2 a +width/2) alojándose perfectamente

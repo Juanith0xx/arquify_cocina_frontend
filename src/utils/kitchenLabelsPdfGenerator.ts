@@ -16,18 +16,35 @@ export async function exportKitchenLabelsPDF(
   const doc = new jsPDF('p', 'mm', 'a4');
   const dateStr = new Date().toLocaleDateString('es-CL');
 
+  const kitchenState = useKitchenStore.getState();
   const realCabinets = cabinets.filter(c => c.type !== 'decoration' && !c.variant?.startsWith('deco_'));
   const allParts = generateKitchenPartsList(cabinets);
   const hardwareBrand = (state.drawerHardware === 'Hafele' ? 'Hafele' : 'Provelcar') as 'Hafele' | 'Provelcar';
   const assemblyType = (state.assemblyType === 'minifix' ? 'minifix' : 'spax') as 'minifix' | 'spax';
-  const golaSystem = (state.golaSystem || 'none') as 'none' | 'aluminum' | 'black';
+  const golaSystem = ((state.golaSystem || kitchenState.golaSystem) || 'none') as 'none' | 'aluminum' | 'black';
 
   // Desglosar partes individuales (respetando cantidad) junto a su identificador 3D de armado
   const individualMachinedParts: Array<CncMachinedPart & { moduleId: string; assemblyPartKey: string }> = [];
 
   allParts.forEach((part) => {
     const cab = realCabinets.find(c => c.id === part.moduleId);
-    const cncPart = calculateCncMachiningForPart(part, cab, hardwareBrand, assemblyType, golaSystem, state.handleConfig);
+    const effectiveHandleCfg = cab?.handleConfig || state.handleConfig || kitchenState.handleConfig;
+    const isDrawerPart = part.name.toLowerCase().includes('cajón') || part.name.toLowerCase().includes('cacerolero');
+    const effectiveAssembly = isDrawerPart
+      ? ((state.drawerAssemblyType === 'minifix' ? 'minifix' : 'spax') as 'minifix' | 'spax')
+      : assemblyType;
+    const cncPart = calculateCncMachiningForPart(
+      part,
+      cab,
+      hardwareBrand,
+      effectiveAssembly,
+      golaSystem,
+      effectiveHandleCfg,
+      {
+        frontsMm: state.edgeBandingThicknessFronts,
+        cabinetsMm: state.edgeBandingThicknessCabinets,
+      }
+    );
 
     for (let q = 1; q <= part.qty; q++) {
       const partCopy = {
@@ -47,7 +64,6 @@ export async function exportKitchenLabelsPDF(
   }
 
   // Guardar snapshot de solo lectura para el visor 3D de armado (escaneable desde celular)
-  const kitchenState = useKitchenStore.getState();
   const snapshotInfo = await saveAssemblySnapshot(kitchenState, state);
 
   // Pre-generar ambos códigos QR en paralelo:

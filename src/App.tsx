@@ -58,7 +58,7 @@ class ErrorBoundary extends Component<Props, State> {
 }
 
 export default function App() {
-  const [route, setRoute] = useState<'home' | 'kitchen'>('home');
+  const [route, setRoute] = useState<'home' | 'kitchen' | 'closet'>('home');
   const checkSession = useSupabaseAuthStore((state) => state.checkSession);
 
   const assemblyParams = useMemo(() => {
@@ -130,7 +130,14 @@ export default function App() {
   return (
     <ErrorBoundary>
       {route === 'home' ? (
-        <Home onNavigate={() => setRoute('kitchen')} />
+        <Home
+          onNavigate={(target) => {
+            if (target === 'closet') setRoute('closet');
+            else setRoute('kitchen');
+          }}
+        />
+      ) : route === 'closet' ? (
+        <ClosetConfigurator onNavigate={() => setRoute('home')} />
       ) : (
         <KitchenConfigurator onNavigate={() => setRoute('home')} />
       )}

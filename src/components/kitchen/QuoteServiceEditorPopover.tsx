@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAdminStore } from '../../store/adminStore';
 import { useKitchenStore } from '../../store/kitchenStore';
+import { useStore } from '../../store';
 import { calculateKitchenDualQuote } from '../../utils/kitchenB2BPricing';
 import {
   CHILE_REGIONS_DATA,
@@ -63,6 +64,8 @@ export function QuoteServiceEditorPopover({
     liveSaleMarginCountertopPercent,
     differentiateMargins,
     currentUser,
+    supplies,
+    textures,
   } = useAdminStore();
 
   const cabinets = useKitchenStore((s) => s.cabinets);
@@ -70,6 +73,28 @@ export function QuoteServiceEditorPopover({
   const auxiliaryCountertops = useKitchenStore((s) => s.auxiliaryCountertops);
   const roomConfig = useKitchenStore((s) => s.roomConfig);
   const walls = useKitchenStore((s) => s.walls);
+  const golaSystem = useKitchenStore((s) => s.golaSystem);
+  const showSocle = useKitchenStore((s) => s.showSocle);
+  const socleHeight = useKitchenStore((s) => s.socleHeight);
+  const socleFinish = useKitchenStore((s) => s.socleFinish);
+  const handleConfig = useKitchenStore((s) => s.handleConfig);
+  const islandBackConfig = useKitchenStore((s) => s.islandBackConfig);
+  const spaceDecoration = useKitchenStore((s) => s.spaceDecoration);
+  const gThickness = useStore((s) => s.thickness);
+  const gStructColor = useStore((s) => s.structureColor);
+  const gStructMat = useStore((s) => s.structureMaterial);
+  const gDoorColor = useStore((s) => s.doorColor);
+  const gDoorMat = useStore((s) => s.doorMaterial);
+  const gDrawerFrontColor = useStore((s) => s.drawerFrontColor);
+  const gDrawerFrontMat = useStore((s) => s.drawerFrontMaterial);
+  const gBackMat = useStore((s) => s.backMaterial);
+  const gBackThick = useStore((s) => s.backThickness);
+  const gHplBalancer = useStore((s) => s.hplBalancer);
+  const gAssembly = useStore((s) => s.assemblyType);
+  const gDrawerAssembly = useStore((s) => s.drawerAssemblyType);
+  const gDrawerHw = useStore((s) => s.drawerHardware);
+  const gEdgeCab = useStore((s) => s.edgeBandingThicknessCabinets);
+  const gEdgeFront = useStore((s) => s.edgeBandingThicknessFronts);
 
   const [isPurchaseFormOpen, setIsPurchaseFormOpen] = useState(false);
   const [customerName, setCustomerName] = useState(currentUser?.full_name || '');
@@ -114,6 +139,30 @@ export function QuoteServiceEditorPopover({
     auxiliaryCountertops,
     roomConfig,
     walls,
+    golaSystem,
+    showSocle,
+    socleHeight,
+    socleFinish,
+    handleConfig,
+    islandBackConfig,
+    spaceDecoration,
+    gThickness,
+    gStructColor,
+    gStructMat,
+    gDoorColor,
+    gDoorMat,
+    gDrawerFrontColor,
+    gDrawerFrontMat,
+    gBackMat,
+    gBackThick,
+    gHplBalancer,
+    gAssembly,
+    gDrawerAssembly,
+    gDrawerHw,
+    gEdgeCab,
+    gEdgeFront,
+    supplies,
+    textures,
     quoteServiceConfig,
     manufacturingRates,
     marginFurniture,
@@ -187,11 +236,59 @@ export function QuoteServiceEditorPopover({
         edgeBandingTotalMeters: activeQuote.edgeBandingTotalMeters,
         subtotalMaterialsClp: activeQuote.subtotalMaterialsClp,
         subtotalHardwareClp: activeQuote.subtotalHardwareClp,
+        subtotalEdgeBandingClp: activeQuote.subtotalEdgeBandingClp,
         subtotalManufacturingClp: activeQuote.subtotalManufacturingClp,
         subtotalPreAssemblyClp: activeQuote.subtotalPreAssemblyClp,
         subtotalInstallationClp: activeQuote.subtotalInstallationClp,
         subtotalAccessSurchargeClp: activeQuote.subtotalAccessSurchargeClp,
         subtotalSiteMeasurementClp: activeQuote.subtotalSiteMeasurementClp,
+        subtotalCountertopClp: activeQuote.subtotalCountertopClp,
+        materialsAndConstruction: {
+          thicknessCm: gThickness,
+          structureMaterial: gStructMat,
+          structureColor: gStructColor,
+          doorMaterial: gDoorMat,
+          doorColor: gDoorColor,
+          drawerFrontMaterial: gDrawerFrontMat,
+          drawerFrontColor: gDrawerFrontColor,
+          backMaterial: gBackMat,
+          backThicknessMm: gBackThick,
+          hplBalancer: gHplBalancer,
+          assemblyType: gAssembly,
+          drawerAssemblyType: gDrawerAssembly,
+          drawerHardware: gDrawerHw,
+          edgeBandingThicknessCabinetsMm: gEdgeCab,
+          edgeBandingThicknessFrontsMm: gEdgeFront,
+          golaSystem,
+          handleConfig,
+          showSocle,
+          socleHeightCm: socleHeight,
+          socleFinish,
+        },
+        boardBreakdown: activeQuote.b2bItems
+          .filter((it) => it.category === 'tableros')
+          .map((it) => ({ name: it.name, qty: it.qty, unit: it.unit, detail: it.detail })),
+        hardwareBreakdown: activeQuote.b2bItems
+          .filter((it) => it.category === 'herrajes')
+          .map((it) => ({ name: it.name, qty: it.qty, unit: it.unit })),
+        cabinets: cabinets.map((c) => ({
+          id: c.id,
+          type: c.type,
+          variant: c.variant,
+          width: c.width,
+          height: c.height,
+          depth: c.depth,
+          hingeSide: c.hingeSide,
+          doorColor: c.doorColor,
+          structureColor: c.structureColor,
+          doorMaterial: c.doorMaterial,
+          backMaterial: c.backMaterial,
+          backThickness: c.backThickness,
+          accessories: c.accessories,
+        })),
+        countertopConfig,
+        islandBackConfig,
+        auxiliaryCountertops,
       },
     });
 

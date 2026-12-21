@@ -9,6 +9,8 @@ import { Scene } from '../components/Scene';
 import { Blueprint } from '../components/Blueprint';
 import { ModuleContextMenu } from '../components/ModuleContextMenu';
 import { SaveProjectModal } from '../components/common/SaveProjectModal';
+import { buildClosetProjectData, restoreClosetProjectData } from '../utils/projectSnapshot';
+import { calculateClosetDualQuote } from '../utils/closetPricing';
 import { useStore } from '../store';
 import { QRCodeSVG } from 'qrcode.react';
 import { ARView } from '../components/ARView';
@@ -49,7 +51,10 @@ export function ClosetConfigurator({ onNavigate }: { onNavigate: () => void }) {
     if (configStr) {
       try {
         const decoded = JSON.parse(atob(decodeURIComponent(configStr)));
-        loadDesign(decoded);
+        restoreClosetProjectData({
+          ...decoded,
+          structureColor: decoded.structureColor || decoded.color,
+        });
       } catch (e) {
         console.error("Failed to parse config from URL", e);
       }
@@ -204,27 +209,28 @@ export function ClosetConfigurator({ onNavigate }: { onNavigate: () => void }) {
       </footer>
 
       {/* Modal Guardar Proyecto */}
-      <SaveProjectModal
-        isOpen={isSaveModalOpen}
-        onClose={() => setIsSaveModalOpen(false)}
-        projectType="closet"
-        defaultName="Proyecto Clóset Arquify"
-        estimatedCost={1800000}
-        projectData={{
-          height: state.height,
-          depth: state.depth,
-          thickness: state.thickness,
-          structureColor: state.structureColor,
-          doorColor: state.doorColor,
-          backColor: state.backColor,
-          modules: state.modules,
-          showSocle: state.showSocle,
-          showLegs: state.showLegs,
-        }}
-        onSaved={(id) => {
-          console.log('Proyecto de clóset guardado con ID:', id);
-        }}
-      />
+      {isSaveModalOpen && (() => {
+        const closetQuote = calculateClosetDualQuote();
+        return (
+          <SaveProjectModal
+            isOpen={isSaveModalOpen}
+            onClose={() => setIsSaveModalOpen(false)}
+            projectType="closet"
+            defaultName="Proyecto Clóset Arquify"
+            estimatedCost={closetQuote.totalB2BBrutoClp}
+            projectData={{
+              ...buildClosetProjectData(),
+              netPanelsAreaM2: closetQuote.netPanelsAreaM2,
+              totalSheets: closetQuote.boardCountEstimated,
+              materialCostClp: closetQuote.subtotalMaterialsClp,
+              hardwareCostClp: closetQuote.subtotalHardwareClp,
+            }}
+            onSaved={(id) => {
+              console.log('Proyecto de clóset guardado con ID:', id);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

@@ -402,7 +402,8 @@ export function Closet() {
   const drawerFrontProps = getTextureProps(state.drawerFrontColor, state.drawerFrontMaterial);
   const drawerInnerProps = getTextureProps(state.drawerInnerColor, state.drawerInnerMaterial);
   const shelfProps = getTextureProps(state.shelfColor, state.shelfMaterial);
-  const backProps = getTextureProps(backColor, state.structureMaterial);
+  const backMatResolved: 'melamina' | 'hpl' = state.backMaterial === 'hpl' ? 'hpl' : 'melamina';
+  const backProps = getTextureProps(backColor, backMatResolved);
   const socleProps = getTextureProps(socleColor, state.socleMaterial as 'melamina' | 'hpl'); // Back wall uses structure material usually
 
   
@@ -422,7 +423,7 @@ export function Closet() {
     const modDoorProps = getTextureProps(mod.overrides?.doorColor || doorColor, mod.overrides?.doorMaterial || state.doorMaterial);
     const modDrawerFrontProps = getTextureProps(mod.overrides?.drawerFrontColor || state.drawerFrontColor, mod.overrides?.drawerFrontMaterial || state.drawerFrontMaterial);
     const modDrawerInnerProps = getTextureProps(mod.overrides?.drawerInnerColor || state.drawerInnerColor, mod.overrides?.drawerInnerMaterial || state.drawerInnerMaterial);
-    const modBackProps = getTextureProps(mod.overrides?.backColor || backColor, mod.overrides?.backMaterial || state.structureMaterial);
+    const modBackProps = getTextureProps(mod.overrides?.backColor || backColor, mod.overrides?.backMaterial || backMatResolved);
     const modSocleProps = getTextureProps(mod.overrides?.socleColor || socleColor, mod.overrides?.socleMaterial || (state.socleMaterial as 'melamina' | 'hpl'));
     const modGrainDirection = mod.overrides?.grainDirection || 'vertical';
     const modHplBalancer = mod.overrides?.hplBalancer !== undefined ? mod.overrides.hplBalancer : state.hplBalancer;
@@ -433,9 +434,11 @@ export function Closet() {
     
     const parts = [];
 
-    // Estructura Externa (Independiente por cada módulo)
+    // Estructura Externa (Independiente por cada módulo; solo baja hasta piso si showSocle, sobre patas si showLegs)
+    const sideWallH = showSocle ? (height + baseOffset) : height;
+    const sideWallY = showSocle ? ((height + baseOffset) / 2) : (baseOffset + height / 2);
     if (showLeftWall) {
-      parts.push(<Board key={`L-${mod.id}`} position={[modCenterX - mod.width / 2 + thickness / 2, (height + baseOffset) / 2, 0]} args={[thickness, height + baseOffset, depth]} {...modStructureProps} />);
+      parts.push(<Board key={`L-${mod.id}`} position={[modCenterX - mod.width / 2 + thickness / 2, sideWallY, 0]} args={[thickness, sideWallH, depth]} {...modStructureProps} />);
       if (showTopWall) parts.push(<AssemblyJoint key={`aj-TL-${mod.id}`} position={[modCenterX - mod.width / 2 + (showLeftWall ? thickness : 0), baseOffset + height - thickness / 2, 0]} length={depth} axis="z" pointing="right" thickness={thickness} count={3} />);
       if (showBottomWall) parts.push(<AssemblyJoint key={`aj-BL-${mod.id}`} position={[modCenterX - mod.width / 2 + (showLeftWall ? thickness : 0), baseOffset + thickness / 2, 0]} length={depth} axis="z" pointing="right" thickness={thickness} count={3} />);
     } else if (index !== 0) {
@@ -445,7 +448,7 @@ export function Closet() {
     }
     
     if (showRightWall) {
-      parts.push(<Board key={`R-${mod.id}`} position={[modCenterX + mod.width / 2 - thickness / 2, (height + baseOffset) / 2, 0]} args={[thickness, height + baseOffset, depth]} {...modStructureProps} />);
+      parts.push(<Board key={`R-${mod.id}`} position={[modCenterX + mod.width / 2 - thickness / 2, sideWallY, 0]} args={[thickness, sideWallH, depth]} {...modStructureProps} />);
       if (showTopWall) parts.push(<AssemblyJoint key={`aj-TR-${mod.id}`} position={[modCenterX + mod.width / 2 - thickness, baseOffset + height - thickness / 2, 0]} length={depth} axis="z" pointing="left" thickness={thickness} count={3} />);
       if (showBottomWall) parts.push(<AssemblyJoint key={`aj-BR-${mod.id}`} position={[modCenterX + mod.width / 2 - thickness, baseOffset + thickness / 2, 0]} length={depth} axis="z" pointing="left" thickness={thickness} count={3} />);
     }

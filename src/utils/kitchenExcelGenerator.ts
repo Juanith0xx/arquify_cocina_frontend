@@ -29,49 +29,58 @@ export const exportKitchenToExcel = () => {
     const edgeSummary: Record<string, { desc: string; decorName: string; metersNet: number; metersWaste: number; rollThickness: number }> = {};
 
     parts.forEach((p, idx) => {
-      const isFront = (p.name.toLowerCase().includes('puerta') || p.name.toLowerCase().includes('frente') || p.name.toLowerCase().includes('panel ciego')) &&
-                      !p.name.toLowerCase().includes('contrafrente') &&
-                      !p.name.toLowerCase().includes('amarre') &&
-                      !p.name.toLowerCase().includes('caja');
+      const cab = cabinets.find(c => c.id === p.moduleId);
+      const isFront =
+        p.materialCategory === 'doors' ||
+        p.materialCategory === 'cover' ||
+        ((p.name.toLowerCase().includes('puerta') || p.name.toLowerCase().includes('frente') || p.name.toLowerCase().includes('escuadra esquinero') || p.name.toLowerCase().includes('tapa lateral') || p.name.toLowerCase().includes('costado decorativo')) &&
+          !p.name.toLowerCase().includes('contrafrente') &&
+          !p.name.toLowerCase().includes('amarre') &&
+          !p.name.toLowerCase().includes('caja'));
       const decorName = getTextureName(p.material);
-      const isHPL = isFront && (p.isHpl !== undefined ? p.isHpl : isHplFinish(p.material, undefined, cabinets.find(c => c.id === p.moduleId)));
+      const isHPL = p.isHpl !== undefined ? p.isHpl : (isFront && isHplFinish(p.material, undefined, cab));
+      const useBalancer = cab?.hplBalancer ?? state.hplBalancer ?? true;
+      const partThickStr = p.thickness.toFixed(1);
 
       if (isHPL) {
         dataHPL.push({
           Gabinete: p.notes?.includes('Cab') ? p.notes : `Gabinete ${(p.moduleIndex || 0) + 1}`,
-          Pieza: `${p.name} (Cara HPL +1cm refilado)`,
+          Pieza: `${p.name} (Cara HPL +1cm refilado${useBalancer ? '' : ' · 2 Caras'})`,
           Material: 'Laminado Alta Presión (Abet Laminati 0.9mm)',
           Decorativo: decorName,
           'Largo Corte HPL (mm)': (p.length + hplOversize).toFixed(1),
           'Ancho Corte HPL (mm)': (p.width + hplOversize).toFixed(1),
           'Espesor (mm)': '0.9',
-          Cantidad: p.qty,
-          Notas: 'Sobremedida +1cm para prensado sobre MDF 18mm y posterior refilado'
+          Cantidad: useBalancer ? p.qty : (p.qty * 2),
+          Notas: useBalancer
+            ? `Sobremedida +1cm para prensado sobre MDF ${partThickStr}mm con contrabalanceador blanco`
+            : `Sobremedida +1cm para prensado 2 caras HPL sobre MDF ${partThickStr}mm`
         });
       }
 
       dataPlacas.push({
         Gabinete: p.notes?.includes('Cab') ? p.notes : `Gabinete ${(p.moduleIndex || 0) + 1}`,
-        Pieza: isHPL ? `${p.name} (Sustrato Base MDF 18mm)` : p.name,
-        Material: isHPL ? 'MDF Crudo Desnudo (Sustrato Base)' : (p.thickness === 3 ? 'Durolac / MDF 3mm' : 'Melamina Estándar'),
+        Pieza: isHPL ? `${p.name} (Sustrato Base MDF ${partThickStr}mm)` : p.name,
+        Material: isHPL ? 'MDF Crudo Desnudo (Sustrato Base)' : (p.thickness <= 6 ? 'Durolac / MDF 3mm' : 'Melamina Estándar'),
         Decorativo: isHPL ? `${decorName} (HPL)` : decorName,
         'Cortes Totales': p.qty,
         Cantidad: p.qty,
         'Largo (mm)': p.length.toFixed(1),
         'Ancho (mm)': p.width.toFixed(1),
         'Veta (Orientación)': isHPL ? 'Sin Veta (Libre)' : (p.grainDirection === 'horizontal' ? 'Horizontal' : 'Vertical'),
-        'Espesor (mm)': isHPL ? '18.0' : p.thickness.toFixed(1),
+        'Espesor (mm)': partThickStr,
         'Tapacanto Largo 1': p.edgeL1 ? 'Sí' : 'No',
         'Tapacanto Largo 2': p.edgeL2 ? 'Sí' : 'No',
         'Tapacanto Ancho 1': p.edgeW1 ? 'Sí' : 'No',
         'Tapacanto Ancho 2': p.edgeW2 ? 'Sí' : 'No',
-        Notas: isHPL ? `Sustrato base MDF 18mm para prensado de ${decorName}` : (p.notes || '')
+        Notas: isHPL ? `Sustrato base MDF ${partThickStr}mm para prensado de ${decorName}` : (p.notes || '')
       });
 
-      // Tapacantos por pieza técnica
+      // Tapacantos por pieza técnica (incluyendo calados interiores ej. verdulero)
       const cantosL = (p.edgeL1 ? 1 : 0) + (p.edgeL2 ? 1 : 0);
       const cantosW = (p.edgeW1 ? 1 : 0) + (p.edgeW2 ? 1 : 0);
-      const metersNet = (((cantosL * p.length) + (cantosW * p.width)) * p.qty) / 1000;
+      const extraMeters = (p.extraEdgeMeters || 0) * p.qty;
+      const metersNet = ((((cantosL * p.length) + (cantosW * p.width)) * p.qty) / 1000) + extraMeters;
 
       if (metersNet > 0) {
         const edgeThick = isFront ? (state.edgeBandingThicknessFronts || 1.0) : (state.edgeBandingThicknessCabinets || 0.45);
@@ -103,55 +112,8 @@ export const exportKitchenToExcel = () => {
       }
     });
 
-    // Panel Trasero Continuo de Isla (en Melamina o HPL decorativo)
-    if (kState.islandBackConfig?.enabled && kState.islandBackConfig.materialType === 'decorative') {
-      const runs = detectContinuousCabinetRuns(cabinets, kState.countertopConfig, kState.walls, kState.architecturalElements, kState.roomConfig, kState.islandBackConfig);
-      const islandRuns = runs.filter(r => r.type === 'island');
-      const decorName = getTextureName(kState.islandBackConfig.decorativeColor);
-      const isHPL = kState.islandBackConfig.decorativeMaterial === 'hpl';
-      const socleGapMm = (kState.socleHeight ?? 10) * 10;
-
-      islandRuns.forEach((run, rIdx) => {
-        const { leftTrimMm, rightTrimMm } = computeIslandBackPanelEndTrimsMm(run, kState.countertopConfig, kState.islandBackConfig);
-        const totalLenMm = Math.max(100, run.totalLengthMm - leftTrimMm - rightTrimMm);
-        const hMm = kState.islandBackConfig.heightMode === 'to_floor' ? run.heightMm : (run.heightMm - socleGapMm);
-        const maxLenMm = 2440;
-        const segmentCount = Math.ceil(totalLenMm / maxLenMm);
-        const segLenMm = totalLenMm / segmentCount;
-
-        for (let s = 0; s < segmentCount; s++) {
-          if (isHPL) {
-            dataHPL.push({
-              Gabinete: `Isla ${rIdx + 1}`,
-              Pieza: `Panel Trasero Trasdosado (${segmentCount > 1 ? `Tramo ${s + 1}/${segmentCount}` : 'Monolítico'})`,
-              Material: 'HPL / Laminado Alta Presión',
-              Decorativo: decorName,
-              'Largo Corte HPL (mm)': (segLenMm + hplOversize).toFixed(1),
-              'Ancho Corte HPL (mm)': (hMm + hplOversize).toFixed(1),
-              Cantidad: 1
-            });
-          }
-
-          dataPlacas.push({
-            Gabinete: `Isla ${rIdx + 1}`,
-            Pieza: `Panel Trasero Trasdosado Isla (${segmentCount > 1 ? `Tramo ${s + 1}/${segmentCount}` : 'Monolítico'})`,
-            Material: isHPL ? 'MDF Desnudo (Sustrato HPL)' : 'Melamina Estándar',
-            Decorativo: decorName,
-            'Cortes Totales': 1,
-            Cantidad: 1,
-            'Largo (mm)': segLenMm.toFixed(1),
-            'Ancho (mm)': hMm.toFixed(1),
-            'Veta (Orientación)': 'Horizontal',
-            'Espesor (mm)': '18.0',
-            'Tapacanto Largo 1': 'Sí',
-            'Tapacanto Largo 2': 'Sí',
-            'Tapacanto Ancho 1': 'Sí',
-            'Tapacanto Ancho 2': 'Sí',
-            Notas: `Revestimiento continuo isla (${kState.islandBackConfig.heightMode === 'to_floor' ? 'a piso' : 'con zócalo'})`
-          });
-        }
-      });
-    }
+    // Nota: El Panel Trasero Continuo y Costados Decorativos de Isla ahora se generan
+    // directamente en generateKitchenPartsList (BOM unificado), evitando duplicación.
 
     // M² calculations
     const placasByMaterial: Record<string, { name: string; m2: number }> = {};

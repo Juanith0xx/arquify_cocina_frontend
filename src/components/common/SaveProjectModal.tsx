@@ -21,6 +21,7 @@ import { useAdminStore, ProjectType, ProjectItem } from '../../store/adminStore'
 import { useSupabaseAuthStore } from '../../store/supabaseAuthStore';
 import { useTenantDataStore } from '../../store/tenantDataStore';
 import { exportKitchenCommercialPdf } from '../../utils/kitchenCommercialPdfGenerator';
+import { exportProjectToPdf } from '../../utils/pdfGenerator';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useStore as useClosetStore } from '../../store';
 
@@ -155,10 +156,10 @@ export function SaveProjectModal({
             client_phone: clientPhone.trim() || undefined,
             project_type: cloudTypeMap[projectType],
             status: 'draft',
-            total_area_m2: projectData?.totalFloorM2 || projectData?.currentAreaM2 || 0,
+            total_area_m2: projectData?.netPanelsAreaM2 || projectData?.totalFloorM2 || projectData?.currentAreaM2 || 0,
             total_sheets_count: projectData?.totalSheets || 0,
-            material_cost: costClp * 0.6,
-            hardware_cost: costClp * 0.15,
+            material_cost: projectData?.materialCostClp ?? Math.round(costClp * 0.6),
+            hardware_cost: projectData?.hardwareCostClp ?? Math.round(costClp * 0.15),
             total_price: costClp,
             config_json: projectData,
           });
@@ -179,6 +180,21 @@ export function SaveProjectModal({
 
   const handleDownloadCommercialPdfAfterSave = () => {
     try {
+      if (projectType !== 'kitchen') {
+        exportProjectToPdf({
+          id: savedSuccessId || `tmp_${Date.now()}`,
+          name: name.trim() || 'Proyecto Arquify',
+          client: clientName.trim() || 'Cliente Particular',
+          type: projectType,
+          description: description.trim() || `Proyecto ${getTypeName()}`,
+          date: new Date().toISOString().split('T')[0],
+          status: 'designed',
+          totalCostEstimateClp: costClp,
+          thumbnail: savedThumbnail,
+          data: projectData,
+        });
+        return;
+      }
       const kState = useKitchenStore.getState();
       const gState = useClosetStore.getState();
       const cabinets = projectData?.cabinets || kState.cabinets || [];
@@ -190,9 +206,11 @@ export function SaveProjectModal({
         cabinets,
         state: {
           ...gState,
+          ...(projectData || {}),
           structureColor: projectData?.structureColor || gState.structureColor,
           doorColor: projectData?.doorColor || gState.doorColor,
           drawerFrontColor: projectData?.drawerFrontColor || gState.drawerFrontColor,
+          showSocle: projectData?.showSocle ?? kState.showSocle,
           socleHeight: projectData?.socleHeight || kState.socleHeight,
           socleFinish: projectData?.socleFinish || kState.socleFinish,
           drawerHardware: projectData?.drawerHardware || gState.drawerHardware,
@@ -207,6 +225,7 @@ export function SaveProjectModal({
         },
         screenshotUrl: savedThumbnail,
         estimatedTotalClp: costClp,
+        estimatedTotalIncludesIva: true,
       });
     } catch (err) {
       console.error('Error al generar PDF comercial desde modal:', err);

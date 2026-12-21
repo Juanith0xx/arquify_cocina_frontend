@@ -100,7 +100,8 @@ export function calculateCncMachiningForPart(
   hardwareBrand: 'Hafele' | 'Provelcar' = 'Hafele',
   assemblyType: 'spax' | 'minifix' = 'minifix',
   golaSystem: 'none' | 'aluminum' | 'black' = 'none',
-  handleConfig?: KitchenHandleConfig
+  handleConfig?: KitchenHandleConfig,
+  edgeOptions?: { frontsMm?: number; cabinetsMm?: number }
 ): CncMachinedPart {
   const isContrafrente = part.name.toLowerCase().includes('contrafrente');
   const isDrawerFront = (part.name.toLowerCase().includes('frente cajón') || part.name.toLowerCase().includes('frente')) && !isContrafrente;
@@ -519,8 +520,11 @@ export function calculateCncMachiningForPart(
   // 2. PUERTAS BATIENTES
   if (isDoor) {
     // Cazoletas de bisagra Ø35 mm x 12.5 mm a 21.5 mm del borde (80 mm en bordes si lleva Riñón Starax A-5)
-    // Häfele Metalla 310 / 500 estándar
-    const hingeX = 21.5;
+    // Respeta cab.hingeSide / cab.doorHingeSides para espejar bisagras y tirador
+    const resolvedHingeSide = cab?.doorHingeSides?.['door-0'] || cab?.hingeSide || 'left';
+    const isRightHinged = resolvedHingeSide === 'right';
+    const hingeX = isRightHinged ? (pw - 21.5) : 21.5;
+    const hingeScrewX = isRightHinged ? (hingeX - 9.5) : (hingeX + 9.5);
     const doorHingeOffset = blindCornerDrillingSpec?.cncBlindCornerDrilling?.doorHingeOffsetMm ?? 100;
     const hingeYs: number[] = [doorHingeOffset, pl - doorHingeOffset];
     if (pl >= 950) hingeYs.push(Math.round(pl / 2));
@@ -542,7 +546,7 @@ export function calculateCncMachiningForPart(
         id: `dr-hinge-screw-${hIdx}-1`,
         type: 'slide_hole_5',
         face: 'face_A',
-        x: hingeX + 9.5,
+        x: hingeScrewX,
         y: yHinge - 22.5,
         diameter: 2.5,
         depth: 10,
@@ -552,7 +556,7 @@ export function calculateCncMachiningForPart(
         id: `dr-hinge-screw-${hIdx}-2`,
         type: 'slide_hole_5',
         face: 'face_A',
-        x: hingeX + 9.5,
+        x: hingeScrewX,
         y: yHinge + 22.5,
         diameter: 2.5,
         depth: 10,
@@ -561,10 +565,11 @@ export function calculateCncMachiningForPart(
     });
 
     // Perforaciones para Tirador (lado opuesto a bisagras si no hay gola y requiere taladros pasantes)
-    if (golaSystem === 'none' && handleConfig && handleConfig.model !== 'none') {
-      const isSingleHole = handleConfig.model === 'balin' || handleConfig.model === 'berlin';
-      const isRearPestana = handleConfig.model === 'ce' || handleConfig.model === 'oslo';
-      const handleX = pw - 45;
+    const effectiveHandle = cab?.handleConfig || handleConfig;
+    if (golaSystem === 'none' && effectiveHandle && effectiveHandle.model !== 'none') {
+      const isSingleHole = effectiveHandle.model === 'balin' || effectiveHandle.model === 'berlin';
+      const isRearPestana = effectiveHandle.model === 'ce' || effectiveHandle.model === 'oslo';
+      const handleX = isRightHinged ? 45 : (pw - 45);
       const handleCenterY = 70;
 
       if (!isRearPestana) {
@@ -577,10 +582,10 @@ export function calculateCncMachiningForPart(
             y: handleCenterY,
             diameter: 4.5,
             depth: th,
-            label: `Tirador Ø4.5mm Pasante (${handleConfig.model.toUpperCase()})`
+            label: `Tirador Ø4.5mm Pasante (${effectiveHandle.model.toUpperCase()})`
           });
         } else {
-          const hLen = handleConfig.lengthMm || 128;
+          const hLen = effectiveHandle.lengthMm || 128;
           [handleCenterY, handleCenterY + hLen].forEach((yPos, hIdx) => {
             drills.push({
               id: `dr-handle-${hIdx}`,
@@ -590,7 +595,7 @@ export function calculateCncMachiningForPart(
               y: yPos,
               diameter: 4.5,
               depth: th,
-              label: `Tirador 2x Ø4.5mm Pasante (${handleConfig.model.toUpperCase()} ${hLen}mm)`
+              label: `Tirador 2x Ø4.5mm Pasante (${effectiveHandle.model.toUpperCase()} ${hLen}mm)`
             });
           });
         }
@@ -993,6 +998,11 @@ export function calculateCncMachiningForPart(
   const moduleTag = cab ? (cab.type === 'wall' ? 'A' : cab.type === 'tall' ? 'T' : cab.type === 'island' ? 'I' : 'B') : 'M';
   const partCode = `${moduleTag}-${(part.moduleIndex || 0) + 1}.${part.name.substring(0, 3).toUpperCase()}`;
 
+  const frontsEdgeMm = edgeOptions?.frontsMm ?? 2.0;
+  const cabsEdgeMm = edgeOptions?.cabinetsMm ?? 0.45;
+  const isFrontOrCoverEdge = isDoor || isDrawerFront || part.materialCategory === 'doors' || part.materialCategory === 'cover';
+  const appliedEdgeMm = isFrontOrCoverEdge ? frontsEdgeMm : cabsEdgeMm;
+
   return {
     partCode,
     partName: part.name,
@@ -1001,16 +1011,16 @@ export function calculateCncMachiningForPart(
     width: pw,
     length: pl,
     thickness: th,
-    material: part.material || 'Melamina 15mm',
+    material: part.material || 'Melamina 18mm',
     grainDirection: part.grainDirection || 'vertical',
     edgeL1: !!part.edgeL1,
     edgeL2: !!part.edgeL2,
     edgeW1: !!part.edgeW1,
     edgeW2: !!part.edgeW2,
-    edgeThicknessL1: part.edgeL1 ? (isDoor || isDrawerFront ? 2.0 : 0.45) : 0,
-    edgeThicknessL2: part.edgeL2 ? (isDoor || isDrawerFront ? 2.0 : 0.45) : 0,
-    edgeThicknessW1: part.edgeW1 ? (isDoor || isDrawerFront ? 2.0 : 0.45) : 0,
-    edgeThicknessW2: part.edgeW2 ? (isDoor || isDrawerFront ? 2.0 : 0.45) : 0,
+    edgeThicknessL1: part.edgeL1 ? appliedEdgeMm : 0,
+    edgeThicknessL2: part.edgeL2 ? appliedEdgeMm : 0,
+    edgeThicknessW1: part.edgeW1 ? appliedEdgeMm : 0,
+    edgeThicknessW2: part.edgeW2 ? appliedEdgeMm : 0,
     notes: part.notes || '',
     drills,
     grooves,

@@ -52,6 +52,7 @@ import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
 import { AdminBackofficeModal } from '../components/admin/AdminBackofficeModal';
 import { exportKitchenCommercialPdf } from '../utils/kitchenCommercialPdfGenerator';
 import { calculateKitchenDualQuote } from '../utils/kitchenB2BPricing';
+import { buildKitchenProjectData } from '../utils/projectSnapshot';
 import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish } from '../types/handle';
 import { getAccessoryDimensionBoundsMm } from '../types/accessories';
 
@@ -140,7 +141,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
   const isLight = theme === 'light';
 
-  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, auxiliaryCountertops, activeAuxCountertopId, addAuxiliaryCountertop, removeAuxiliaryCountertop, setActiveAuxCountertopId, mepPoints, handleConfig, undo, redo, canUndo, canRedo, multiSelectMode, selectedCabinetIds, setMultiSelectMode, toggleCabinetSelection, setSelectedCabinetIds, clearMultiSelection, updateCabinetsBatch, removeCabinetsBatch } = useKitchenStore();
+  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, auxiliaryCountertops, activeAuxCountertopId, addAuxiliaryCountertop, removeAuxiliaryCountertop, setActiveAuxCountertopId, mepPoints, handleConfig, spaceDecoration, undo, redo, canUndo, canRedo, multiSelectMode, selectedCabinetIds, setMultiSelectMode, toggleCabinetSelection, setSelectedCabinetIds, clearMultiSelection, updateCabinetsBatch, removeCabinetsBatch } = useKitchenStore();
 
   const [isBackofficeOpen, setIsBackofficeOpen] = useState(false);
   const [backofficeInitialTab, setBackofficeInitialTab] = useState<AiBackofficeTab | undefined>(undefined);
@@ -152,9 +153,26 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const differentiateMargins = useAdminStore((state) => state.differentiateMargins);
   const quoteServiceConfig = useAdminStore((state) => state.quoteServiceConfig);
   const manufacturingRates = useAdminStore((state) => state.manufacturingRates);
+  const liveSupplies = useAdminStore((state) => state.supplies);
+  const liveTextures = useAdminStore((state) => state.textures);
   const liveCurrentUserRole = useAdminStore((state) => state.currentUser?.role);
   const liveSupabaseRole = useSupabaseAuthStore((state) => state.user?.role);
   const isLiveFreeUser = (liveCurrentUserRole || liveSupabaseRole || 'designer') === 'free_user';
+  const liveThickness = useStore((s) => s.thickness);
+  const liveStructColor = useStore((s) => s.structureColor);
+  const liveStructMat = useStore((s) => s.structureMaterial);
+  const liveDoorColor = useStore((s) => s.doorColor);
+  const liveDoorMat = useStore((s) => s.doorMaterial);
+  const liveDrawerFrontColor = useStore((s) => s.drawerFrontColor);
+  const liveDrawerFrontMat = useStore((s) => s.drawerFrontMaterial);
+  const liveBackMat = useStore((s) => s.backMaterial);
+  const liveBackThick = useStore((s) => s.backThickness);
+  const liveHplBalancer = useStore((s) => s.hplBalancer);
+  const liveAssembly = useStore((s) => s.assemblyType);
+  const liveDrawerAssembly = useStore((s) => s.drawerAssemblyType);
+  const liveDrawerHw = useStore((s) => s.drawerHardware);
+  const liveEdgeCab = useStore((s) => s.edgeBandingThicknessCabinets);
+  const liveEdgeFront = useStore((s) => s.edgeBandingThicknessFronts);
 
   // Cálculo reactivo en vivo del costo de fabricación o valor de venta al cliente (unificado para el cliente)
   const livePriceQuote = useMemo(() => {
@@ -211,11 +229,35 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     differentiateMargins,
     quoteServiceConfig,
     manufacturingRates,
+    liveSupplies,
+    liveTextures,
     cabinets,
     countertopConfig,
     auxiliaryCountertops,
     roomConfig,
     walls,
+    golaSystem,
+    showSocle,
+    socleFinish,
+    socleHeight,
+    handleConfig,
+    islandBackConfig,
+    spaceDecoration,
+    liveThickness,
+    liveStructColor,
+    liveStructMat,
+    liveDoorColor,
+    liveDoorMat,
+    liveDrawerFrontColor,
+    liveDrawerFrontMat,
+    liveBackMat,
+    liveBackThick,
+    liveHplBalancer,
+    liveAssembly,
+    liveDrawerAssembly,
+    liveDrawerHw,
+    liveEdgeCab,
+    liveEdgeFront,
   ]);
 
   useEffect(() => {
@@ -591,7 +633,14 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       exportKitchenCommercialPdf({
         projectName: 'Proyecto Cocina Integral 3D',
         cabinets,
-        state,
+        state: {
+          ...state,
+          showSocle,
+          socleFinish,
+          socleHeight,
+          golaSystem,
+          handleConfig,
+        },
         countertopConfig,
         qstoneCatalog,
         userInfo: {
@@ -4815,25 +4864,22 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
    </main>
 
    {/* Modal Guardar Proyecto */}
-   <SaveProjectModal
-     isOpen={isSaveModalOpen}
-     onClose={() => setIsSaveModalOpen(false)}
-     projectType="kitchen"
-     defaultName="Proyecto Cocina Arquify"
-     estimatedCost={calculateKitchenDualQuote().totalB2BBrutoClp || 1800000}
-     projectData={{
-       cabinets,
-       roomConfig,
-       showSocle,
-       structureColor: globalState.structureColor,
-       doorColor: globalState.doorColor,
-       thickness: globalState.thickness,
-       auxiliaryCountertops,
-     }}
-     onSaved={(id) => {
-       console.log('Proyecto de cocina guardado con ID:', id);
-     }}
-   />
+   {isSaveModalOpen && (() => {
+     const saveQuote = calculateKitchenDualQuote();
+     return (
+       <SaveProjectModal
+         isOpen={isSaveModalOpen}
+         onClose={() => setIsSaveModalOpen(false)}
+         projectType="kitchen"
+         defaultName="Proyecto Cocina Arquify"
+         estimatedCost={saveQuote.totalB2BBrutoClp || 1800000}
+         projectData={buildKitchenProjectData(saveQuote)}
+         onSaved={(id) => {
+           console.log('Proyecto de cocina guardado con ID:', id);
+         }}
+       />
+     );
+   })()}
 
    {/* Modal Cubiertas Qstone */}
    <CountertopConfigModal

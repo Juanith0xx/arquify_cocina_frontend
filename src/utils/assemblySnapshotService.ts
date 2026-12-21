@@ -14,6 +14,7 @@ export interface AssemblySnapshotPayload {
     architecturalElements?: ArchitecturalElement[];
     countertopConfig?: CountertopConfig;
     islandBackConfig?: IslandBackConfig;
+    auxiliaryCountertops?: any[];
     golaSystem?: GolaSystem;
     handleConfig?: KitchenHandleConfig;
     showSocle?: boolean;
@@ -33,11 +34,15 @@ export interface AssemblySnapshotPayload {
     drawerInnerColor: string;
     shelfMaterial: MaterialType;
     shelfColor: string;
+    socleMaterial?: MaterialType;
+    socleColor?: string;
     backColor: string;
     backMaterial?: MaterialType | 'durolac';
     backThickness?: number;
     drawerBottomMaterial?: 'melamina' | 'durolac';
     hplBalancer: boolean;
+    edgeBandingThicknessCabinets?: 0.5 | 1.0 | 1.5 | 2.0;
+    edgeBandingThicknessFronts?: 0.5 | 1.0 | 1.5 | 2.0;
     drawerHardware: 'Provelcar' | 'Hafele';
     assemblyType: 'spax' | 'minifix';
     drawerAssemblyType: 'spax' | 'minifix';
@@ -96,6 +101,9 @@ export function buildAssemblySnapshotPayload(
         : [],
       countertopConfig: kitchenState?.countertopConfig,
       islandBackConfig: kitchenState?.islandBackConfig,
+      auxiliaryCountertops: Array.isArray(kitchenState?.auxiliaryCountertops)
+        ? kitchenState.auxiliaryCountertops
+        : [],
       golaSystem: kitchenState?.golaSystem || 'none',
       handleConfig: kitchenState?.handleConfig,
       showSocle: kitchenState?.showSocle ?? true,
@@ -115,11 +123,15 @@ export function buildAssemblySnapshotPayload(
       drawerInnerColor: globalState?.drawerInnerColor || '#FFFFFF',
       shelfMaterial: globalState?.shelfMaterial || 'melamina',
       shelfColor: globalState?.shelfColor || '#FFFFFF',
+      socleMaterial: globalState?.socleMaterial || 'melamina',
+      socleColor: globalState?.socleColor || '#FFFFFF',
       backColor: globalState?.backColor || '#FFFFFF',
       backMaterial: globalState?.backMaterial,
       backThickness: globalState?.backThickness,
       drawerBottomMaterial: globalState?.drawerBottomMaterial,
       hplBalancer: Boolean(globalState?.hplBalancer),
+      edgeBandingThicknessCabinets: globalState?.edgeBandingThicknessCabinets ?? 1.0,
+      edgeBandingThicknessFronts: globalState?.edgeBandingThicknessFronts ?? 1.0,
       drawerHardware: globalState?.drawerHardware === 'Hafele' ? 'Hafele' : 'Provelcar',
       assemblyType: globalState?.assemblyType === 'spax' ? 'spax' : 'minifix',
       drawerAssemblyType: globalState?.drawerAssemblyType === 'minifix' ? 'minifix' : 'spax',

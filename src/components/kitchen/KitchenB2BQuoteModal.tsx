@@ -21,8 +21,10 @@ import {
   Building
 } from 'lucide-react';
 import { useKitchenStore } from '../../store/kitchenStore';
+import { useStore } from '../../store';
 import { useAdminStore } from '../../store/adminStore';
 import { calculateKitchenDualQuote, DualQuoteCalculation } from '../../utils/kitchenB2BPricing';
+import { buildKitchenProjectData } from '../../utils/projectSnapshot';
 import { exportClientQuotePdf, exportB2BQuoteExcel, QuoteExportMetadata } from '../../utils/kitchenQuoteExporter';
 import { PURCHASE_SERVICE_MODE_META, PurchaseServiceMode } from '../../types/purchaseQuote';
 
@@ -33,8 +35,35 @@ interface KitchenB2BQuoteModalProps {
 
 export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalProps) {
   const [activeTab, setActiveTab] = useState<'b2b' | 'pvp'>('b2b');
-  const { manufacturingRates, adminEmail, themeMode, quoteServiceConfig, updateQuoteServiceConfig } = useAdminStore();
+  const { manufacturingRates, adminEmail, themeMode, quoteServiceConfig, updateQuoteServiceConfig, supplies, textures } = useAdminStore();
   const isLight = themeMode === 'light';
+  const kCabinets = useKitchenStore((s) => s.cabinets);
+  const kCountertop = useKitchenStore((s) => s.countertopConfig);
+  const kAuxCountertops = useKitchenStore((s) => s.auxiliaryCountertops);
+  const kGola = useKitchenStore((s) => s.golaSystem);
+  const kSocle = useKitchenStore((s) => s.showSocle);
+  const kSocleHeight = useKitchenStore((s) => s.socleHeight);
+  const kSocleFinish = useKitchenStore((s) => s.socleFinish);
+  const kHandleConfig = useKitchenStore((s) => s.handleConfig);
+  const kIslandBack = useKitchenStore((s) => s.islandBackConfig);
+  const kSpaceDeco = useKitchenStore((s) => s.spaceDecoration);
+  const kWalls = useKitchenStore((s) => s.walls);
+  const kRoom = useKitchenStore((s) => s.roomConfig);
+  const gThickness = useStore((s) => s.thickness);
+  const gStructColor = useStore((s) => s.structureColor);
+  const gStructMat = useStore((s) => s.structureMaterial);
+  const gDoorColor = useStore((s) => s.doorColor);
+  const gDoorMat = useStore((s) => s.doorMaterial);
+  const gDrawerFrontColor = useStore((s) => s.drawerFrontColor);
+  const gDrawerFrontMat = useStore((s) => s.drawerFrontMaterial);
+  const gBackMat = useStore((s) => s.backMaterial);
+  const gBackThick = useStore((s) => s.backThickness);
+  const gHplBalancer = useStore((s) => s.hplBalancer);
+  const gAssembly = useStore((s) => s.assemblyType);
+  const gDrawerAssembly = useStore((s) => s.drawerAssemblyType);
+  const gDrawerHw = useStore((s) => s.drawerHardware);
+  const gEdgeCab = useStore((s) => s.edgeBandingThicknessCabinets);
+  const gEdgeFront = useStore((s) => s.edgeBandingThicknessFronts);
 
   // Controles comerciales del diseñador
   const [designerMargin, setDesignerMargin] = useState<number>(
@@ -61,7 +90,41 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
   // Cálculo en tiempo real
   const quote: DualQuoteCalculation = useMemo(() => {
     return calculateKitchenDualQuote(designerMargin, additionalFee, undefined, undefined, quoteServiceConfig);
-  }, [designerMargin, additionalFee, manufacturingRates, quoteServiceConfig]);
+  }, [
+    designerMargin,
+    additionalFee,
+    manufacturingRates,
+    quoteServiceConfig,
+    supplies,
+    textures,
+    kCabinets,
+    kCountertop,
+    kAuxCountertops,
+    kGola,
+    kSocle,
+    kSocleHeight,
+    kSocleFinish,
+    kHandleConfig,
+    kIslandBack,
+    kSpaceDeco,
+    kWalls,
+    kRoom,
+    gThickness,
+    gStructColor,
+    gStructMat,
+    gDoorColor,
+    gDoorMat,
+    gDrawerFrontColor,
+    gDrawerFrontMat,
+    gBackMat,
+    gBackThick,
+    gHplBalancer,
+    gAssembly,
+    gDrawerAssembly,
+    gDrawerHw,
+    gEdgeCab,
+    gEdgeFront,
+  ]);
 
   if (!isOpen) return null;
 
@@ -79,20 +142,13 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
     try {
       const { saveProject, projects, updateProject } = useAdminStore.getState();
       const kitchenState = useKitchenStore.getState();
+      const globalState = useStore.getState();
       const pName = projectName.trim() || 'Cocina Integral de Autor';
       const cName = clientName.trim() || 'Cliente Particular';
 
       const existing = projects.find((p) => p.name.toLowerCase() === pName.toLowerCase());
       const projectData = {
-        cabinets: kitchenState.cabinets,
-        countertopConfig: kitchenState.countertopConfig,
-        roomConfig: kitchenState.roomConfig,
-        structureColor: kitchenState.structureColor,
-        doorColor: kitchenState.doorColor,
-        drawerFrontColor: kitchenState.drawerFrontColor,
-        socleHeight: kitchenState.socleHeight,
-        socleFinish: kitchenState.socleFinish,
-        golaSystem: kitchenState.golaSystem,
+        ...buildKitchenProjectData(quote),
         totalFloorM2: quote.netPanelsAreaM2,
       };
 
