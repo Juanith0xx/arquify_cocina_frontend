@@ -4917,6 +4917,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
      return (
        <SaveProjectModal
          isOpen={isSaveModalOpen}
+         isLight={isLight}
          onClose={() => {
            setIsSaveModalOpen(false);
            setSaveModalReason('manual');

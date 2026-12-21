@@ -44,6 +44,7 @@ interface SaveProjectModalProps {
     variant?: 'render' | 'reminder';
   } | null;
   onContinueToRender?: (savedProjectId: string) => void;
+  isLight?: boolean;
 }
 
 export function SaveProjectModal({
@@ -60,7 +61,13 @@ export function SaveProjectModal({
   onSaved,
   contextNotice = null,
   onContinueToRender,
+  isLight: isLightProp,
 }: SaveProjectModalProps) {
+  const isLight =
+    isLightProp ??
+    (projectType === 'kitchen' &&
+      typeof window !== 'undefined' &&
+      localStorage.getItem('arquify_kitchen_theme') !== 'dark');
   const effectiveDefaultName = defaultProjectName || defaultName;
   const effectiveEstimatedCost = estimatedCostClp || estimatedCost || 0;
   const { saveProject, projects } = useAdminStore();
@@ -259,29 +266,65 @@ export function SaveProjectModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-      <div className="bg-zinc-900 border border-zinc-700 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm p-4 animate-in fade-in duration-150 ${
+        isLight ? 'bg-black/60' : 'bg-black/80'
+      }`}
+    >
+      <div
+        className={`border w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] transition-colors ${
+          isLight
+            ? 'bg-white border-slate-200 text-slate-900'
+            : 'bg-zinc-900 border-zinc-700 text-white'
+        }`}
+      >
         {/* Header */}
-        <div className="px-6 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <div
+          className={`px-6 py-4 border-b flex items-center justify-between ${
+            isLight
+              ? 'bg-slate-50 border-slate-200'
+              : 'bg-zinc-950 border-zinc-800'
+          }`}
+        >
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400">
+            <div
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
+                isLight
+                  ? 'bg-orange-50 border-orange-200 text-orange-600'
+                  : 'bg-orange-500/10 border-orange-500/30 text-orange-400'
+              }`}
+            >
               <Save size={20} />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <h3
+                className={`text-base font-bold flex items-center gap-2 ${
+                  isLight ? 'text-slate-900' : 'text-white'
+                }`}
+              >
                 Guardar Proyecto en Backoffice
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-orange-500/20 text-orange-400 border border-orange-500/30">
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+                    isLight
+                      ? 'bg-orange-50 text-orange-600 border-orange-200'
+                      : 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+                  }`}
+                >
                   {getTypeName()}
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                 Almacena el diseño 3D, despiece y cotización para recuperarlo o gestionarlo.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              isLight
+                ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-200'
+                : 'text-slate-400 hover:text-white hover:bg-zinc-800'
+            }`}
           >
             <X size={18} />
           </button>
@@ -291,25 +334,45 @@ export function SaveProjectModal({
         <div className="p-6 overflow-y-auto space-y-4">
           {savedSuccessId ? (
             <div className="py-6 flex flex-col items-center text-center space-y-4">
-              <div className="w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+              <div
+                className={`w-16 h-16 rounded-full border flex items-center justify-center ${
+                  isLight
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                }`}
+              >
                 <CheckCircle2 size={36} />
               </div>
               <div>
-                <h4 className="text-lg font-bold text-white">¡Proyecto Guardado con Éxito!</h4>
-                <p className="text-xs text-slate-400 max-w-sm mt-1">
-                  El proyecto <strong className="text-white font-semibold">"{name}"</strong> ya está registrado en el Backoffice y listo para cotizaciones, exportación de planos o edición continua.
+                <h4 className={`text-lg font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  ¡Proyecto Guardado con Éxito!
+                </h4>
+                <p className={`text-xs max-w-sm mt-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                  El proyecto <strong className={`font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>"{name}"</strong> ya está registrado en el Backoffice y listo para cotizaciones, exportación de planos o edición continua.
                 </p>
               </div>
 
               {/* Badges de almacenamiento */}
               <div className="flex items-center gap-2 pt-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-zinc-800 border border-zinc-700 text-slate-300 rounded-lg text-xs font-medium">
-                  <HardDrive size={14} className="text-orange-400" />
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 border rounded-lg text-xs font-medium ${
+                    isLight
+                      ? 'bg-slate-100 border-slate-200 text-slate-700'
+                      : 'bg-zinc-800 border-zinc-700 text-slate-300'
+                  }`}
+                >
+                  <HardDrive size={14} className={isLight ? 'text-orange-500' : 'text-orange-400'} />
                   Almacenamiento Local Activo
                 </span>
                 {supabaseUser && supabaseTenant && (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-sky-500/10 border border-sky-500/30 text-sky-300 rounded-lg text-xs font-medium">
-                    <Cloud size={14} className="text-sky-400" />
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 border rounded-lg text-xs font-medium ${
+                      isLight
+                        ? 'bg-sky-50 border-sky-200 text-sky-700'
+                        : 'bg-sky-500/10 border-sky-500/30 text-sky-300'
+                    }`}
+                  >
+                    <Cloud size={14} className={isLight ? 'text-sky-600' : 'text-sky-400'} />
                     Sincronizado en Nube ({supabaseTenant.name})
                   </span>
                 )}
@@ -345,16 +408,24 @@ export function SaveProjectModal({
                       onClose();
                       if (onOpenBackoffice) onOpenBackoffice();
                     }}
-                    className="flex-1 py-2.5 px-4 bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer border border-zinc-700"
+                    className={`flex-1 py-2.5 px-4 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer border ${
+                      isLight
+                        ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                        : 'bg-zinc-800 hover:bg-zinc-700 text-white border-zinc-700'
+                    }`}
                   >
-                    <FolderKanban size={15} className="text-orange-400" />
+                    <FolderKanban size={15} className={isLight ? 'text-orange-500' : 'text-orange-400'} />
                     Ver en Mis Proyectos
                     <ArrowRight size={14} />
                   </button>
                   <button
                     type="button"
                     onClick={onClose}
-                    className="py-2.5 px-4 bg-zinc-900 hover:bg-zinc-800 text-slate-300 font-semibold text-xs rounded-xl transition-all cursor-pointer border border-zinc-800"
+                    className={`py-2.5 px-4 font-semibold text-xs rounded-xl transition-all cursor-pointer border ${
+                      isLight
+                        ? 'bg-white hover:bg-slate-100 text-slate-600 border-slate-300'
+                        : 'bg-zinc-900 hover:bg-zinc-800 text-slate-300 border-zinc-800'
+                    }`}
                   >
                     Seguir Diseñando
                   </button>
@@ -367,45 +438,71 @@ export function SaveProjectModal({
                 <div
                   className={`p-3.5 rounded-xl border flex items-start gap-3 ${
                     contextNotice.variant === 'render'
-                      ? 'bg-orange-500/10 border-orange-500/35 text-orange-100'
+                      ? isLight
+                        ? 'bg-orange-50 border-orange-200 text-slate-800'
+                        : 'bg-orange-500/10 border-orange-500/35 text-orange-100'
+                      : isLight
+                      ? 'bg-amber-50 border-amber-200 text-slate-800'
                       : 'bg-amber-500/10 border-amber-500/35 text-amber-100'
                   }`}
                 >
                   <div
                     className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
                       contextNotice.variant === 'render'
-                        ? 'bg-orange-500/20 text-orange-400'
+                        ? isLight
+                          ? 'bg-orange-100 text-orange-600'
+                          : 'bg-orange-500/20 text-orange-400'
+                        : isLight
+                        ? 'bg-amber-100 text-amber-600'
                         : 'bg-amber-500/20 text-amber-400'
                     }`}
                   >
                     {contextNotice.variant === 'render' ? <Sparkles size={16} /> : <Clock size={16} />}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-white leading-snug">{contextNotice.title}</p>
-                    <p className="text-[11px] text-slate-300 leading-relaxed mt-0.5">{contextNotice.message}</p>
+                    <p className={`text-xs font-bold leading-snug ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      {contextNotice.title}
+                    </p>
+                    <p className={`text-[11px] leading-relaxed mt-0.5 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                      {contextNotice.message}
+                    </p>
                   </div>
                 </div>
               )}
 
               {/* Sincronización Indicator */}
-              <div className="p-3 bg-zinc-950/60 border border-zinc-800 rounded-xl flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-slate-300">
-                  <HardDrive size={15} className="text-orange-400 shrink-0" />
-                  <span>Base de datos: <strong className="text-white">Admin Backoffice</strong></span>
+              <div
+                className={`p-3 border rounded-xl flex items-center justify-between text-xs ${
+                  isLight
+                    ? 'bg-slate-50 border-slate-200'
+                    : 'bg-zinc-950/60 border-zinc-800'
+                }`}
+              >
+                <div className={`flex items-center gap-2 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                  <HardDrive size={15} className={`shrink-0 ${isLight ? 'text-orange-500' : 'text-orange-400'}`} />
+                  <span>
+                    Base de datos: <strong className={isLight ? 'text-slate-900' : 'text-white'}>Admin Backoffice</strong>
+                  </span>
                 </div>
                 {supabaseUser && supabaseTenant ? (
-                  <span className="text-sky-400 flex items-center gap-1 font-semibold text-[11px]">
+                  <span
+                    className={`flex items-center gap-1 font-semibold text-[11px] ${
+                      isLight ? 'text-sky-600' : 'text-sky-400'
+                    }`}
+                  >
                     <Cloud size={13} /> {supabaseTenant.name}
                   </span>
                 ) : (
-                  <span className="text-slate-400 text-[11px]">Local persistente</span>
+                  <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    Local persistente
+                  </span>
                 )}
               </div>
 
               {/* Nombre del Proyecto */}
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
-                  Nombre del Proyecto <span className="text-orange-400">*</span>
+                <label className={`block text-xs font-bold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                  Nombre del Proyecto <span className={isLight ? 'text-orange-500' : 'text-orange-400'}>*</span>
                 </label>
                 <input
                   type="text"
@@ -413,75 +510,62 @@ export function SaveProjectModal({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ej: Cocina Integral Roble & Grafito"
-                  className="w-full px-3.5 py-2.5 bg-zinc-950 border border-zinc-700 rounded-xl text-sm text-white focus:outline-none focus:border-orange-500 transition-colors"
+                  className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-orange-500 transition-colors ${
+                    isLight
+                      ? 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+                      : 'bg-zinc-950 border-zinc-700 text-white'
+                  }`}
                 />
               </div>
 
-              {/* Cliente / Mandante */}
+              {/* Cliente / Mandante y Teléfono Contacto */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">
+                  <label className={`block text-xs font-bold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                     Cliente / Mandante
                   </label>
                   <div className="relative">
-                    <User size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                    <User
+                      size={15}
+                      className={`absolute left-3 top-1/2 -translate-y-1/2 ${
+                        isLight ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    />
                     <input
                       type="text"
                       value={clientName}
                       onChange={(e) => setClientName(e.target.value)}
                       placeholder="Nombre del cliente o empresa"
-                      className="w-full pl-9 pr-3 py-2 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white focus:outline-none focus:border-orange-500 transition-colors"
+                      className={`w-full pl-9 pr-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-orange-500 transition-colors ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+                          : 'bg-zinc-950 border-zinc-700 text-white'
+                      }`}
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1 flex items-center justify-between">
-                    <span>Costo Proyecto (Aquify B2B CLP)</span>
-                    <span className="text-[10px] text-orange-400 font-normal">Calculado por App</span>
-                  </label>
-                  <div className="relative">
-                    <DollarSign size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-orange-400" />
-                    <input
-                      type="text"
-                      readOnly
-                      value={costClp > 0 ? costClp.toLocaleString('es-CL') : '0'}
-                      className="w-full pl-9 pr-3 py-2 bg-zinc-950/80 border border-orange-500/30 rounded-xl text-xs text-orange-400 font-mono font-bold focus:outline-none cursor-not-allowed"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Contacto Opcional */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                  <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                     Teléfono Contacto (Opcional)
                   </label>
                   <div className="relative">
-                    <Phone size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                    <Phone
+                      size={14}
+                      className={`absolute left-3 top-1/2 -translate-y-1/2 ${
+                        isLight ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    />
                     <input
                       type="tel"
                       value={clientPhone}
                       onChange={(e) => setClientPhone(e.target.value)}
                       placeholder="+56 9 1234 5678"
-                      className="w-full pl-9 pr-3 py-2 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white focus:outline-none focus:border-orange-500 transition-colors"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">
-                    Correo Electrónico (Opcional)
-                  </label>
-                  <div className="relative">
-                    <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                    <input
-                      type="email"
-                      value={clientEmail}
-                      onChange={(e) => setClientEmail(e.target.value)}
-                      placeholder="cliente@ejemplo.cl"
-                      className="w-full pl-9 pr-3 py-2 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white focus:outline-none focus:border-orange-500 transition-colors"
+                      className={`w-full pl-9 pr-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-orange-500 transition-colors ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+                          : 'bg-zinc-950 border-zinc-700 text-white'
+                      }`}
                     />
                   </div>
                 </div>
@@ -489,7 +573,7 @@ export function SaveProjectModal({
 
               {/* Descripción / Notas */}
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">
+                <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                   Observaciones / Notas Técnicas
                 </label>
                 <textarea
@@ -497,16 +581,28 @@ export function SaveProjectModal({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Detalles sobre especificaciones, herrajes especiales o plazos de entrega..."
-                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white focus:outline-none focus:border-orange-500 transition-colors resize-none"
+                  className={`w-full px-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-orange-500 transition-colors resize-none ${
+                    isLight
+                      ? 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+                      : 'bg-zinc-950 border-zinc-700 text-white'
+                  }`}
                 />
               </div>
 
               {/* Actions */}
-              <div className="pt-3 border-t border-zinc-800 flex items-center justify-end gap-3">
+              <div
+                className={`pt-3 border-t flex items-center justify-end gap-3 ${
+                  isLight ? 'border-slate-200' : 'border-zinc-800'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-slate-300 font-semibold text-xs rounded-xl transition-all cursor-pointer"
+                  className={`px-4 py-2 font-semibold text-xs rounded-xl transition-all cursor-pointer ${
+                    isLight
+                      ? 'bg-white hover:bg-slate-100 border border-slate-300 text-slate-700'
+                      : 'bg-zinc-800 hover:bg-zinc-700 text-slate-300'
+                  }`}
                 >
                   {contextNotice?.variant === 'reminder' ? 'Más tarde' : 'Cancelar'}
                 </button>
