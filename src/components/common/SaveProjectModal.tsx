@@ -15,7 +15,8 @@ import {
   CheckCircle2,
   Sparkles,
   ArrowRight,
-  Download
+  Download,
+  Clock
 } from 'lucide-react';
 import { useAdminStore, ProjectType, ProjectItem } from '../../store/adminStore';
 import { useSupabaseAuthStore } from '../../store/supabaseAuthStore';
@@ -37,6 +38,12 @@ interface SaveProjectModalProps {
   estimatedCost?: number;
   onOpenBackoffice?: () => void;
   onSaved?: (id: string) => void;
+  contextNotice?: {
+    title: string;
+    message: string;
+    variant?: 'render' | 'reminder';
+  } | null;
+  onContinueToRender?: (savedProjectId: string) => void;
 }
 
 export function SaveProjectModal({
@@ -51,6 +58,8 @@ export function SaveProjectModal({
   estimatedCost = 0,
   onOpenBackoffice,
   onSaved,
+  contextNotice = null,
+  onContinueToRender,
 }: SaveProjectModalProps) {
   const effectiveDefaultName = defaultProjectName || defaultName;
   const effectiveEstimatedCost = estimatedCostClp || estimatedCost || 0;
@@ -308,6 +317,18 @@ export function SaveProjectModal({
 
               {/* Botones de acción posterior */}
               <div className="w-full pt-4 space-y-2.5">
+                {onContinueToRender && (
+                  <button
+                    type="button"
+                    onClick={() => onContinueToRender(savedSuccessId)}
+                    className="w-full py-2.5 px-4 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-black font-extrabold text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-orange-500/25"
+                  >
+                    <Sparkles size={16} />
+                    Continuar a Render AI
+                    <ArrowRight size={15} />
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={handleDownloadCommercialPdfAfterSave}
@@ -342,6 +363,30 @@ export function SaveProjectModal({
             </div>
           ) : (
             <form onSubmit={handleSave} className="space-y-4">
+              {contextNotice && (
+                <div
+                  className={`p-3.5 rounded-xl border flex items-start gap-3 ${
+                    contextNotice.variant === 'render'
+                      ? 'bg-orange-500/10 border-orange-500/35 text-orange-100'
+                      : 'bg-amber-500/10 border-amber-500/35 text-amber-100'
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                      contextNotice.variant === 'render'
+                        ? 'bg-orange-500/20 text-orange-400'
+                        : 'bg-amber-500/20 text-amber-400'
+                    }`}
+                  >
+                    {contextNotice.variant === 'render' ? <Sparkles size={16} /> : <Clock size={16} />}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white leading-snug">{contextNotice.title}</p>
+                    <p className="text-[11px] text-slate-300 leading-relaxed mt-0.5">{contextNotice.message}</p>
+                  </div>
+                </div>
+              )}
+
               {/* Sincronización Indicator */}
               <div className="p-3 bg-zinc-950/60 border border-zinc-800 rounded-xl flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2 text-slate-300">
@@ -463,7 +508,7 @@ export function SaveProjectModal({
                   onClick={onClose}
                   className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-slate-300 font-semibold text-xs rounded-xl transition-all cursor-pointer"
                 >
-                  Cancelar
+                  {contextNotice?.variant === 'reminder' ? 'Más tarde' : 'Cancelar'}
                 </button>
                 <button
                   type="submit"

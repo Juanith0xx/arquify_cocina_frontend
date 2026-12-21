@@ -525,10 +525,7 @@ export function NanoBananaRenderModal({
       // Guardar automáticamente el render en el proyecto activo
       try {
         const adminStore = useAdminStore.getState();
-        const targetId =
-          projectId ||
-          adminStore.activeProjectId ||
-          (adminStore.projects.length > 0 ? adminStore.projects[0].id : null);
+        const targetId = projectId || adminStore.activeProjectId || null;
         if (targetId) {
           adminStore.addProjectAiRender(targetId, {
             url: data.imageUrl,
@@ -633,10 +630,7 @@ export function NanoBananaRenderModal({
     if (!resultImage) return;
     try {
       const adminStore = useAdminStore.getState();
-      const targetId =
-        projectId ||
-        adminStore.activeProjectId ||
-        (adminStore.projects.length > 0 ? adminStore.projects[0].id : null);
+      const targetId = projectId || adminStore.activeProjectId || null;
       if (targetId) {
         adminStore.addProjectAiRender(targetId, {
           url: resultImage,

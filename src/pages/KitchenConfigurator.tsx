@@ -444,12 +444,45 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   };
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [saveModalReason, setSaveModalReason] = useState<'manual' | 'render_required' | 'unsaved_reminder'>('manual');
+  const [hasShownUnsavedReminder, setHasShownUnsavedReminder] = useState(false);
+  const activeProjectId = useAdminStore((state) => state.activeProjectId);
+  const savedProjects = useAdminStore((state) => state.projects);
+  const isCurrentProjectSaved = Boolean(
+    activeProjectId && savedProjects.some((p) => p.id === activeProjectId && p.type === 'kitchen')
+  );
+  const isSaveModalOpenRef = React.useRef(isSaveModalOpen);
+  isSaveModalOpenRef.current = isSaveModalOpen;
+  const hasUnsavedKitchenDesign =
+    !isCurrentProjectSaved && (cabinets.length > 0 || architecturalElements.length > 0);
   const [isCountertopModalOpen, setIsCountertopModalOpen] = useState(false);
   const [isB2BQuoteOpen, setIsB2BQuoteOpen] = useState(false);
   const [isQuoteEditorOpen, setIsQuoteEditorOpen] = useState(false);
   const [isBimModalOpen, setIsBimModalOpen] = useState(false);
   const [isArModalOpen, setIsArModalOpen] = useState(false);
   const [isNanoBananaModalOpen, setIsNanoBananaModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!hasUnsavedKitchenDesign || hasShownUnsavedReminder) return;
+    const timer = window.setTimeout(() => {
+      setHasShownUnsavedReminder(true);
+      if (!isSaveModalOpenRef.current) {
+        setSaveModalReason('unsaved_reminder');
+        setIsSaveModalOpen(true);
+      }
+    }, 2 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [hasUnsavedKitchenDesign, hasShownUnsavedReminder]);
+
+  const openRenderOrPromptSave = () => {
+    if (!isCurrentProjectSaved) {
+      setSaveModalReason('render_required');
+      setIsSaveModalOpen(true);
+      return false;
+    }
+    setIsNanoBananaModalOpen(true);
+    return true;
+  };
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
   const [aiChatResetKey, setAiChatResetKey] = useState(0);
   const [isStudioRenderModalOpen, setIsStudioRenderModalOpen] = useState(false);
@@ -882,8 +915,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               break;
             case 'nano_banana':
               useStore.getState().setIsPrinting(false);
-              setIsNanoBananaModalOpen(true);
-              applied.push('Abierto Render AI');
+              if (openRenderOrPromptSave()) {
+                applied.push('Abierto Render AI');
+              } else {
+                applied.push('Solicitado guardar proyecto antes de abrir Render AI');
+              }
               break;
             case 'studio_render':
               useStore.getState().setIsPrinting(false);
@@ -891,6 +927,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               applied.push('Abierto Render de Estudio 3D');
               break;
             case 'save_project':
+              setSaveModalReason('manual');
               setIsSaveModalOpen(true);
               applied.push('Abierta ventana Guardar Proyecto');
               break;
@@ -1391,7 +1428,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       <ResetConfirmModal
         isOpen={isResetModalOpen}
         onClose={() => setIsResetModalOpen(false)}
-        onConfirmReset={() => setAiChatResetKey((prev) => prev + 1)}
+        onConfirmReset={() => {
+          setAiChatResetKey((prev) => prev + 1);
+          useAdminStore.getState().setActiveProjectId(null);
+          setHasShownUnsavedReminder(false);
+        }}
       />
 
       <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b lg:border lg:absolute lg:top-2 xl:top-2.5 2xl:top-3 lg:inset-x-2 xl:inset-x-2.5 2xl:inset-x-3 lg:rounded-2xl lg:px-2.5 xl:px-3 2xl:px-4 lg:py-1.5 2xl:py-2 backdrop-blur-xl z-30 transition-all shrink-0 ${
@@ -1647,7 +1688,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 onClick={() => {
                   if (activeCabinetId) setActiveCabinet(null);
                   if (activeArchElementId) setActiveArchElement(null);
-                  setIsNanoBananaModalOpen((prev) => !prev);
+                  if (isNanoBananaModalOpen) {
+                    setIsNanoBananaModalOpen(false);
+                  } else {
+                    openRenderOrPromptSave();
+                  }
                 }}
                 className={`flex items-center gap-1 2xl:gap-1.5 px-1 2xl:px-1.5 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isLight ? 'text-slate-700 hover:text-slate-950' : 'text-slate-200 hover:text-white'
@@ -1813,7 +1858,10 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
           {/* Botón Primario Naranja: Guardar */}
           <button
-            onClick={() => setIsSaveModalOpen(true)}
+            onClick={() => {
+              setSaveModalReason('manual');
+              setIsSaveModalOpen(true);
+            }}
             className="flex items-center gap-1.5 px-3 2xl:px-4 py-1 2xl:py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl transition-all text-[11px] 2xl:text-xs font-semibold shadow-sm shadow-orange-500/25 cursor-pointer whitespace-nowrap"
             title="Guardar diseño actual en el Backoffice"
           >
@@ -2046,7 +2094,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </button>
 
             <button
-              onClick={() => { setIsMobileMenuOpen(false); setIsSaveModalOpen(true); }}
+              onClick={() => { setIsMobileMenuOpen(false); setSaveModalReason('manual'); setIsSaveModalOpen(true); }}
               className="flex items-center gap-3 p-3 rounded-xl bg-orange-600 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               <Save size={16} />
@@ -4869,11 +4917,38 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
      return (
        <SaveProjectModal
          isOpen={isSaveModalOpen}
-         onClose={() => setIsSaveModalOpen(false)}
+         onClose={() => {
+           setIsSaveModalOpen(false);
+           setSaveModalReason('manual');
+         }}
          projectType="kitchen"
          defaultName="Proyecto Cocina Arquify"
          estimatedCost={saveQuote.totalB2BBrutoClp || 1800000}
          projectData={buildKitchenProjectData(saveQuote)}
+         contextNotice={
+           saveModalReason === 'render_required'
+             ? {
+                 variant: 'render',
+                 title: 'Guarda tu proyecto antes de crear un Render AI',
+                 message: 'Al guardar primero tu proyecto, todos los renders que generes se guardarán ordenadamente dentro de su carpeta.',
+               }
+             : saveModalReason === 'unsaved_reminder'
+               ? {
+                   variant: 'reminder',
+                   title: 'Recomendación: guarda tu proyecto',
+                   message: 'Llevas 2 minutos diseñando sin guardar. Te recomendamos guardar tu avance ahora para proteger tu trabajo y organizar tus renders.',
+                 }
+               : null
+         }
+         onContinueToRender={
+           saveModalReason === 'render_required'
+             ? () => {
+                 setIsSaveModalOpen(false);
+                 setSaveModalReason('manual');
+                 setIsNanoBananaModalOpen(true);
+               }
+             : undefined
+         }
          onSaved={(id) => {
            console.log('Proyecto de cocina guardado con ID:', id);
          }}
@@ -4936,6 +5011,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
      isOpen={isNanoBananaModalOpen}
      onClose={() => setIsNanoBananaModalOpen(false)}
      isLight={isLight}
+     projectId={isCurrentProjectSaved && activeProjectId ? activeProjectId : undefined}
    />
 
    {/* Panel Flotante de Chat Diseñador de Cocinas IA (Exclusivo Usuarios de Pago) */}
