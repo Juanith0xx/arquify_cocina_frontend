@@ -493,26 +493,42 @@ export function SuppliesPriceTab({
 
       {/* Filter and Search */}
       <div
-        className={`flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 p-4 rounded-xl border transition-colors ${
+        className={`flex flex-col gap-3 p-4 rounded-xl border transition-colors ${
           isLight ? 'bg-white border-zinc-200 shadow-sm' : 'bg-zinc-900/80 border-zinc-800'
         }`}
       >
-        <div className="relative flex-1">
-          <Search size={16} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${isLight ? 'text-zinc-400' : 'text-slate-400'}`} />
+        <div className="relative w-full">
+          <Search
+            size={16}
+            className={`absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${isLight ? 'text-zinc-400' : 'text-slate-400'}`}
+          />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Buscar por código, nombre de insumo, proveedor o especificación..."
-            className={`w-full pl-10 pr-4 py-2 border rounded-lg text-xs focus:outline-none focus:border-orange-500 ${
+            className={`w-full pl-10 pr-9 py-2.5 border rounded-lg text-xs focus:outline-none focus:border-orange-500 ${
               isLight ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400' : 'bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600'
             }`}
           />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Limpiar búsqueda"
+              title="Limpiar búsqueda"
+              className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md transition-colors cursor-pointer ${
+                isLight ? 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70' : 'text-slate-400 hover:text-white hover:bg-zinc-800'
+              }`}
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
 
         {/* Category Pills */}
         <div
-          className={`flex items-center gap-1 p-1 rounded-lg border overflow-x-auto ${
+          className={`flex items-center gap-1 p-1 rounded-lg border overflow-x-auto w-full min-w-0 ${
             isLight ? 'bg-zinc-100 border-zinc-200' : 'bg-zinc-950 border-zinc-800'
           }`}
         >
