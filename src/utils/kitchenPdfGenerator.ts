@@ -175,27 +175,49 @@ export function exportKitchenPDF(cabinets: CabinetType[], state: any, filename =
   doc.setFont('helvetica', 'bold');
   doc.text('3. RESUMEN DE CUBICACIÓN Y OPTIMIZACIÓN DE PLANCHAS (NESTING 2D)', 14, 11);
 
-  // Calcular cubicación agrupada
-  const structParts = allParts.filter(p => p.thickness >= 15 && (!p.name.includes('Puerta') && !p.name.includes('Frente') && !p.name.includes('Panel Ciego') || p.name.toLowerCase().includes('contrafrente')));
-  const doorParts = allParts.filter(p => p.thickness >= 15 && (p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Panel Ciego')) && !p.name.toLowerCase().includes('contrafrente'));
-  const backParts = allParts.filter(p => p.thickness < 15 || p.name.includes('Fondo') || p.name.includes('Trasera'));
+  // Calcular cubicación agrupada sin doble conteo de traseras 15/18mm y respetando mix Melamina/HPL + hplBalancer
+  const backParts = allParts.filter(p => p.materialCategory === 'backs' || p.thickness <= 6);
+  const frontOrCoverParts = allParts.filter(
+    p =>
+      !(p.materialCategory === 'backs' || p.thickness <= 6) &&
+      (p.materialCategory === 'doors' ||
+        p.materialCategory === 'cover' ||
+        ((p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Escuadra Esquinero') || p.name.includes('Tapa Lateral')) &&
+          !p.name.toLowerCase().includes('contrafrente') &&
+          !p.name.toLowerCase().includes('amarre') &&
+          !p.name.toLowerCase().includes('caja')))
+  );
+  const structParts = allParts.filter(
+    p => !(p.materialCategory === 'backs' || p.thickness <= 6) && !frontOrCoverParts.includes(p)
+  );
+  const hplDoorParts = frontOrCoverParts.filter(p => Boolean(p.isHpl));
+  const melDoorParts = frontOrCoverParts.filter(p => !p.isHpl);
 
   const structM2 = structParts.reduce((acc, p) => acc + (p.length * p.width * p.qty) / 1000000, 0);
-  const doorM2 = doorParts.reduce((acc, p) => acc + (p.length * p.width * p.qty) / 1000000, 0);
+  const melDoorM2 = melDoorParts.reduce((acc, p) => acc + (p.length * p.width * p.qty) / 1000000, 0);
+  const hplSubM2 = hplDoorParts.reduce((acc, p) => acc + (p.length * p.width * p.qty) / 1000000, 0);
   const backM2 = backParts.reduce((acc, p) => acc + (p.length * p.width * p.qty) / 1000000, 0);
 
   const sheetMelM2 = (2.50 * 1.83); // 4.575 m²
   const sheetDurolacM2 = (2.44 * 1.83); // 4.465 m²
-
-  const structSheets = Math.ceil((structM2 * 1.15) / sheetMelM2) || 1;
-  const doorSheets = Math.ceil((doorM2 * 1.15) / sheetMelM2) || (doorParts.length > 0 ? 1 : 0);
-  const backSheets = Math.ceil((backM2 * 1.12) / sheetDurolacM2) || (backParts.length > 0 ? 1 : 0);
-
-  const isDoorHPL = doorParts.some(p => isHplFinish(p.material, state.doorMaterial)) || state.doorMaterial === 'hpl';
   const sheetHplM2 = (3.05 * 1.30); // 3.965 m²
-  const hplDoorM2 = doorParts.reduce((acc, p) => acc + (((p.length + 10) * (p.width + 10) * p.qty) / 1000000), 0);
-  const hplSheets = Math.ceil((hplDoorM2 * 1.15) / sheetHplM2) || (doorParts.length > 0 ? 1 : 0);
-  const mdfSustratoSheets = Math.ceil((doorM2 * 1.18) / sheetDurolacM2) || (doorParts.length > 0 ? 1 : 0);
+
+  const structSheets = structM2 > 0 ? Math.max(1, Math.ceil((structM2 * 1.15) / sheetMelM2)) : 0;
+  const melDoorSheets = melDoorM2 > 0 ? Math.max(1, Math.ceil((melDoorM2 * 1.15) / sheetMelM2)) : 0;
+  const backSheets = backM2 > 0 ? Math.max(1, Math.ceil((backM2 * 1.12) / sheetDurolacM2)) : 0;
+
+  let hplDoorM2 = 0;
+  let hplBalancerM2 = 0;
+  hplDoorParts.forEach((p) => {
+    const cab = cabinets.find((c) => c.id === p.moduleId);
+    const useBalancer = cab?.hplBalancer ?? state.hplBalancer ?? true;
+    const singleFaceM2 = (((p.length + 10) * (p.width + 10)) * p.qty) / 1000000;
+    hplDoorM2 += useBalancer ? singleFaceM2 : (singleFaceM2 * 2);
+    if (useBalancer) hplBalancerM2 += singleFaceM2;
+  });
+  const hplSheets = hplDoorM2 > 0 ? Math.max(1, Math.ceil((hplDoorM2 * 1.15) / sheetHplM2)) : 0;
+  const hplBalancerSheets = hplBalancerM2 > 0 ? Math.max(1, Math.ceil((hplBalancerM2 * 1.15) / sheetHplM2)) : 0;
+  const mdfSustratoSheets = hplSubM2 > 0 ? Math.max(1, Math.ceil((hplSubM2 * 1.18) / sheetDurolacM2)) : 0;
 
   const kStore = useKitchenStore.getState();
   const auxWoodSummaryRows: string[][] = [];
@@ -292,17 +314,24 @@ export function exportKitchenPDF(cabinets: CabinetType[], state: any, filename =
   }
 
   const nestingSummary = [
-    ['Melamina Estructura y Cajones', `${thicknessMm} mm`, '2500 x 1830 mm', `${structParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${structM2.toFixed(2)} m²`, `${structSheets} planchas`, `${Math.min(92, Math.round((structM2 / (structSheets * sheetMelM2)) * 100))}%`],
-    ...(isDoorHPL
+    ...(structParts.length > 0
+      ? [['Melamina Estructura y Cajones', `${thicknessMm} mm`, '2500 x 1830 mm', `${structParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${structM2.toFixed(2)} m²`, `${structSheets} planchas`, structSheets > 0 ? `${Math.min(92, Math.round((structM2 / (structSheets * sheetMelM2)) * 100))}%` : '-']]
+      : []),
+    ...(melDoorParts.length > 0
+      ? [['Melamina Puertas y Frentes', `${thicknessMm} mm`, '2500 x 1830 mm', `${melDoorParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${melDoorM2.toFixed(2)} m²`, `${melDoorSheets} planchas`, melDoorSheets > 0 ? `${Math.min(92, Math.round((melDoorM2 / (melDoorSheets * sheetMelM2)) * 100))}%` : '-']]
+      : []),
+    ...(hplDoorParts.length > 0
       ? [
-          ['Laminado HPL Puertas (Abet Laminati)', '0.9 mm', '3050 x 1300 mm', `${doorParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${hplDoorM2.toFixed(2)} m²`, `${hplSheets} planchas`, hplSheets > 0 ? `${Math.min(92, Math.round((hplDoorM2 / (hplSheets * sheetHplM2)) * 100))}%` : '-'],
-          ['MDF Crudo 18mm Sustrato Base', '18 mm', '2440 x 1830 mm', `${doorParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${doorM2.toFixed(2)} m²`, `${mdfSustratoSheets} planchas`, mdfSustratoSheets > 0 ? `${Math.min(92, Math.round((doorM2 / (mdfSustratoSheets * sheetDurolacM2)) * 100))}%` : '-'],
+          ['Laminado HPL Puertas/Frentes (Abet)', '0.9 mm', '3050 x 1300 mm', `${hplDoorParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${hplDoorM2.toFixed(2)} m²`, `${hplSheets} planchas`, hplSheets > 0 ? `${Math.min(92, Math.round((hplDoorM2 / (hplSheets * sheetHplM2)) * 100))}%` : '-'],
+          ...(hplBalancerSheets > 0
+            ? [['Contrabalanceador HPL Blanco', '0.9 mm', '3050 x 1300 mm', `${hplDoorParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${hplBalancerM2.toFixed(2)} m²`, `${hplBalancerSheets} planchas`, `${Math.min(92, Math.round((hplBalancerM2 / (hplBalancerSheets * sheetHplM2)) * 100))}%`]]
+            : []),
+          [`MDF Crudo ${thicknessMm}mm Sustrato Base`, `${thicknessMm} mm`, '2440 x 1830 mm', `${hplDoorParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${hplSubM2.toFixed(2)} m²`, `${mdfSustratoSheets} planchas`, mdfSustratoSheets > 0 ? `${Math.min(92, Math.round((hplSubM2 / (mdfSustratoSheets * sheetDurolacM2)) * 100))}%` : '-'],
         ]
-      : [
-          ['Melamina Puertas y Frentes', `${thicknessMm} mm`, '2500 x 1830 mm', `${doorParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${doorM2.toFixed(2)} m²`, `${doorSheets} planchas`, doorSheets > 0 ? `${Math.min(92, Math.round((doorM2 / (doorSheets * sheetMelM2)) * 100))}%` : '-'],
-        ]
-    ),
-    ['Durolac / MDF Traseras y Fondos', '3.5 mm', '2440 x 1830 mm', `${backParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${backM2.toFixed(2)} m²`, `${backSheets} planchas`, backSheets > 0 ? `${Math.min(94, Math.round((backM2 / (backSheets * sheetDurolacM2)) * 100))}%` : '-'],
+      : []),
+    ...(backParts.length > 0
+      ? [['Durolac / MDF Traseras y Fondos', '3.0 mm', '2440 x 1830 mm', `${backParts.reduce((a, b) => a + b.qty, 0)} unid.`, `${backM2.toFixed(2)} m²`, `${backSheets} planchas`, backSheets > 0 ? `${Math.min(94, Math.round((backM2 / (backSheets * sheetDurolacM2)) * 100))}%` : '-']]
+      : []),
     ...auxWoodSummaryRows,
   ];
 

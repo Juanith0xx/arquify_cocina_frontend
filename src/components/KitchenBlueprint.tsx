@@ -317,20 +317,26 @@ export function KitchenBlueprint({
   const boardGroups: Record<string, BoardGroupDef> = {};
 
   allParts.forEach((p, pIdx) => {
-    const isFront = (p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Panel Ciego')) &&
-                    !p.name.toLowerCase().includes('contrafrente') &&
-                    !p.name.toLowerCase().includes('amarre') &&
-                    !p.name.toLowerCase().includes('caja');
-    const is3mmBack = p.thickness === 3 || p.thickness === 3.2 || p.thickness === 3.5 || p.material?.toLowerCase().includes('durolac');
-    const isBack = is3mmBack || p.material === 'Melamina Fondo' || (p.name.includes('Fondo') && !p.name.includes('Soporte')) || (p.name.includes('Trasera') && !p.name.includes('Barra') && !p.name.includes('Caja Cajón'));
-    const isHPL = isFront && (p.isHpl !== undefined ? p.isHpl : isHplFinish(p.material, undefined, kState.cabinets.find(c => c.id === p.moduleId)));
+    const cab = kState.cabinets.find(c => c.id === p.moduleId);
+    const is3mmBack = p.materialCategory === 'backs' || p.thickness <= 6 || p.material?.toLowerCase().includes('durolac');
+    const isBack = is3mmBack;
+    const isFront =
+      !isBack &&
+      (p.materialCategory === 'doors' ||
+        p.materialCategory === 'cover' ||
+        ((p.name.includes('Puerta') || p.name.includes('Frente') || p.name.includes('Escuadra Esquinero') || p.name.includes('Tapa Lateral') || p.name.includes('Costado Decorativo')) &&
+          !p.name.toLowerCase().includes('contrafrente') &&
+          !p.name.toLowerCase().includes('amarre') &&
+          !p.name.toLowerCase().includes('caja')));
+    const isHPL = !isBack && (p.isHpl !== undefined ? p.isHpl : (isFront && isHplFinish(p.material, undefined, cab)));
+    const useBalancer = cab?.hplBalancer ?? state.hplBalancer ?? true;
 
     let groupKey = '';
     let label = '';
     let materialCategory: 'doors' | 'structure' | 'backs' | 'hpl' = 'structure';
     let w = 2440;
     let h = 1830;
-    let thick = p.thickness || thicknessMm;
+    let thick = Math.round(p.thickness || thicknessMm);
     const matName = is3mmBack ? 'Durolac Blanco 3mm' : getColorName(p.material);
 
     if (is3mmBack) {
@@ -373,17 +379,18 @@ export function KitchenBlueprint({
     }
 
     const isWoodGrain = p.material?.includes('roble') || p.material?.includes('nogal') || p.material?.includes('madera') || p.material?.includes('hickory') || p.material?.includes('wood');
-    const allowRotation = isBack ? true : !isWoodGrain;
+    const allowRotation = isBack ? true : (p.grainDirection === 'horizontal' ? false : !isWoodGrain);
 
     if (isHPL) {
       // 1. Plancha HPL Abet Laminati (3050 x 1300 mm): corte con sobremedida de +1 cm (+10 mm) en largo y ancho
+      // Si hplBalancer es false, lleva HPL decorativo por ambas caras (qty * 2)
       boardGroups[groupKey].parts.push({
         id: `p-hpl-${pIdx}-${p.name}`,
-        name: `${p.name} (HPL +1cm refilado)`,
+        name: `${p.name} (HPL +1cm refilado${useBalancer ? '' : ' · 2 Caras'})`,
         width: Math.round(p.width) + 10,
         length: Math.round(p.length) + 10,
         color: p.material || '#FFFFFF',
-        qty: p.qty,
+        qty: useBalancer ? p.qty : (p.qty * 2),
         edgeL1: false,
         edgeL2: false,
         edgeW1: false,
@@ -391,16 +398,48 @@ export function KitchenBlueprint({
         allowRotation: false // Respetar orientación de diseño en laminado Abet
       });
 
-      // 2. Plancha MDF Crudo 18mm (Sustrato Base): corte a la medida final del mueble
-      const subKey = 'MDF_CRUDO_SUSTRATO_18MM';
+      // 1.5 Contrabalanceador HPL Blanco 0.9mm (cuando hplBalancer está activo)
+      if (useBalancer) {
+        const balKey = 'HPL_BALANCER_BLANCO_09MM';
+        if (!boardGroups[balKey]) {
+          boardGroups[balKey] = {
+            key: balKey,
+            label: 'PLANCHA CONTRABALANCEADOR HPL BLANCO 0.9MM (TRASCARA FRENTES HPL)',
+            materialCategory: 'hpl',
+            materialName: 'Contrabalanceador HPL Blanco 0.9mm',
+            color: '#F8FAFC',
+            thicknessMm: 0.9,
+            w: 3050,
+            h: 1300,
+            parts: []
+          };
+        }
+        boardGroups[balKey].parts.push({
+          id: `p-bal-${pIdx}-${p.name}`,
+          name: `${p.name} (Trascara Balancer 0.9mm)`,
+          width: Math.round(p.width) + 10,
+          length: Math.round(p.length) + 10,
+          color: '#F8FAFC',
+          qty: p.qty,
+          edgeL1: false,
+          edgeL2: false,
+          edgeW1: false,
+          edgeW2: false,
+          allowRotation: true
+        });
+      }
+
+      // 2. Plancha MDF Crudo (Sustrato Base): agrupada por espesor real (15mm o 18mm)
+      const subThickMm = Math.round(p.thickness || thicknessMm);
+      const subKey = `MDF_CRUDO_SUSTRATO_${subThickMm}MM`;
       if (!boardGroups[subKey]) {
         boardGroups[subKey] = {
           key: subKey,
-          label: 'PLANCHA MDF CRUDO 18MM (SUSTRATO BASE PUERTAS Y FRENTES HPL)',
+          label: `PLANCHA MDF CRUDO ${subThickMm}MM (SUSTRATO BASE PUERTAS Y FRENTES HPL)`,
           materialCategory: 'doors',
-          materialName: 'MDF Crudo 18mm (Sustrato Base)',
+          materialName: `MDF Crudo ${subThickMm}mm (Sustrato Base)`,
           color: '#E2D9C8',
-          thicknessMm: 18,
+          thicknessMm: subThickMm,
           w: 2440,
           h: 1830,
           parts: []
@@ -408,7 +447,7 @@ export function KitchenBlueprint({
       }
       boardGroups[subKey].parts.push({
         id: `p-mdf-${pIdx}-${p.name}`,
-        name: `${p.name} (Sustrato MDF 18mm)`,
+        name: `${p.name} (Sustrato MDF ${subThickMm}mm)`,
         width: Math.round(p.width),
         length: Math.round(p.length),
         color: '#E2D9C8',
@@ -712,7 +751,8 @@ export function KitchenBlueprint({
     const isPiso = part.name.includes("Piso") || (part.name.includes("Base") && !part.name.includes("Soporte Horno") && !part.name.includes("Puerta"));
     const isTecho = (part.name.includes("Techo") || isFullTopCover) && !isBackRail && !isFrontTopRail;
     const isBarraAmarre = isBackRail || isFrontTopRail || part.name.includes("Barra") || part.name.includes("Amarre");
-    const isRepisa = part.name.includes("Repisa") || part.name.includes("Divisor");
+    const isDivisorFijo = part.name.includes("Divisor") || partNameLower.includes("botellero");
+    const isRepisa = part.name.includes("Repisa") && !isDivisorFijo;
     const isPuerta = part.name.includes("Puerta");
     const isPanelCiego = partNameLower.includes("panel ciego");
     const isLateralCajon = part.name.includes("Lateral Cajón");
@@ -1235,24 +1275,32 @@ export function KitchenBlueprint({
               </g>
             )}
 
-            {/* Perforaciones para Soportes de Repisas Regulables (Pitones Ø5mm) con Evasión Anti-Colisión */}
+            {/* Perforaciones para Soportes de Repisas Regulables (Pitones Ø5mm + Regulación ±64mm) con Evasión Anti-Colisión */}
             {isCabinetWithDoors(cab) && (() => {
               const shelfElevations = getResolvedCabinetShelfElevations(cab, state.thickness);
               if (!shelfElevations || shelfElevations.length === 0) return null;
 
               const xFrontHole = 37;
               const xRearHole = Math.max(xFrontHole + 120, pw - 50);
+              const holeR = Math.max(4.5, Math.round(vMax * 0.012));
 
               return (
                 <g key="shelf-support-drilling">
                   {shelfElevations.map((elev, sIdx) => {
-                    const elevMm = Math.round(elev * 10);
-                    const yHole = pl - elevMm;
+                    const pinElevMm = Math.round(elev * 10 - partThickMm / 2 - 2.5);
+                    const yHole = pl - pinElevMm;
                     if (yHole <= 30 || yHole >= pl - 30) return null;
+
+                    const yUp = yHole - 64; // +64mm arriba en mueble
+                    const yDown = yHole + 64; // -64mm abajo en mueble
+                    const hasUp = yUp > 30 && yUp < pl - 30;
+                    const hasDown = yDown > 30 && yDown < pl - 30;
+                    const activeExtraCount = (hasUp ? 1 : 0) + (hasDown ? 1 : 0);
+                    const totalRows = 1 + activeExtraCount;
 
                     return (
                       <g key={`shelf-hole-${sIdx}`}>
-                        {/* Línea de eje horizontal de apoyo */}
+                        {/* Línea de eje horizontal de apoyo base */}
                         <line 
                           x1={xFrontHole - 12} 
                           y1={yHole} 
@@ -1263,11 +1311,35 @@ export function KitchenBlueprint({
                           strokeDasharray="4,2" 
                         />
 
-                        {/* Perforación Frontal Ø5 */}
+                        {/* Guías verticales de regulación ±64mm en ambos ejes */}
+                        {(hasUp || hasDown) && (
+                          <>
+                            <line
+                              x1={xFrontHole}
+                              y1={hasUp ? yUp : yHole}
+                              x2={xFrontHole}
+                              y2={hasDown ? yDown : yHole}
+                              stroke="#38bdf8"
+                              strokeWidth={strokeThin * 0.65}
+                              strokeDasharray="3,3"
+                            />
+                            <line
+                              x1={xRearHole}
+                              y1={hasUp ? yUp : yHole}
+                              x2={xRearHole}
+                              y2={hasDown ? yDown : yHole}
+                              stroke="#38bdf8"
+                              strokeWidth={strokeThin * 0.65}
+                              strokeDasharray="3,3"
+                            />
+                          </>
+                        )}
+
+                        {/* Perforación Frontal Base Ø5 (Soporte activo) */}
                         <circle 
                           cx={xFrontHole} 
                           cy={yHole} 
-                          r={Math.max(4.5, Math.round(vMax * 0.012))} 
+                          r={holeR} 
                           fill="#0284c7" 
                           stroke="#0369a1" 
                           strokeWidth={strokeThin} 
@@ -1275,17 +1347,42 @@ export function KitchenBlueprint({
                         <line x1={xFrontHole - 5} y1={yHole} x2={xFrontHole + 5} y2={yHole} stroke="#ffffff" strokeWidth={strokeThin} />
                         <line x1={xFrontHole} y1={yHole - 5} x2={xFrontHole} y2={yHole + 5} stroke="#ffffff" strokeWidth={strokeThin} />
 
-                        {/* Perforación Trasera Ø5 */}
+                        {/* Perforación Trasera Base Ø5 (Soporte activo) */}
                         <circle 
                           cx={xRearHole} 
                           cy={yHole} 
-                          r={Math.max(4.5, Math.round(vMax * 0.012))} 
+                          r={holeR} 
                           fill="#0284c7" 
                           stroke="#0369a1" 
                           strokeWidth={strokeThin} 
                         />
                         <line x1={xRearHole - 5} y1={yHole} x2={xRearHole + 5} y2={yHole} stroke="#ffffff" strokeWidth={strokeThin} />
                         <line x1={xRearHole} y1={yHole - 5} x2={xRearHole} y2={yHole + 5} stroke="#ffffff" strokeWidth={strokeThin} />
+
+                        {/* Perforaciones extra +64mm arriba y -64mm abajo */}
+                        {[
+                          ...(hasUp ? [{ yPos: yUp, tag: 'up64' }] : []),
+                          ...(hasDown ? [{ yPos: yDown, tag: 'down64' }] : []),
+                        ].map(({ yPos, tag }) => (
+                          <g key={`shelf-extra-${sIdx}-${tag}`}>
+                            <circle
+                              cx={xFrontHole}
+                              cy={yPos}
+                              r={holeR * 0.85}
+                              fill="#e0f2fe"
+                              stroke="#0284c7"
+                              strokeWidth={strokeThin}
+                            />
+                            <circle
+                              cx={xRearHole}
+                              cy={yPos}
+                              r={holeR * 0.85}
+                              fill="#e0f2fe"
+                              stroke="#0284c7"
+                              strokeWidth={strokeThin}
+                            />
+                          </g>
+                        ))}
 
                         {/* Etiqueta Técnica de Mecanizado */}
                         <text 
@@ -1303,8 +1400,8 @@ export function KitchenBlueprint({
                           textRendering="geometricPrecision"
                         >
                           {isCabinetWithSplitDoors(cab) 
-                            ? (elevMm <= 700 ? `2x Ø5 SOP. REPISA INF (H=${elevMm})` : `2x Ø5 SOP. REPISA SUP (H=${elevMm})`)
-                            : `2x Ø5 SOPORTE REPISA (H=${elevMm})`}
+                            ? (pinElevMm <= 700 ? `${totalRows}x2 Ø5 SOP. REPISA INF (H=${pinElevMm} ±64)` : `${totalRows}x2 Ø5 SOP. REPISA SUP (H=${pinElevMm} ±64)`)
+                            : `${totalRows}x2 Ø5 SOPORTE REPISA (H=${pinElevMm} ±64)`}
                         </text>
                       </g>
                     );
@@ -1315,8 +1412,8 @@ export function KitchenBlueprint({
           </g>
         )}
 
-        {/* Perforaciones en Piso / Techo / Barra de Amarre / Repisa */}
-        {(isPiso || isTecho || isBarraAmarre || isRepisa) && (
+        {/* Perforaciones en Piso / Techo / Barra de Amarre / Divisor Fijo (Repisas regulables van sobre soportes Ø5mm, sin Minifix) */}
+        {(isPiso || isTecho || isBarraAmarre || isDivisorFijo) && (
           <g key="machining-horizontal">
             {isMinifix ? (() => {
               const mfBoxR = Math.min(16, Math.max(7, Math.round(vMax * 0.015)));
@@ -1333,7 +1430,7 @@ export function KitchenBlueprint({
               const lastX = mappedPts[mappedPts.length - 1]?.xSvg;
               const firstMinifixX = mappedPts.find(pt => pt.kind === 'minifix')?.xSvg ?? firstX;
 
-              const showMelamineBackMirror = isMelamineBackCab && (isPiso || isTecho) && !isBarraAmarre && !isRepisa;
+              const showMelamineBackMirror = isMelamineBackCab && (isPiso || isTecho) && !isBarraAmarre && !isRepisa && !isDivisorFijo;
               const backAxisFromBack = computeMelamineBackBoltAxisXMm(partThickMm, resolvedBackThickMm);
               const xBackSvg = pw - backAxisFromBack;
               const backHorizLayout = showMelamineBackMirror ? computeEdgeMinifixLayout(pl, 'dowel_outer') : null;
@@ -1601,9 +1698,11 @@ export function KitchenBlueprint({
           );
         })()}
 
-        {/* Cazoletas de Bisagra en Puertas (coordenadas sincronizadas con CNC DXF) */}
+        {/* Cazoletas de Bisagra en Puertas (coordenadas sincronizadas con CNC DXF y cab.hingeSide) */}
         {isPuerta && (() => {
-          const doorHingeX = 21.5;
+          const isRightHinge = (cab?.doorHingeSides?.['door-0'] || cab?.hingeSide) === 'right';
+          const doorHingeX = isRightHinge ? (pw - 21.5) : 21.5;
+          const hingeEdgeX = isRightHinge ? pw : 0;
           const doorHingeOffset = blindCornerDrillingSpec?.cncBlindCornerDrilling?.doorHingeOffsetMm ?? 100;
           const hingeYs: number[] = [doorHingeOffset, pl - doorHingeOffset];
           if (pl >= 950) hingeYs.push(Math.round(pl / 2));
@@ -1616,14 +1715,14 @@ export function KitchenBlueprint({
                 <circle cx={doorHingeX} cy={hy} r={Math.max(3.5, Math.round(vMax * 0.010))} fill="#ea580c" />
                 <line x1={doorHingeX - 10} y1={hy} x2={doorHingeX + 10} y2={hy} stroke="#ea580c" strokeWidth={strokeThin} />
                 <line x1={doorHingeX} y1={hy - 10} x2={doorHingeX} y2={hy + 10} stroke="#ea580c" strokeWidth={strokeThin} />
-                <text x={48} y={hy + fSizeSm * 0.35} fontSize={fSizeSm} fill="#ea580c" stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">Ø35</text>
+                <text x={isRightHinge ? (pw - 52) : 48} y={hy + fSizeSm * 0.35} fontSize={fSizeSm} fill="#ea580c" stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor={isRightHinge ? 'end' : 'start'} fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">Ø35</text>
               </g>
             ))}
             {/* Cota horizontal eje a 21.5mm */}
-            <line x1={0} y1={doorHingeOffset - 32} x2={doorHingeX} y2={doorHingeOffset - 32} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <line x1={0} y1={doorHingeOffset - 40} x2={0} y2={doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            <line x1={hingeEdgeX} y1={doorHingeOffset - 32} x2={doorHingeX} y2={doorHingeOffset - 32} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
+            <line x1={hingeEdgeX} y1={doorHingeOffset - 40} x2={hingeEdgeX} y2={doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
             <line x1={doorHingeX} y1={doorHingeOffset - 40} x2={doorHingeX} y2={doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
-            <text x={doorHingeX / 2} y={doorHingeOffset - 35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">21.5</text>
+            <text x={(hingeEdgeX + doorHingeX) / 2} y={doorHingeOffset - 35} fontSize={fSizeSm} fill={COLOR_DETALLE} stroke="#ffffff" strokeWidth={haloWidth} paintOrder="stroke fill" strokeLinejoin="round" textAnchor="middle" fontWeight="900" fontFamily="monospace" textRendering="geometricPrecision">21.5</text>
 
             {/* Cotas verticales eje desde extremos (80mm con Riñón Starax / 100mm estándar) */}
             <line x1={-padL * 0.40} y1={0} x2={-padL * 0.40} y2={doorHingeOffset} stroke={COLOR_DETALLE} strokeWidth={strokeThin} />
@@ -1638,13 +1737,13 @@ export function KitchenBlueprint({
 
             {/* Perforaciones de Tirador en Puerta (lado opuesto a bisagras - Cotas limpias sin colisión) */}
             {(() => {
-              const hConf = kState.handleConfig;
+              const hConf = cab?.handleConfig || kState.handleConfig;
               const isGola = kState.golaSystem !== 'none';
               if (isGola || !hConf || hConf.model === 'none') return null;
 
               const isSingleHole = hConf.model === 'balin' || hConf.model === 'berlin';
               const isRearPestana = hConf.model === 'ce' || hConf.model === 'oslo';
-              const handleX = pw - 45;
+              const handleX = isRightHinge ? 45 : (pw - 45);
               const handleCenterY = 70;
 
               if (isRearPestana) {
@@ -3536,7 +3635,7 @@ export function KitchenBlueprint({
             <div>
               <div className="font-bold text-black uppercase tracking-wider mb-1 text-[8.5px]">ESPECIFICACIONES ARQUITECTÓNICAS</div>
               <div className="text-slate-700 leading-tight space-y-0.5 text-[8px]">
-                <div>• <strong className="text-black">ALTURA CIELO-PISO:</strong> 2200 mm | Zócalo H={(kState.socleHeight ?? 10) * 10} mm</div>
+                <div>• <strong className="text-black">ALTURA CIELO-PISO:</strong> {Math.round((kState.roomConfig?.wallHeight || 240) * 10)} mm | Zócalo H={(kState.socleHeight ?? 10) * 10} mm</div>
                 <div>• <strong className="text-black">NIVEL CUBIERTA:</strong> N.P.T. +0.90 m | Faldón e=20-40 mm</div>
                 <div>• <strong className="text-black">REPLANTEO:</strong> Verificar plomos, escuadras y puntos MEP en obra</div>
               </div>
@@ -3554,7 +3653,7 @@ export function KitchenBlueprint({
             <div>
               <div className="font-bold text-black uppercase tracking-wider mb-1 text-[8.5px]">ESPECIFICACIONES DE MARMOLERÍA</div>
               <div className="text-slate-700 leading-tight space-y-0.5 text-[8px]">
-                <div>• <strong className="text-black">ESPESOR CUBIERTA:</strong> {kState.countertopConfig?.thicknessMm || 20} mm | Cuarzo QStone</div>
+                <div>• <strong className="text-black">ESPESOR CUBIERTA:</strong> {kState.countertopConfig?.thicknessMm || 20} mm | {kState.qstoneCatalog?.find((p) => p.id === kState.countertopConfig?.selectedProductId)?.name || 'Cubierta Técnica'}</div>
                 <div>• <strong className="text-black">TERMINACIÓN:</strong> {kState.countertopConfig?.apronType === 'mitred' ? 'Faldón ingleteado 45°' : 'Canto pulido recto biselado'}</div>
                 <div>• <strong className="text-black">TRASFOROS:</strong> Plantilla física p/ encimera y lavaplatos</div>
               </div>
@@ -4053,7 +4152,8 @@ export function KitchenBlueprint({
                   : (cTopY + handleEdgeOffset);
 
                 const isRightmost = ci === cabs.length - 1;
-                const handleOnLeft = isRightmost;
+                const explicitHingeSide = cab.doorHingeSides?.['door-0'] || cab.hingeSide;
+                const handleOnLeft = explicitHingeSide ? explicitHingeSide === 'right' : isRightmost;
 
                 if (isCornerBlindVariant(cab.variant)) {
                   const bc = resolveBlindCornerBlueprintDims(cab);
@@ -4243,7 +4343,9 @@ export function KitchenBlueprint({
                     </g>
                   );
                 } else if (cab.variant === '1_door_1_drawer') {
-                  const drwH = (isGolaActive ? Math.round((bodyH - 75) / 4) : Math.round((bodyH - 15) / 4)) * elevScale;
+                  const drwH = isGolaActive
+                    ? Math.max(8, (bodyH - 75 * elevScale) / 4)
+                    : Math.max(8, (bodyH - 15 * elevScale) / 4);
                   const doorTop = cTopY + drwH;
                   const doorMidY = (doorTop + bodyBottomY) / 2;
                   const handleX = handleOnLeft
@@ -5671,7 +5773,8 @@ export function KitchenBlueprint({
 
                           const yFloor = cab.position[1] - cab.height / 2;
                           const yTop = cab.position[1] + cab.height / 2;
-                          const yBodyBottom = hasSocle ? (yFloor + 10) : yFloor;
+                          const cabSocleCm = cab.type === 'closet' ? (cab.closetSocleHeight ?? 7) : (kState.socleHeight ?? 10);
+                          const yBodyBottom = hasSocle ? (yFloor + cabSocleCm) : yFloor;
 
                           // 8 vértices isométricos del cuerpo
                           const b00 = toIsoSvg(x0, yBodyBottom, z0);

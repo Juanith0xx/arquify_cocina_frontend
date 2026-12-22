@@ -46,8 +46,15 @@ import { useStore as useClosetStore } from '../../store';
 import { useSpecialFurnitureStore } from '../../store/specialFurnitureStore';
 import { useOfficeStore } from '../../store/officeStore';
 import { calculateKitchenDualQuote } from '../../utils/kitchenB2BPricing';
+import { calculateClosetDualQuote } from '../../utils/closetPricing';
 import { generateKitchenPartsList, generateKitchenHardwareList } from '../../utils/kitchenManufacturing';
 import { getFriendlyColorName } from '../../utils/colorNames';
+import {
+  buildKitchenProjectData,
+  restoreKitchenProjectData,
+  buildClosetProjectData,
+  restoreClosetProjectData,
+} from '../../utils/projectSnapshot';
 import { LivePricingBackofficeCard } from './LivePricingBackofficeCard';
 
 interface ProjectsManagerTabProps {
@@ -209,6 +216,13 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
       } catch (e) {
         console.warn('Error calculando costo B2B de proyecto:', e);
       }
+    } else if (proj.type === 'closet' && proj.data?.modules && Array.isArray(proj.data.modules) && proj.data.modules.length > 0) {
+      try {
+        const quote = calculateClosetDualQuote(proj.data);
+        if (quote.totalB2BBrutoClp > 0) return quote.totalB2BBrutoClp;
+      } catch (e) {
+        console.warn('Error calculando costo B2B de proyecto clóset:', e);
+      }
     }
     return proj.totalCostEstimateClp || 0;
   };
@@ -341,31 +355,10 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
 
     // Inject data into the target module store
     if (proj.type === 'kitchen') {
-      if (proj.data?.cabinets) {
-        useKitchenStore.setState({
-          cabinets: proj.data.cabinets,
-          auxiliaryCountertops: Array.isArray(proj.data.auxiliaryCountertops)
-            ? proj.data.auxiliaryCountertops
-            : [],
-          activeAuxCountertopId: null,
-        });
-      }
-      if (proj.data?.roomConfig) {
-        useKitchenStore.getState().setRoomConfig(proj.data.roomConfig);
-      }
+      restoreKitchenProjectData(proj.data);
       onLoadProjectToModule('kitchen');
     } else if (proj.type === 'closet') {
-      const closetState = useClosetStore.getState();
-      if (proj.data) {
-        if (proj.data.height) closetState.setHeight(proj.data.height);
-        if (proj.data.depth) closetState.setDepth(proj.data.depth);
-        if (proj.data.thickness) closetState.setThickness(proj.data.thickness);
-        if (proj.data.structureColor) closetState.setStructureColor(proj.data.structureColor);
-        if (proj.data.doorColor) closetState.setDoorColor(proj.data.doorColor);
-        if (proj.data.modules) {
-          useClosetStore.setState({ modules: proj.data.modules });
-        }
-      }
+      restoreClosetProjectData(proj.data);
       onLoadProjectToModule('closet');
     } else if (proj.type === 'special') {
       const specialState = useSpecialFurnitureStore.getState();
@@ -407,6 +400,11 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
 
   const handleDownloadCommercialPdf = (proj: ProjectItem) => {
     try {
+      if (proj.type !== 'kitchen') {
+        exportProjectToPdf(proj);
+        showNotification(`Ficha Comercial PDF descargada para "${proj.name}".`);
+        return;
+      }
       const kState = useKitchenStore.getState();
       const gState = useClosetStore.getState();
       const cabinets = proj.data?.cabinets || kState.cabinets || [];
@@ -418,9 +416,11 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
         cabinets,
         state: {
           ...gState,
+          ...(proj.data || {}),
           structureColor: proj.data?.structureColor || gState.structureColor,
           doorColor: proj.data?.doorColor || gState.doorColor,
           drawerFrontColor: proj.data?.drawerFrontColor || gState.drawerFrontColor,
+          showSocle: proj.data?.showSocle ?? kState.showSocle,
           socleHeight: proj.data?.socleHeight || kState.socleHeight,
           socleFinish: proj.data?.socleFinish || kState.socleFinish,
           drawerHardware: proj.data?.drawerHardware || gState.drawerHardware,
@@ -439,6 +439,7 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
         },
         screenshotUrl: proj.thumbnail,
         estimatedTotalClp: proj.totalCostEstimateClp,
+        estimatedTotalIncludesIva: true,
       });
       showNotification(`Ficha Comercial y Cotización PDF descargada para "${proj.name}".`);
     } catch (err) {
@@ -522,23 +523,19 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
     let estimatedCost = 1500000;
 
     if (newType === 'kitchen') {
-      const current = useKitchenStore.getState();
-      initialData = {
-        cabinets: current.cabinets,
-        thickness: 18,
-      };
-      estimatedCost = calculateKitchenDualQuote().totalB2BBrutoClp || 2200000;
+      const quoteNow = calculateKitchenDualQuote();
+      initialData = buildKitchenProjectData(quoteNow);
+      estimatedCost = quoteNow.totalB2BBrutoClp || 2200000;
     } else if (newType === 'closet') {
-      const current = useClosetStore.getState();
+      const closetQuote = calculateClosetDualQuote();
       initialData = {
-        height: current.height,
-        depth: current.depth,
-        thickness: current.thickness,
-        structureColor: current.structureColor,
-        doorColor: current.doorColor,
-        modules: current.modules,
+        ...buildClosetProjectData(),
+        netPanelsAreaM2: closetQuote.netPanelsAreaM2,
+        totalSheets: closetQuote.boardCountEstimated,
+        materialCostClp: closetQuote.subtotalMaterialsClp,
+        hardwareCostClp: closetQuote.subtotalHardwareClp,
       };
-      estimatedCost = 1800000;
+      estimatedCost = closetQuote.totalB2BBrutoClp || 1800000;
     } else if (newType === 'special') {
       const current = useSpecialFurnitureStore.getState();
       initialData = {

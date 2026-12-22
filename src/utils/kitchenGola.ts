@@ -71,21 +71,30 @@ export function calculateGolaSystem(
   baseCabinets.forEach((cab) => {
     // Each base/island module receives Gola L profile under the countertop
     const isCornerBlind = cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind';
+    const isCornerL = cab.variant === 'corner_l' || cab.variant === 'base_corner_l';
     const cornerReturnCm = isCornerBlind ? getCornerFillerDims(cab).returnCm : 0;
-    const effectiveWidth = isCornerBlind 
-      ? Math.max(15, cab.width - (cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (cab.width >= 100 ? 65 : Math.round(cab.width / 2)))) + cornerReturnCm
-      : cab.width;
+    const effectiveWidth = isCornerL
+      ? (Math.max(20, cab.width - (cab.cornerLeftDepth || cab.depth || 60)) + Math.max(20, (cab.depth || 60) - (cab.cornerRightDepth || 60)) || cab.width)
+      : isCornerBlind
+        ? Math.max(15, cab.width - (cab.blindWidth && cab.blindWidth > 0 ? cab.blindWidth : (cab.width >= 100 ? 65 : Math.round(cab.width / 2)))) + cornerReturnCm
+        : cab.width;
     const widthMm = effectiveWidth * 10;
     totalGolaLLengthMm += widthMm;
 
-    // Check intermediate Gola C profile requirement for drawers
-    if (cab.variant === '2_pot_drawers' || cab.variant === '1_door_1_drawer' || cab.variant === '2_drawers_1_pot' || cab.variant === 'base_cooktop_3_drawers' || cab.variant === 'cooktop_3_drawers') {
+    // Check intermediate Gola C profile requirement for drawers (alineado con 3D Cabinet.tsx y BOM)
+    if (
+      cab.variant === '2_pot_drawers' ||
+      cab.variant === '1_door_1_drawer' ||
+      cab.variant === '2_drawers_1_pot' ||
+      cab.variant === '4_drawers' ||
+      cab.variant === '3_drawers_veggie' ||
+      cab.variant === 'base_3_drawers_veggie' ||
+      cab.variant === 'sink_u_drawer' ||
+      cab.variant === 'base_cooktop_3_drawers' ||
+      cab.variant === 'cooktop_3_drawers'
+    ) {
       totalGolaCLengthMm += widthMm;
       golaCModulesCount += 1;
-    } else if (cab.variant === '4_drawers') {
-      // 4-drawer cabinet uses 2 intermediate Gola C profiles
-      totalGolaCLengthMm += widthMm * 2;
-      golaCModulesCount += 2;
     }
   });
 
@@ -96,9 +105,13 @@ export function calculateGolaSystem(
   });
 
   // Calculate 90° interior corner joints
-  // 1. Check for dedicated corner blind cabinets
+  // 1. Check for dedicated corner blind and corner L cabinets
   let cornerJoints90Count = baseCabinets.filter(
-    (c) => c.variant?.startsWith('corner_blind') || c.variant === 'corner_blind'
+    (c) =>
+      c.variant?.startsWith('corner_blind') ||
+      c.variant === 'corner_blind' ||
+      c.variant === 'corner_l' ||
+      c.variant === 'base_corner_l'
   ).length;
 
   // 2. Check for perpendicular adjacent base cabinets forming an interior 90° corner

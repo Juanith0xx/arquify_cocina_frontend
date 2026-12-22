@@ -8,7 +8,16 @@ import {
   saveCloudTexture,
   deleteCloudTexture,
 } from '../utils/texturesApiService';
+import {
+  fetchCloudSupplies,
+  saveCloudSupply,
+  deleteCloudSupply,
+} from '../utils/suppliesApiService';
 import { MASISA_RIBBED_CLADDING_SPECS, getRibbedPreviewUrl, extractRibbedIdFromString } from '../utils/ribbedCladdingTextures';
+import {
+  QuoteServiceConfig,
+  DEFAULT_QUOTE_SERVICE_CONFIG,
+} from '../types/purchaseQuote';
 
 export type ProjectType = 'closet' | 'kitchen' | 'special' | 'hpl-bathroom' | 'office' | 'chair';
 export type ProjectStatus = 'designed' | 'quoted' | 'sold' | 'in_production';
@@ -92,20 +101,44 @@ export interface SupplyItem {
 
 export type TextureApprovalStatus = 'pending' | 'approved' | 'rejected';
 
+export type EdgeBandingThicknessKey = '0.5' | '1.0' | '1.5' | '2.0';
+export type EdgeBandingServiceRatesByThickness = Record<EdgeBandingThicknessKey, number>;
+
 export interface ManufacturingRateConfig {
   manufacturingPricePerM2: number; // Tarifa base de manufactura CLP/m² neto procesado (corte + canteado + mecanizado CNC)
+  panelCutPricePerBoard: number; // Tarifa de corte por placa/tablero CLP (modalidad Materiales cortados y enchapados)
+  edgeBandingServicePriceByThickness: EdgeBandingServiceRatesByThickness; // Tarifa de enchapado CLP/ml según espesor de tapacanto
   preAssemblyPricePerCabinet: number; // Tarifa opcional de pre-armado por mueble/módulo
   enablePreAssembly: boolean; // Si el pre-armado en fábrica está activo por defecto
   minifixMachiningPrice: number; // Tarifa opcional de perforación minifix por mueble
   defaultDesignerMarginPercent: number; // Margen comercial sugerido al diseñador/arquitecto (ej: 35%)
+  installationPricePerCabinet: number; // Tarifa base de instalación en obra por módulo
+  siteMeasurementVisitFeeClp: number; // Costo de visita técnica para rectificación de medidas
+  buildingElevatorSurchargePerCabinet: number; // Recargo por módulo en edificio con ascensor
+  buildingStairsSurchargePerCabinet: number; // Recargo por módulo en edificio por escalera
+  freeUserMarkupPercent: number; // Tarifa/margen Arquify para usuarios Gratis (B2C)
+  proUserMarkupPercent: number; // Tarifa/margen Arquify para usuarios Pro (B2B)
 }
 
 export const DEFAULT_MANUFACTURING_RATES: ManufacturingRateConfig = {
   manufacturingPricePerM2: 14500, // $14.500 CLP por m² de panel neto (sin mermas)
+  panelCutPricePerBoard: 8500, // $8.500 CLP por placa cortada
+  edgeBandingServicePriceByThickness: {
+    '0.5': 350, // $350 CLP / ml tapacanto 0.5 mm
+    '1.0': 450, // $450 CLP / ml tapacanto 1.0 mm
+    '1.5': 550, // $550 CLP / ml tapacanto 1.5 mm
+    '2.0': 650, // $650 CLP / ml tapacanto 2.0 mm
+  },
   preAssemblyPricePerCabinet: 8500, // $8.500 CLP por módulo armado
   enablePreAssembly: false,
   minifixMachiningPrice: 2500,
   defaultDesignerMarginPercent: 35, // 35% de margen comercial sobre costo B2B
+  installationPricePerCabinet: 25000, // $25.000 CLP por módulo instalado
+  siteMeasurementVisitFeeClp: 45000, // $45.000 CLP visita de rectificación de medidas
+  buildingElevatorSurchargePerCabinet: 2000, // $2.000 CLP por módulo en edificio con ascensor
+  buildingStairsSurchargePerCabinet: 6500, // $6.500 CLP por módulo subiendo por escalera
+  freeUserMarkupPercent: 35, // Tarifa Arquify Usuario Gratis (diferenciable en backoffice)
+  proUserMarkupPercent: 0, // Tarifa Arquify Usuario Pro (diferenciable en backoffice)
 };
 
 export interface CustomTextureItem {
@@ -380,9 +413,14 @@ export interface AdminState {
   supplies: SupplyItem[];
   updateSupplyPrice: (id: string, newPrice: number) => void;
   updateSupply: (id: string, updates: Partial<SupplyItem>) => void;
-  addSupply: (supply: Omit<SupplyItem, 'id'>) => string;
+  addSupply: (supply: Omit<SupplyItem, 'id'>, options?: { skipCloudSync?: boolean }) => string;
   deleteSupply: (id: string) => void;
   resetSuppliesToDefault: () => void;
+  syncCloudSupplies: () => Promise<void>;
+  saveSupplyToCloud: (
+    id: string,
+    isNew?: boolean
+  ) => Promise<{ ok: boolean; supply?: SupplyItem; error?: string }>;
 
   // Texturas y Decorativos
   textures: CustomTextureItem[];
@@ -410,6 +448,8 @@ export interface AdminState {
   manufacturingRates: ManufacturingRateConfig;
   updateManufacturingRates: (updates: Partial<ManufacturingRateConfig>) => void;
   resetManufacturingRates: () => void;
+  quoteServiceConfig: QuoteServiceConfig;
+  updateQuoteServiceConfig: (updates: Partial<QuoteServiceConfig>) => void;
 }
 
 export const DEFAULT_SUPPLIES: SupplyItem[] = [
@@ -637,12 +677,12 @@ export const DEFAULT_SUPPLIES: SupplyItem[] = [
     category: 'herrajes',
     name: 'Soportes de Repisa Niquelados Ø5mm (Pitones con Retén/Goma)',
     code: 'HER-SOPORTE-REPISA-5',
-    spec: 'Pitón metálico niquelado Ø5mm con goma antiderrapante para repisas interiores',
+    spec: 'Pitón metálico niquelado Ø5mm con retén/goma antiderrapante (4 unid./repisa, regulación lateral ±64mm)',
     unit: 'Unid.',
     priceClp: 45,
     supplier: 'Häfele / Provelcar',
     stockRef: 4000,
-    notes: 'Soporte y regulación de repisas móviles'
+    notes: 'Soporte regulable de repisas (perforaciones Ø5mm base + extra ±64mm)'
   },
   {
     id: 'tornillo-35x16',
@@ -3183,7 +3223,14 @@ const getInitialState = () => {
         supplies: parsedSupplies,
         textures: parsedTextures,
         manufacturingRates: parsed.manufacturingRates
-          ? { ...DEFAULT_MANUFACTURING_RATES, ...parsed.manufacturingRates }
+          ? {
+              ...DEFAULT_MANUFACTURING_RATES,
+              ...parsed.manufacturingRates,
+              edgeBandingServicePriceByThickness: {
+                ...DEFAULT_MANUFACTURING_RATES.edgeBandingServicePriceByThickness,
+                ...(parsed.manufacturingRates.edgeBandingServicePriceByThickness || {}),
+              },
+            }
           : DEFAULT_MANUFACTURING_RATES,
         livePriceDisplayMode: (['none', 'cost', 'sale'].includes(parsed.livePriceDisplayMode)
           ? parsed.livePriceDisplayMode
@@ -3205,6 +3252,9 @@ const getInitialState = () => {
             ? Math.max(0, Math.min(500, Math.round(parsed.liveSaleMarginPercent)))
             : 35,
         differentiateMargins: Boolean(parsed.differentiateMargins),
+        quoteServiceConfig: parsed.quoteServiceConfig
+          ? { ...DEFAULT_QUOTE_SERVICE_CONFIG, ...parsed.quoteServiceConfig }
+          : DEFAULT_QUOTE_SERVICE_CONFIG,
       };
     }
   } catch (e) {
@@ -3225,6 +3275,7 @@ const getInitialState = () => {
     liveSaleMarginFurniturePercent: 35,
     liveSaleMarginCountertopPercent: 35,
     differentiateMargins: false,
+    quoteServiceConfig: DEFAULT_QUOTE_SERVICE_CONFIG,
   };
 };
 
@@ -3279,6 +3330,7 @@ const saveToLocalStorage = (state: {
   liveSaleMarginFurniturePercent?: number;
   liveSaleMarginCountertopPercent?: number;
   differentiateMargins?: boolean;
+  quoteServiceConfig?: QuoteServiceConfig;
 }) => {
   if (typeof window === 'undefined' || !window.localStorage) return;
 
@@ -3295,10 +3347,18 @@ const saveToLocalStorage = (state: {
     data: sanitizeObjectForStorage(p.data),
   }));
 
+  // 3. Sanitizar insumos (evitar data URLs base64 gigantes en localStorage)
+  const cleanSupplies = (state.supplies || []).map((s) =>
+    s.imageUrl && (s.imageUrl.startsWith('data:image') || s.imageUrl.length > 4000)
+      ? { ...s, imageUrl: '' }
+      : s
+  );
+
   const cleanState = {
     ...state,
     textures: cleanTextures,
     projects: cleanProjects,
+    supplies: cleanSupplies,
   };
 
   try {
@@ -3496,6 +3556,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         liveSaleMarginFurniturePercent: updated.liveSaleMarginFurniturePercent,
         liveSaleMarginCountertopPercent: updated.liveSaleMarginCountertopPercent,
         differentiateMargins: updated.differentiateMargins,
+        quoteServiceConfig: updated.quoteServiceConfig,
       });
       return updated;
     });
@@ -4334,6 +4395,8 @@ export const useAdminStore = create<AdminState>((set, get) => {
       persist({ supplies: currentSupplies, textures: currentTextures });
       if (updatedTexId) {
         void get().saveTextureToCloud(updatedTexId, false);
+      } else {
+        void get().saveSupplyToCloud(id, false);
       }
       try {
         useKitchenStore.getState().updateQstoneCatalogItemPrice(id, validPrice);
@@ -4368,6 +4431,8 @@ export const useAdminStore = create<AdminState>((set, get) => {
       persist({ supplies: currentSupplies, textures: currentTextures });
       if (updatedTexId) {
         void get().saveTextureToCloud(updatedTexId, false);
+      } else {
+        void get().saveSupplyToCloud(id, false);
       }
       try {
         if (updates.priceClp !== undefined) {
@@ -4384,14 +4449,18 @@ export const useAdminStore = create<AdminState>((set, get) => {
       }
     },
 
-    addSupply: (supplyData) => {
-      const newId = `sup-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    addSupply: (supplyData, options) => {
+      const newId = `ins-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       const newItem: SupplyItem = {
         ...supplyData,
         id: newId,
       };
       const currentSupplies = [newItem, ...get().supplies];
       persist({ supplies: currentSupplies });
+
+      if (!options?.skipCloudSync) {
+        void get().saveSupplyToCloud(newId, true);
+      }
 
       if (supplyData.category === 'cubiertas_qstone') {
         try {
@@ -4420,6 +4489,9 @@ export const useAdminStore = create<AdminState>((set, get) => {
     deleteSupply: (id) => {
       const currentSupplies = get().supplies.filter((s) => s.id !== id);
       persist({ supplies: currentSupplies });
+      if (!id.startsWith('sup-')) {
+        void deleteCloudSupply(id);
+      }
       try {
         useKitchenStore.getState().removeQstoneCatalogItem(id);
       } catch (e) {}
@@ -4432,6 +4504,41 @@ export const useAdminStore = create<AdminState>((set, get) => {
           useKitchenStore.getState().updateQstoneCatalogItemPrice(s.id, s.priceClp);
         });
       } catch (e) {}
+    },
+
+    syncCloudSupplies: async () => {
+      const cloudSupplies = await fetchCloudSupplies();
+      if (!cloudSupplies) return;
+
+      const cloudMap = new Map<string, SupplyItem>();
+      cloudSupplies.forEach((item) => {
+        if (item && item.id) cloudMap.set(item.id, item);
+      });
+
+      const currentSupplies = get().supplies;
+      const existingIds = new Set(currentSupplies.map((s) => s.id));
+      const newFromCloud = cloudSupplies.filter((s) => s && s.id && !existingIds.has(s.id));
+      const updatedExisting = currentSupplies.map((s) => {
+        const remote = cloudMap.get(s.id);
+        return remote ? { ...s, ...remote } : s;
+      });
+
+      persist({ supplies: [...newFromCloud, ...updatedExisting] });
+    },
+
+    saveSupplyToCloud: async (id, isNew = false) => {
+      const target = get().supplies.find((s) => s.id === id);
+      if (!target) {
+        return { ok: false, error: 'Insumo no encontrado en el estado local' };
+      }
+
+      const res = await saveCloudSupply(target, isNew);
+      if (res.ok && res.supply) {
+        const canonical = res.supply;
+        const currentSupplies = get().supplies.map((s) => (s.id === id ? canonical : s));
+        persist({ supplies: currentSupplies });
+      }
+      return res;
     },
 
     textures: initial.textures,
@@ -4570,13 +4677,28 @@ export const useAdminStore = create<AdminState>((set, get) => {
     manufacturingRates: initial.manufacturingRates || DEFAULT_MANUFACTURING_RATES,
     updateManufacturingRates: (updates) => {
       const current = get().manufacturingRates;
-      persist({ manufacturingRates: { ...current, ...updates } });
+      persist({
+        manufacturingRates: {
+          ...current,
+          ...updates,
+          edgeBandingServicePriceByThickness: {
+            ...DEFAULT_MANUFACTURING_RATES.edgeBandingServicePriceByThickness,
+            ...(current.edgeBandingServicePriceByThickness || {}),
+            ...(updates.edgeBandingServicePriceByThickness || {}),
+          },
+        },
+      });
     },
     resetManufacturingRates: () => {
       persist({ manufacturingRates: DEFAULT_MANUFACTURING_RATES });
     },
 
     // Visualización en Vivo de Precios / Modo Cliente
+    quoteServiceConfig: initial.quoteServiceConfig || DEFAULT_QUOTE_SERVICE_CONFIG,
+    updateQuoteServiceConfig: (updates) => {
+      const current = get().quoteServiceConfig;
+      persist({ quoteServiceConfig: { ...current, ...updates } });
+    },
     livePriceDisplayMode: initial.livePriceDisplayMode || 'none',
     setLivePriceDisplayMode: (mode) => {
       persist({ livePriceDisplayMode: mode });

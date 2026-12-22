@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { CabinetType, getCabinetLabel } from '../store/kitchenStore';
+import { CabinetType, getCabinetLabel, useKitchenStore } from '../store/kitchenStore';
 import { renderArquifyPdfLogo } from './pdfLogo';
 import { getFriendlyColorName } from './colorNames';
 import { generateCountertopPieces } from './countertopNesting';
@@ -23,6 +23,20 @@ export interface CommercialPdfOptions {
   };
   screenshotUrl?: string; // Vista Isométrica 3D en base64
   estimatedTotalClp?: number;
+  estimatedTotalIncludesIva?: boolean;
+  serviceDetails?: {
+    serviceModeLabel: string;
+    region?: string;
+    city?: string;
+    commune?: string;
+    propertyTypeLabel?: string;
+    buildingAccessLabel?: string;
+    includeSiteMeasurement?: boolean;
+    subtotalPreAssemblyClp?: number;
+    subtotalInstallationClp?: number;
+    subtotalAccessSurchargeClp?: number;
+    subtotalSiteMeasurementClp?: number;
+  };
 }
 
 export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
@@ -34,7 +48,9 @@ export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
     qstoneCatalog = DEFAULT_QSTONE_CATALOG,
     userInfo,
     screenshotUrl,
-    estimatedTotalClp
+    estimatedTotalClp,
+    estimatedTotalIncludesIva = false,
+    serviceDetails
   } = options;
 
   const doc = new jsPDF({
@@ -177,10 +193,15 @@ export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
 
   if (countertopConfig && countertopConfig.enabled !== false) {
     try {
+      const kState = useKitchenStore.getState();
       const nestResult = generateCountertopPieces(
         cabinets,
         countertopConfig,
-        qstoneCatalog
+        qstoneCatalog,
+        kState.islandBackConfig,
+        kState.walls,
+        kState.architecturalElements,
+        kState.roomConfig
       );
       if (nestResult) {
         countertopSummary = {
@@ -313,17 +334,26 @@ export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
   const structColorName = getFriendlyColorName(state.structureColor || '#f8fafc');
   const doorColorName = getFriendlyColorName(state.doorColor || '#f8fafc');
   const drawerColorName = getFriendlyColorName(state.drawerFrontColor || state.doorColor || '#f8fafc');
+  const boardThickMm = Math.round(((state.thickness && state.thickness >= 1.2) ? state.thickness : 1.8) * 10);
+  const edgeFrontMm = (state.edgeBandingThicknessFronts ?? 1.0).toFixed(2);
+  const edgeCabMm = (state.edgeBandingThicknessCabinets ?? 1.0).toFixed(2);
+  const backMatLabel = state.backMaterial === 'melamina' || (state.backThickness && state.backThickness >= 15)
+    ? `Melamina ${state.backThickness || boardThickMm}mm`
+    : 'Durolac / HDF 3mm ranurado';
+  const assemblyLabel = state.assemblyType === 'minifix'
+    ? 'Sistema oculto Minifix + Tarugos Ø8'
+    : 'Ensamble estructural con tornillería Spax';
   const socleColorName = state.showSocle ? (state.socleFinish === 'black' ? 'Negro Mate' : 'Aluminio Natural') : 'Sin zócalo';
   const hwBrand = state.drawerHardware === 'Hafele' ? 'Häfele German Technology' : 'Provelcar Architectural Hardware';
   const golaDesc = state.golaSystem === 'aluminum' ? 'Perfil Gola Continuo Aluminio' : state.golaSystem === 'black' ? 'Perfil Gola Continuo Negro Mate' : 'Tiradores / Manillas sobrepuestas';
 
   const specsRows = [
-    ['Frentes y Puertas', `${doorColorName} (${state.doorMaterial === 'hpl' ? 'Laminado HPL de Alta Presión' : 'Melamina 18mm con cantos PVC termofusionados'})`],
-    ['Cajoneras y Frentes', `${drawerColorName} (${state.drawerFrontMaterial === 'hpl' ? 'Laminado HPL' : 'Melamina 18mm'})`],
-    ['Estructura e Interiores', `${structColorName} (Melamina 18mm de alta densidad, ensamble industrial)`],
+    ['Frentes y Puertas', `${doorColorName} (${state.doorMaterial === 'hpl' ? `Laminado HPL sobre MDF ${boardThickMm}mm` : `Melamina ${boardThickMm}mm`} · Canto PVC ${edgeFrontMm}mm)`],
+    ['Cajoneras y Frentes', `${drawerColorName} (${state.drawerFrontMaterial === 'hpl' ? `Laminado HPL sobre MDF ${boardThickMm}mm` : `Melamina ${boardThickMm}mm`})`],
+    ['Estructura e Interiores', `${structColorName} (Melamina ${boardThickMm}mm · Canto PVC ${edgeCabMm}mm · Trasera ${backMatLabel})`],
     ['Zócalo / Base', `${socleColorName} (H = ${state.socleHeight || 10} cm con patas regulables)`],
     ['Quincallería y Correderas', `${hwBrand} (Correderas telescópicas con cierre suave amortiguado)`],
-    ['Bisagras y Ensambles', 'Bisagras cazoleta 35mm con sistema Clip y amortiguador hidráulico integrado'],
+    ['Bisagras y Ensambles', `Bisagras cazoleta 35mm Clip Soft-Close · ${assemblyLabel}`],
     ['Sistema de Apertura', golaDesc],
     ['Cubierta de Cuarzo / Piedra', `${countertopSummary.model} - Marca ${countertopSummary.brand} (${countertopSummary.areaM2} m² netos, e=${countertopSummary.thickness}${countertopSummary.hasWaterfall ? ', incluye bajada cascada a piso' : ''})`],
   ];
@@ -361,13 +391,20 @@ export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
   const basePricePerLinearMeter = 420000;
   const rawCabinetPrice = Math.round(Number(totalLinearM) * basePricePerLinearMeter);
   const countertopPrice = countertopSummary.areaM2 > 0 ? Math.round(countertopSummary.areaM2 * 195000) : 0;
-  const finalPriceNeto = estimatedTotalClp && estimatedTotalClp > 0 ? estimatedTotalClp : (rawCabinetPrice + countertopPrice);
-  const finalPriceIva = Math.round(finalPriceNeto * 0.19);
-  const finalPriceTotal = finalPriceNeto + finalPriceIva;
+  const hasEstimated = Boolean(estimatedTotalClp && estimatedTotalClp > 0);
+  const finalPriceNeto = hasEstimated
+    ? (estimatedTotalIncludesIva ? Math.round((estimatedTotalClp as number) / 1.19) : Math.round(estimatedTotalClp as number))
+    : (rawCabinetPrice + countertopPrice);
+  const finalPriceTotal = hasEstimated && estimatedTotalIncludesIva
+    ? Math.round(estimatedTotalClp as number)
+    : (finalPriceNeto + Math.round(finalPriceNeto * 0.19));
+  const finalPriceIva = finalPriceTotal - finalPriceNeto;
 
+  const hasServiceDetails = Boolean(serviceDetails?.serviceModeLabel);
+  const quoteBoxHeight = hasServiceDetails ? 42 : 30;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(14, yPos, pageWidth - 28, 30, 2, 2, 'FD');
+  doc.roundedRect(14, yPos, pageWidth - 28, quoteBoxHeight, 2, 2, 'FD');
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
@@ -377,9 +414,32 @@ export function exportKitchenCommercialPdf(options: CommercialPdfOptions) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Subtotal Mobiliario (${realCabinets.length} módulos): $${rawCabinetPrice.toLocaleString('es-CL')} CLP`, 18, yPos + 13);
-  doc.text(`Subtotal Cubierta (${countertopSummary.areaM2} m²): $${countertopPrice.toLocaleString('es-CL')} CLP`, 18, yPos + 19);
-  doc.text('Garantía: 3 años en estructura y quincallería.', 18, yPos + 25);
+  if (hasServiceDetails && serviceDetails) {
+    const locStr = [serviceDetails.commune, serviceDetails.city, serviceDetails.region]
+      .filter(Boolean)
+      .join(', ');
+    doc.text(`Modalidad: ${serviceDetails.serviceModeLabel}`, 18, yPos + 13);
+    if (locStr) {
+      doc.text(`Ubicación: ${locStr}`, 18, yPos + 18.5);
+    }
+    if (serviceDetails.propertyTypeLabel) {
+      doc.text(
+        `Acceso: ${serviceDetails.propertyTypeLabel}${serviceDetails.buildingAccessLabel ? ` (${serviceDetails.buildingAccessLabel})` : ''}`,
+        18,
+        yPos + 24
+      );
+    }
+    doc.text(
+      `Rectificación de medidas: ${serviceDetails.includeSiteMeasurement ? 'Incluida en cotización' : 'No incluida'}`,
+      18,
+      yPos + 29.5
+    );
+    doc.text('Garantía: 3 años en estructura y quincallería.', 18, yPos + 35.5);
+  } else {
+    doc.text(`Subtotal Mobiliario (${realCabinets.length} módulos): $${rawCabinetPrice.toLocaleString('es-CL')} CLP`, 18, yPos + 13);
+    doc.text(`Subtotal Cubierta (${countertopSummary.areaM2} m²): $${countertopPrice.toLocaleString('es-CL')} CLP`, 18, yPos + 19);
+    doc.text('Garantía: 3 años en estructura y quincallería.', 18, yPos + 25);
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);

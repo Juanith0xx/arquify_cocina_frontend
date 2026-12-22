@@ -555,11 +555,17 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
       {/* Toast Feedback */}
       {toastMsg && (
         <div
-          className={`p-3.5 rounded-xl text-xs font-semibold flex items-center justify-between border animate-in fade-in duration-200 ${
+          className={`p-3.5 rounded-xl text-sm font-semibold flex items-center justify-between border animate-in fade-in duration-200 ${
             toastMsg.type === 'success'
-              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+              ? isLight
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
               : toastMsg.type === 'warning'
-              ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+              ? isLight
+                ? 'bg-amber-50 border-amber-300 text-amber-800'
+                : 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+              : isLight
+              ? 'bg-blue-50 border-blue-300 text-blue-800'
               : 'bg-blue-500/20 border-blue-500/40 text-blue-300'
           }`}
         >
@@ -573,7 +579,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             )}
             <span>{toastMsg.text}</span>
           </div>
-          <button onClick={() => setToastMsg(null)} className="text-xs opacity-70 hover:opacity-100">
+          <button onClick={() => setToastMsg(null)} className="text-sm opacity-70 hover:opacity-100 cursor-pointer">
             ✕
           </button>
         </div>
@@ -592,17 +598,17 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             <Building size={20} />
           </div>
           <div>
-            <h3 className={`text-sm font-bold flex items-center gap-2 ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+            <h3 className={`text-base font-bold flex items-center gap-2 ${isLight ? 'text-zinc-900' : 'text-white'}`}>
               Gestión de Catálogo y Terminaciones por Proveedor
               {pendingCount > 0 && (
-                <span className="px-2 py-0.5 bg-amber-500 text-black font-extrabold text-[10px] rounded-full animate-pulse">
+                <span className="px-2.5 py-0.5 bg-amber-500 text-black font-extrabold text-xs rounded-full animate-pulse">
                   {pendingCount} Pendiente{pendingCount > 1 ? 's' : ''} de VB
                 </span>
               )}
             </h3>
-            <p className={`text-xs mt-1 max-w-2xl leading-relaxed ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+            <p className={`text-sm mt-1 max-w-2xl leading-relaxed ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
               Los proveedores cargan sus valores de venta final y formatos. Todo nuevo diseño o cambio de precio queda{' '}
-              <strong className="text-amber-600 dark:text-amber-300 font-bold">Pendiente de VB</strong> del Superadministrador antes de publicarse en los configuradores 3D.
+              <strong className={`font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>Pendiente de VB</strong> del Superadministrador antes de publicarse en los configuradores 3D.
             </p>
           </div>
         </div>
@@ -615,7 +621,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
         >
           <button
             onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-sm font-bold transition-all ${
               statusFilter === 'all'
                 ? isLight
                   ? 'bg-zinc-900 text-white shadow'
@@ -629,24 +635,28 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
           </button>
           <button
             onClick={() => setStatusFilter('pending')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-sm font-bold transition-all flex items-center gap-1.5 ${
               statusFilter === 'pending'
                 ? 'bg-amber-500 text-black shadow font-extrabold'
+                : isLight
+                ? 'text-amber-700 hover:bg-amber-500/10'
                 : 'text-amber-500 hover:bg-amber-500/10'
             }`}
           >
-            <Clock size={13} />
+            <Clock size={14} />
             Pendientes VB ({pendingCount})
           </button>
           <button
             onClick={() => setStatusFilter('approved')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-sm font-bold transition-all flex items-center gap-1.5 ${
               statusFilter === 'approved'
                 ? 'bg-emerald-600 text-white shadow'
+                : isLight
+                ? 'text-emerald-700 hover:bg-emerald-500/10'
                 : 'text-emerald-500 hover:bg-emerald-500/10'
             }`}
           >
-            <CheckCircle2 size={13} />
+            <CheckCircle2 size={14} />
             Aprobados ({approvedCount})
           </button>
         </div>
@@ -661,13 +671,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
         <div className="flex flex-col sm:flex-row items-center gap-3 flex-1">
           {/* Búsqueda */}
           <div className="relative w-full sm:w-64">
-            <Search size={15} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${isLight ? 'text-zinc-400' : 'text-slate-400'}`} />
+            <Search size={16} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${isLight ? 'text-zinc-400' : 'text-slate-400'}`} />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar terminación o código..."
-              className={`w-full pl-9 pr-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-orange-500 ${
+              className={`w-full pl-9 pr-3 py-2 border rounded-xl text-sm focus:outline-none focus:border-orange-500 ${
                 isLight ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400' : 'bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600'
               }`}
             />
@@ -679,7 +689,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               <select
                 value={selectedProviderFilter}
                 onChange={(e) => setSelectedProviderFilter(e.target.value)}
-                className={`w-full py-2 px-3 border rounded-xl text-xs focus:outline-none focus:border-orange-500 ${
+                className={`w-full py-2 px-3 border rounded-xl text-sm focus:outline-none focus:border-orange-500 ${
                   isLight ? 'bg-zinc-50 border-zinc-300 text-zinc-800' : 'bg-zinc-950 border-zinc-800 text-slate-200'
                 }`}
               >
@@ -691,8 +701,8 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                 ))}
               </select>
             ) : (
-              <div className="flex items-center gap-2 px-3 py-2 bg-orange-500/10 border border-orange-500/30 rounded-xl text-xs text-orange-500 font-semibold">
-                <Building size={14} className="text-orange-500 shrink-0" />
+              <div className="flex items-center gap-2 px-3 py-2 bg-orange-500/10 border border-orange-500/30 rounded-xl text-sm text-orange-500 font-semibold">
+                <Building size={15} className="text-orange-500 shrink-0" />
                 <span className="truncate">{matchedProvider?.name || currentProviderName || 'Mi Catálogo'}</span>
               </div>
             )}
@@ -717,7 +727,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             <button
               key={tab.id}
               onClick={() => setSelectedCat(tab.id as any)}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
                 selectedCat === tab.id
                   ? 'bg-orange-500 text-white shadow font-bold'
                   : isLight
@@ -740,7 +750,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                 handleStartCreate();
               }
             }}
-            className="px-4 py-2 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-400 hover:to-amber-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-orange-500/20 shrink-0 transition-all cursor-pointer"
+            className="px-4 py-2 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-400 hover:to-amber-500 text-white rounded-xl text-sm font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-orange-500/20 shrink-0 transition-all cursor-pointer"
           >
             <Plus size={16} /> Cargar Terminación
           </button>
@@ -762,14 +772,24 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
       {isFormOpen && (
         <form
           onSubmit={handleCreateTexture}
-          className="p-5 bg-zinc-900 border border-orange-500/40 rounded-2xl space-y-4 shadow-xl animate-in fade-in duration-200"
+          className={`p-5 border rounded-2xl space-y-5 animate-in fade-in duration-200 transition-colors ${
+            isLight
+              ? 'bg-white border-zinc-200 shadow-sm text-zinc-900'
+              : 'bg-zinc-900 border-orange-500/40 shadow-xl'
+          }`}
         >
-          <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 bg-orange-500/20 text-orange-400 rounded-lg">
+          <div className={`flex items-center justify-between border-b pb-3.5 ${isLight ? 'border-zinc-200' : 'border-zinc-800'}`}>
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`p-2 rounded-xl border ${
+                  isLight
+                    ? 'bg-orange-50 text-orange-600 border-orange-200'
+                    : 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+                }`}
+              >
                 <Palette size={18} />
               </div>
-              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+              <h3 className={`text-base font-bold uppercase tracking-wider ${isLight ? 'text-zinc-900' : 'text-white'}`}>
                 {editingTextureId
                   ? `Editar Terminación / Decorativo: ${name || 'Sin Nombre'}`
                   : isSuperAdmin
@@ -783,9 +803,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                 setIsFormOpen(false);
                 setEditingTextureId(null);
               }}
-              className="text-slate-400 hover:text-white cursor-pointer"
+              className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
+                isLight
+                  ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                  : 'text-slate-400 hover:text-white hover:bg-zinc-800'
+              }`}
             >
-              <X size={16} />
+              <X size={18} />
             </button>
           </div>
 
@@ -793,12 +817,16 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             {/* Campos de texto e información comercial */}
             <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[11px] uppercase font-bold text-zinc-400 mb-1">Proveedor *</label>
+                <label className={`block text-xs uppercase font-bold tracking-wide mb-1.5 ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>Proveedor *</label>
                 {isSuperAdmin ? (
                   <select
                     value={selectedProviderId}
                     onChange={(e) => setSelectedProviderId(e.target.value)}
-                    className="w-full p-2.5 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white focus:border-orange-500 focus:outline-none"
+                    className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:border-orange-500 focus:outline-none transition-colors ${
+                      isLight
+                        ? 'bg-zinc-50 border-zinc-300 text-zinc-900'
+                        : 'bg-zinc-950 border-zinc-700 text-white'
+                    }`}
                   >
                     {providers.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -807,38 +835,52 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                     ))}
                   </select>
                 ) : (
-                  <div className="w-full p-2.5 bg-zinc-950/80 border border-zinc-700 rounded-xl text-xs text-orange-400 font-semibold flex items-center gap-2">
-                    <Building size={14} className="text-orange-500 shrink-0" />
+                  <div
+                    className={`w-full px-3.5 py-2.5 border rounded-xl text-sm font-semibold flex items-center gap-2 ${
+                      isLight
+                        ? 'bg-orange-50 border-orange-200 text-orange-700'
+                        : 'bg-zinc-950/80 border-zinc-700 text-orange-400'
+                    }`}
+                  >
+                    <Building size={15} className="text-orange-500 shrink-0" />
                     <span>{currentSelectedProvider.name} (Comisión: {commissionPct}%)</span>
                   </div>
                 )}
               </div>
 
               <div>
-                <label className="block text-[11px] uppercase font-bold text-zinc-400 mb-1">Nombre del Diseño / Terminación *</label>
+                <label className={`block text-xs uppercase font-bold tracking-wide mb-1.5 ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>Nombre del Diseño / Terminación *</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ej. Roble Cava Seda"
-                  className="w-full p-2.5 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white placeholder:text-zinc-600 focus:border-orange-500 focus:outline-none"
+                  className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:border-orange-500 focus:outline-none transition-colors ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                      : 'bg-zinc-950 border-zinc-700 text-white placeholder:text-zinc-600'
+                  }`}
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] uppercase font-bold text-zinc-400 mb-1">Código de Catálogo / SKU / SAP</label>
+                <label className={`block text-xs uppercase font-bold tracking-wide mb-1.5 ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>Código de Catálogo / SKU / SAP</label>
                 <input
                   type="text"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   placeholder="Ej. SAP-2831 / MAS-401"
-                  className="w-full p-2.5 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white placeholder:text-zinc-600 focus:border-orange-500 focus:outline-none font-mono"
+                  className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:border-orange-500 focus:outline-none font-mono transition-colors ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                      : 'bg-zinc-950 border-zinc-700 text-white placeholder:text-zinc-600'
+                  }`}
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] uppercase font-bold text-zinc-400 mb-1">Categoría</label>
+                <label className={`block text-xs uppercase font-bold tracking-wide mb-1.5 ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>Categoría</label>
                 <select
                   value={category}
                   onChange={(e) => {
@@ -867,7 +909,11 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                       setSheetHeightM(2.50);
                     }
                   }}
-                  className="w-full p-2.5 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white focus:border-orange-500 focus:outline-none"
+                  className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:border-orange-500 focus:outline-none transition-colors ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900'
+                      : 'bg-zinc-950 border-zinc-700 text-white'
+                  }`}
                 >
                   <option value="maderas">Melaminas & Maderas</option>
                   <option value="solidos">Sólidos & Soft Unicolores</option>
@@ -880,11 +926,11 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
               {/* Espesor de Plancha (15mm, 18mm, etc.) */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[11px] uppercase font-bold text-zinc-400">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className={`block text-xs uppercase font-bold tracking-wide ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>
                     Espesor Técnico
                   </label>
-                  <span className="text-[10px] font-mono font-bold text-orange-400">
+                  <span className={`text-xs font-mono font-bold ${isLight ? 'text-orange-600' : 'text-orange-400'}`}>
                     {thicknessMm} mm
                   </span>
                 </div>
@@ -892,9 +938,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                   <button
                     type="button"
                     onClick={() => setThicknessMm(15)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold font-mono transition-all cursor-pointer border ${
+                    className={`flex-1 py-2 px-2.5 rounded-lg text-sm font-bold font-mono transition-all cursor-pointer border ${
                       thicknessMm === 15
-                        ? 'bg-orange-500 text-black border-orange-500 font-extrabold shadow-sm'
+                        ? isLight
+                          ? 'bg-orange-500 text-white border-orange-500 font-extrabold shadow-sm'
+                          : 'bg-orange-500 text-black border-orange-500 font-extrabold shadow-sm'
+                        : isLight
+                        ? 'bg-white text-zinc-700 border-zinc-300 hover:border-orange-400 hover:text-zinc-900'
                         : 'bg-zinc-950 text-zinc-300 border-zinc-700 hover:border-zinc-500'
                     }`}
                   >
@@ -903,9 +953,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                   <button
                     type="button"
                     onClick={() => setThicknessMm(18)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold font-mono transition-all cursor-pointer border ${
+                    className={`flex-1 py-2 px-2.5 rounded-lg text-sm font-bold font-mono transition-all cursor-pointer border ${
                       thicknessMm === 18
-                        ? 'bg-orange-500 text-black border-orange-500 font-extrabold shadow-sm'
+                        ? isLight
+                          ? 'bg-orange-500 text-white border-orange-500 font-extrabold shadow-sm'
+                          : 'bg-orange-500 text-black border-orange-500 font-extrabold shadow-sm'
+                        : isLight
+                        ? 'bg-white text-zinc-700 border-zinc-300 hover:border-orange-400 hover:text-zinc-900'
                         : 'bg-zinc-950 text-zinc-300 border-zinc-700 hover:border-zinc-500'
                     }`}
                   >
@@ -919,9 +973,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                       max="50"
                       value={thicknessMm}
                       onChange={(e) => setThicknessMm(Number(e.target.value) || 18)}
-                      className="w-full pl-2 pr-7 py-1.5 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white font-mono focus:border-orange-500 focus:outline-none text-right"
+                      className={`w-full pl-2 pr-8 py-2 border rounded-lg text-sm font-mono focus:border-orange-500 focus:outline-none text-right ${
+                        isLight
+                          ? 'bg-zinc-50 border-zinc-300 text-zinc-900'
+                          : 'bg-zinc-950 border-zinc-700 text-white'
+                      }`}
                     />
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500 font-mono pointer-events-none">
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-zinc-500 font-mono pointer-events-none">
                       mm
                     </span>
                   </div>
@@ -929,24 +987,34 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               </div>
 
               {/* Formato de Plancha Flexible (Ancho x Largo) */}
-              <div className="sm:col-span-2 p-3 bg-zinc-950/60 border border-zinc-800 rounded-xl space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-[11px] uppercase font-bold text-zinc-400">
+              <div
+                className={`sm:col-span-2 p-4 border rounded-xl space-y-3 ${
+                  isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-950/60 border-zinc-800'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className={`block text-xs uppercase font-bold tracking-wide ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>
                     Formato de Plancha (Dimensiones Métricas)
                   </label>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-400 font-mono">
+                    <span className={`text-xs font-mono ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
                       Superficie neta:
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-orange-500/20 text-orange-400 border border-orange-500/30 text-[10px] font-bold font-mono">
+                    <span
+                      className={`px-2.5 py-0.5 rounded border text-xs font-bold font-mono ${
+                        isLight
+                          ? 'bg-orange-50 text-orange-700 border-orange-200'
+                          : 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+                      }`}
+                    >
                       {calculatedM2.toFixed(3)} m² / plancha
                     </span>
                   </div>
                 </div>
 
                 {/* Presets rápidos */}
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                  <span className="text-zinc-500 font-semibold uppercase text-[9px] mr-1">Presets:</span>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="text-zinc-500 font-semibold uppercase text-xs mr-1">Presets:</span>
                   {[
                     { label: '2.80 x 1.22 m (Rehau Rauvisio)', w: 2.80, h: 1.22 },
                     { label: '1.83 x 2.50 m (Masisa/Arauco)', w: 1.83, h: 2.50 },
@@ -964,9 +1032,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                           setSheetWidthM(p.w);
                           setSheetHeightM(p.h);
                         }}
-                        className={`px-2 py-1 rounded-md transition-all cursor-pointer font-mono ${
+                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer font-mono text-xs ${
                           isSelected
-                            ? 'bg-orange-500 text-black font-extrabold shadow-xs'
+                            ? isLight
+                              ? 'bg-orange-500 text-white font-bold shadow-xs'
+                              : 'bg-orange-500 text-black font-extrabold shadow-xs'
+                            : isLight
+                            ? 'bg-white text-zinc-700 border border-zinc-300 hover:border-orange-400 hover:text-zinc-900'
                             : 'bg-zinc-900 text-zinc-300 border border-zinc-700/80 hover:border-orange-500/50'
                         }`}
                       >
@@ -979,7 +1051,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                 {/* Campos numéricos directos de Ancho x Largo */}
                 <div className="grid grid-cols-2 gap-3 pt-1">
                   <div>
-                    <label className="block text-[10px] text-zinc-400 mb-1 font-semibold">
+                    <label className={`block text-xs mb-1 font-semibold ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
                       Ancho Plancha (metros)
                     </label>
                     <div className="relative">
@@ -990,15 +1062,19 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                         max="6.0"
                         value={sheetWidthM}
                         onChange={(e) => setSheetWidthM(Number(e.target.value) || 1.83)}
-                        className="w-full pl-3 pr-7 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-xs text-white font-mono font-bold focus:border-orange-500 focus:outline-none"
+                        className={`w-full pl-3 pr-7 py-2 border rounded-lg text-sm font-mono font-bold focus:border-orange-500 focus:outline-none ${
+                          isLight
+                            ? 'bg-white border-zinc-300 text-zinc-900'
+                            : 'bg-zinc-900 border-zinc-700 text-white'
+                        }`}
                       />
-                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500 font-mono pointer-events-none">
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500 font-mono pointer-events-none">
                         m
                       </span>
                     </div>
                   </div>
                   <div>
-                    <label className="block text-[10px] text-zinc-400 mb-1 font-semibold">
+                    <label className={`block text-xs mb-1 font-semibold ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
                       Largo Plancha (metros)
                     </label>
                     <div className="relative">
@@ -1009,9 +1085,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                         max="6.0"
                         value={sheetHeightM}
                         onChange={(e) => setSheetHeightM(Number(e.target.value) || 2.50)}
-                        className="w-full pl-3 pr-7 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-xs text-white font-mono font-bold focus:border-orange-500 focus:outline-none"
+                        className={`w-full pl-3 pr-7 py-2 border rounded-lg text-sm font-mono font-bold focus:border-orange-500 focus:outline-none ${
+                          isLight
+                            ? 'bg-white border-zinc-300 text-zinc-900'
+                            : 'bg-zinc-900 border-zinc-700 text-white'
+                        }`}
                       />
-                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500 font-mono pointer-events-none">
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500 font-mono pointer-events-none">
                         m
                       </span>
                     </div>
@@ -1020,23 +1100,31 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               </div>
 
               <div>
-                <label className="block text-[11px] uppercase font-bold text-zinc-400 mb-1">Acabado / Textura Superficial</label>
+                <label className={`block text-xs uppercase font-bold tracking-wide mb-1.5 ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>Acabado / Textura Superficial</label>
                 <input
                   type="text"
                   value={finish}
                   onChange={(e) => setFinish(e.target.value)}
                   placeholder="Ej. Extra Mate, Extra Brillo, Poro Sincronizado, Silk"
-                  className="w-full p-2.5 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white placeholder:text-zinc-600 focus:border-orange-500 focus:outline-none mb-1.5"
+                  className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:border-orange-500 focus:outline-none mb-2 transition-colors ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                      : 'bg-zinc-950 border-zinc-700 text-white placeholder:text-zinc-600'
+                  }`}
                 />
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {['Extra Mate', 'Extra Brillo', 'Poro Sincronizado', 'Silk / Soft'].map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       onClick={() => setFinish(preset)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer border ${
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer border ${
                         finish === preset
-                          ? 'bg-orange-500 text-black border-orange-500 font-extrabold'
+                          ? isLight
+                            ? 'bg-orange-500 text-white border-orange-500'
+                            : 'bg-orange-500 text-black border-orange-500 font-extrabold'
+                          : isLight
+                          ? 'bg-white text-zinc-600 border-zinc-300 hover:border-orange-400 hover:text-zinc-900'
                           : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:border-zinc-600 hover:text-white'
                       }`}
                     >
@@ -1048,11 +1136,21 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
               {/* Stock disponible cargado por el proveedor */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[11px] uppercase font-bold text-zinc-400">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className={`block text-xs uppercase font-bold tracking-wide ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>
                     Stock Disponible *
                   </label>
-                  <span className={`text-[10px] font-mono font-bold ${Number(stock) <= 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                  <span
+                    className={`text-xs font-mono font-bold ${
+                      Number(stock) <= 0
+                        ? isLight
+                          ? 'text-red-600'
+                          : 'text-red-400'
+                        : isLight
+                        ? 'text-emerald-600'
+                        : 'text-emerald-400'
+                    }`}
+                  >
                     {Number(stock) <= 0 ? 'Agotado (0)' : `${stock} planchas`}
                   </span>
                 </div>
@@ -1065,13 +1163,17 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                     value={stock}
                     onChange={(e) => setStock(Math.max(0, parseInt(e.target.value, 10) || 0))}
                     placeholder="Ej. 30"
-                    className="w-full pl-3 pr-16 py-2.5 bg-zinc-950 border border-zinc-700 rounded-xl text-xs text-white font-mono font-bold focus:border-orange-500 focus:outline-none"
+                    className={`w-full pl-3.5 pr-20 py-2.5 border rounded-xl text-sm font-mono font-bold focus:border-orange-500 focus:outline-none transition-colors ${
+                      isLight
+                        ? 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-400'
+                        : 'bg-zinc-950 border-zinc-700 text-white placeholder:text-zinc-600'
+                    }`}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500 font-mono pointer-events-none">
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500 font-mono pointer-events-none">
                     planchas
                   </span>
                 </div>
-                <p className="text-[10px] text-zinc-500 mt-1">
+                <p className="text-xs text-zinc-500 mt-1.5">
                   {Number(stock) <= 0
                     ? '⚠️ Al registrar 0, se apagará automáticamente en el front office.'
                     : 'Inventario de planchas. Si el proyecto excede este stock, se bloqueará su uso.'}
@@ -1079,55 +1181,79 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               </div>
 
               {/* Valor de Venta Final y Desglose de Comisión Arquify */}
-              <div className="sm:col-span-2 p-4 bg-zinc-950/80 border border-amber-500/30 rounded-xl space-y-3">
+              <div
+                className={`sm:col-span-2 p-4 border rounded-xl space-y-3 ${
+                  isLight ? 'bg-amber-50/60 border-amber-200' : 'bg-zinc-950/80 border-amber-500/30'
+                }`}
+              >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <label className="block text-xs uppercase font-bold text-amber-300">
+                    <label className={`block text-xs uppercase font-bold tracking-wide ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>
                       Valor de Venta Final Publicado en Configurador (CLP) *
                     </label>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className={`text-xs mt-0.5 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
                       Precio de venta al público por plancha entera.
                     </p>
                   </div>
                   <div className="relative w-48">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-mono">$</span>
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-sm">$</span>
                     <input
                       type="number"
                       min="1000"
                       step="500"
                       value={priceSheetClp}
                       onChange={(e) => setPriceSheetClp(Number(e.target.value))}
-                      className="w-full pl-7 pr-3 py-2 bg-zinc-900 border border-amber-500/50 rounded-xl text-sm text-amber-400 font-mono font-bold focus:outline-none focus:border-amber-400"
+                      className={`w-full pl-7 pr-3 py-2 border rounded-xl text-base font-mono font-bold focus:outline-none ${
+                        isLight
+                          ? 'bg-white border-amber-300 text-amber-800 focus:border-amber-500'
+                          : 'bg-zinc-900 border-amber-500/50 text-amber-400 focus:border-amber-400'
+                      }`}
                     />
                   </div>
                 </div>
 
                 {/* Desglose de Liquidación */}
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-800 text-center">
-                  <div className="p-2 bg-zinc-900/60 rounded-lg">
-                    <span className="text-[10px] text-zinc-500 uppercase block font-semibold">Precio / m²</span>
-                    <strong className="text-white font-mono text-xs">${priceM2Clp.toLocaleString('es-CL')}</strong>
+                <div className={`grid grid-cols-3 gap-2.5 pt-2.5 border-t text-center ${isLight ? 'border-amber-200/80' : 'border-zinc-800'}`}>
+                  <div className={`p-2.5 rounded-lg ${isLight ? 'bg-white border border-zinc-200' : 'bg-zinc-900/60'}`}>
+                    <span className="text-xs text-zinc-500 uppercase block font-semibold">Precio / m²</span>
+                    <strong className={`font-mono text-sm ${isLight ? 'text-zinc-900' : 'text-white'}`}>${priceM2Clp.toLocaleString('es-CL')}</strong>
                   </div>
-                  <div className="p-2 bg-amber-500/10 border border-amber-500/20 rounded-lg">
-                    <span className="text-[10px] text-amber-400 uppercase block font-semibold">Comisión Arquify ({commissionPct}%)</span>
-                    <strong className="text-amber-300 font-mono text-xs">-${arquifyRetainedClp.toLocaleString('es-CL')}</strong>
+                  <div
+                    className={`p-2.5 border rounded-lg ${
+                      isLight ? 'bg-amber-50 border-amber-200' : 'bg-amber-500/10 border-amber-500/20'
+                    }`}
+                  >
+                    <span className={`text-xs uppercase block font-semibold ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>Comisión Arquify ({commissionPct}%)</span>
+                    <strong className={`font-mono text-sm ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>-${arquifyRetainedClp.toLocaleString('es-CL')}</strong>
                   </div>
-                  <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
-                    <span className="text-[10px] text-emerald-400 uppercase block font-semibold">Liquidación Neta Proveedor</span>
-                    <strong className="text-emerald-300 font-mono text-xs">${providerNetPayoutClp.toLocaleString('es-CL')}</strong>
+                  <div
+                    className={`p-2.5 border rounded-lg ${
+                      isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/10 border-emerald-500/20'
+                    }`}
+                  >
+                    <span className={`text-xs uppercase block font-semibold ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>Liquidación Neta Proveedor</span>
+                    <strong className={`font-mono text-sm ${isLight ? 'text-emerald-800' : 'text-emerald-300'}`}>${providerNetPayoutClp.toLocaleString('es-CL')}</strong>
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Carga de Imagen y Previsualización */}
-            <div className="flex flex-col items-center justify-center p-4 bg-zinc-950/80 border border-zinc-800 rounded-2xl">
-              <label className="block text-[11px] uppercase font-bold text-zinc-400 mb-2 text-center">
+            <div
+              className={`flex flex-col items-center justify-center p-4 border rounded-2xl ${
+                isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-950/80 border-zinc-800'
+              }`}
+            >
+              <label className={`block text-xs uppercase font-bold tracking-wide mb-2.5 text-center ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>
                 Muestrario / Imagen de Textura 3D *
               </label>
 
               {previewUrl ? (
-                <div className="w-full aspect-square rounded-xl overflow-hidden border border-orange-500/40 relative group mb-3">
+                <div
+                  className={`w-full aspect-square rounded-xl overflow-hidden border relative group mb-3 ${
+                    isLight ? 'border-zinc-300 bg-white shadow-xs' : 'border-orange-500/40'
+                  }`}
+                >
                   {previewUrl.startsWith('#') ? (
                     <div className="w-full h-full" style={{ backgroundColor: previewUrl }} />
                   ) : (
@@ -1137,7 +1263,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="px-3 py-1.5 bg-orange-500 text-white rounded-lg text-xs font-bold"
+                      className="px-3.5 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-sm font-bold cursor-pointer"
                     >
                       Cambiar Imagen
                     </button>
@@ -1146,11 +1272,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               ) : (
                 <div
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full aspect-square border-2 border-dashed border-zinc-700 hover:border-orange-500 rounded-xl flex flex-col items-center justify-center cursor-pointer p-4 text-center mb-3 transition-colors bg-zinc-900/40"
+                  className={`w-full aspect-square border-2 border-dashed hover:border-orange-500 rounded-xl flex flex-col items-center justify-center cursor-pointer p-4 text-center mb-3 transition-colors ${
+                    isLight ? 'border-zinc-300 bg-white' : 'border-zinc-700 bg-zinc-900/40'
+                  }`}
                 >
                   <Upload size={28} className="text-zinc-500 mb-2" />
-                  <p className="text-xs font-bold text-slate-200">Cargar Imagen de Terminación</p>
-                  <p className="text-[10px] text-zinc-500 mt-1">Formatos JPG, PNG, SVG o WebP de alta resolución</p>
+                  <p className={`text-sm font-bold ${isLight ? 'text-zinc-800' : 'text-slate-200'}`}>Cargar Imagen de Terminación</p>
+                  <p className="text-xs text-zinc-500 mt-1">Formatos JPG, PNG, SVG o WebP de alta resolución</p>
                 </div>
               )}
 
@@ -1163,14 +1291,16 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               />
 
               {/* Colores Sólidos de Ejemplo */}
-              <div className="w-full pt-2 border-t border-zinc-800 flex items-center justify-center gap-1.5">
-                <span className="text-[10px] text-zinc-500">Color liso:</span>
+              <div className={`w-full pt-2.5 border-t flex items-center justify-center gap-2 ${isLight ? 'border-zinc-200' : 'border-zinc-800'}`}>
+                <span className={`text-xs ${isLight ? 'text-zinc-600' : 'text-zinc-500'}`}>Color liso:</span>
                 {['#FFFFFF', '#373E44', '#1C1C1C', '#D4A373', '#7AAFA6', '#C85A48', '#2C3E50'].map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setPreviewUrl(c)}
-                    className="w-5 h-5 rounded-full border border-white/20 hover:scale-110 transition-transform cursor-pointer"
+                    className={`w-6 h-6 rounded-full border hover:scale-110 transition-transform cursor-pointer ${
+                      isLight ? 'border-zinc-300 shadow-xs' : 'border-white/20'
+                    }`}
                     style={{ backgroundColor: c }}
                   />
                 ))}
@@ -1178,21 +1308,25 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3 pt-3 border-t border-zinc-800">
+          <div className={`flex flex-wrap items-center justify-between gap-3 pt-3.5 border-t ${isLight ? 'border-zinc-200' : 'border-zinc-800'}`}>
             {isSuperAdmin ? (
               <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-400 font-medium">Estado inicial:</span>
+                <span className={`text-sm font-medium ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>Estado inicial:</span>
                 <select
                   value={approvalMode}
                   onChange={(e) => setApprovalMode(e.target.value as any)}
-                  className="bg-zinc-800 border border-zinc-700 text-xs text-zinc-200 rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-orange-500 cursor-pointer"
+                  className={`border text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-orange-500 cursor-pointer ${
+                    isLight
+                      ? 'bg-zinc-50 border-zinc-300 text-zinc-800'
+                      : 'bg-zinc-800 border-zinc-700 text-zinc-200'
+                  }`}
                 >
                   <option value="approved">✓ Aprobado 3D (Publicar de inmediato)</option>
                   <option value="pending">⏳ Pendiente de VB (Para revisar y dar VB)</option>
                 </select>
               </div>
             ) : (
-              <span className="text-xs text-zinc-400">
+              <span className={`text-sm ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
                 Esta terminación quedará pendiente de VB del Superadministrador antes de publicarse.
               </span>
             )}
@@ -1203,14 +1337,18 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                   setIsFormOpen(false);
                   setEditingTextureId(null);
                 }}
-                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-slate-300 text-xs font-semibold rounded-xl cursor-pointer"
+                className={`px-4 py-2 text-sm font-semibold rounded-xl cursor-pointer transition-colors ${
+                  isLight
+                    ? 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border border-zinc-300'
+                    : 'bg-zinc-800 hover:bg-zinc-700 text-slate-300'
+                }`}
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={isSaving}
-                className="px-5 py-2 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-400 hover:to-amber-500 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider rounded-xl shadow-lg shadow-orange-500/20 cursor-pointer"
+                className="px-5 py-2 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-400 hover:to-amber-500 disabled:opacity-60 text-white text-sm font-bold uppercase tracking-wider rounded-xl shadow-lg shadow-orange-500/20 cursor-pointer"
               >
                 {isSaving
                   ? 'Guardando en PostgreSQL...'
@@ -1242,9 +1380,13 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               key={tex.id}
               className={`group border rounded-2xl overflow-hidden transition-all shadow-sm flex flex-col ${
                 isPending
-                  ? 'border-amber-500/60 ring-1 ring-amber-500/20'
+                  ? isLight
+                    ? 'bg-white border-amber-400 ring-1 ring-amber-400/30'
+                    : 'bg-zinc-900/90 border-amber-500/60 ring-1 ring-amber-500/20'
                   : isRejected
-                  ? 'border-red-500/40 opacity-70'
+                  ? isLight
+                    ? 'bg-white border-red-300 opacity-75'
+                    : 'bg-zinc-900/90 border-red-500/40 opacity-70'
                   : tex.active
                   ? isLight
                     ? 'bg-white border-zinc-200 hover:border-orange-400'
@@ -1267,24 +1409,24 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                 )}
 
                 {/* Badge de Marca / Proveedor */}
-                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 bg-black/80 backdrop-blur-sm border border-white/10 rounded-lg text-[10px] font-bold text-white uppercase tracking-wider">
+                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 bg-zinc-900/80 backdrop-blur-sm border border-white/10 rounded-lg text-xs font-bold text-white uppercase tracking-wider">
                   {tex.providerName || tex.brand}
                 </div>
 
                 {/* Badge de Estado VB */}
                 <div className="absolute top-2.5 right-2.5">
                   {isPending ? (
-                    <span className="px-2.5 py-1 bg-amber-500 text-black font-extrabold text-[10px] uppercase tracking-wider rounded-lg shadow-lg flex items-center gap-1">
-                      <Clock size={12} />
+                    <span className="px-2.5 py-1 bg-amber-500 text-black font-extrabold text-xs uppercase tracking-wider rounded-lg shadow-lg flex items-center gap-1">
+                      <Clock size={13} />
                       Pendiente VB
                     </span>
                   ) : isRejected ? (
-                    <span className="px-2.5 py-1 bg-red-500/80 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-lg shadow-lg">
+                    <span className="px-2.5 py-1 bg-red-500/90 text-white font-extrabold text-xs uppercase tracking-wider rounded-lg shadow-lg">
                       Rechazado
                     </span>
                   ) : (
-                    <span className="px-2.5 py-1 bg-emerald-500/90 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-lg flex items-center gap-1">
-                      <CheckCircle2 size={12} />
+                    <span className="px-2.5 py-1 bg-emerald-600/95 text-white font-bold text-xs uppercase tracking-wider rounded-lg shadow-lg flex items-center gap-1">
+                      <CheckCircle2 size={13} />
                       {tex.active ? 'Aprobado 3D' : 'Inactivo'}
                     </span>
                   )}
@@ -1294,53 +1436,71 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
               {/* Detalles y Precios */}
               <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono text-orange-500 font-bold">{tex.code}</span>
                       {tex.thicknessMm && (
-                        <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-500 border border-orange-500/30 font-mono font-bold text-[9px]">
+                        <span
+                          className={`px-1.5 py-0.5 rounded border font-mono font-bold text-xs ${
+                            isLight
+                              ? 'bg-orange-50 text-orange-600 border-orange-200'
+                              : 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+                          }`}
+                        >
                           {tex.thicknessMm} mm
                         </span>
                       )}
                     </div>
-                    <span className={`font-mono text-[10px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>{tex.sheetFormat}</span>
+                    <span className={`font-mono text-xs ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>{tex.sheetFormat}</span>
                   </div>
-                  <h4 className={`text-sm font-bold tracking-tight mt-0.5 ${isLight ? 'text-zinc-900' : 'text-white'}`}>{tex.name}</h4>
-                  <p className={`text-xs mt-0.5 ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>{tex.finish}</p>
+                  <h4 className={`text-base font-bold tracking-tight mt-1 ${isLight ? 'text-zinc-900' : 'text-white'}`}>{tex.name}</h4>
+                  <p className={`text-sm mt-0.5 ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>{tex.finish}</p>
                 </div>
 
                 {/* Tarifa y Liquidación */}
-                <div className={`p-2.5 rounded-xl space-y-1.5 border text-[11px] ${isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-950/60 border-zinc-800/80'}`}>
+                <div className={`p-3 rounded-xl space-y-1.5 border text-xs ${isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-950/60 border-zinc-800/80'}`}>
                   <div className="flex items-center justify-between">
                     <span className={isLight ? 'text-zinc-600' : 'text-zinc-400'}>Valor Final Venta:</span>
-                    <strong className={`font-mono ${isLight ? 'text-zinc-900' : 'text-white'}`}>${tex.priceSheetClp.toLocaleString('es-CL')}</strong>
+                    <strong className={`font-mono text-sm ${isLight ? 'text-zinc-900' : 'text-white'}`}>${tex.priceSheetClp.toLocaleString('es-CL')}</strong>
                   </div>
                   <div className={`flex items-center justify-between ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
                     <span>Comisión Arquify ({comm}%):</span>
-                    <span className="text-amber-500 font-mono">-${Math.round((tex.priceSheetClp * comm) / 100).toLocaleString('es-CL')}</span>
+                    <span className={`font-mono ${isLight ? 'text-amber-600' : 'text-amber-500'}`}>-${Math.round((tex.priceSheetClp * comm) / 100).toLocaleString('es-CL')}</span>
                   </div>
-                  <div className={`pt-1 border-t flex items-center justify-between font-bold ${isLight ? 'border-zinc-200' : 'border-zinc-800/80'}`}>
-                    <span className="text-emerald-600 dark:text-emerald-400">Neto Proveedor:</span>
-                    <span className="text-emerald-600 dark:text-emerald-300 font-mono">${net.toLocaleString('es-CL')}</span>
+                  <div className={`pt-1.5 border-t flex items-center justify-between font-bold ${isLight ? 'border-zinc-200' : 'border-zinc-800/80'}`}>
+                    <span className={isLight ? 'text-emerald-700' : 'text-emerald-400'}>Neto Proveedor:</span>
+                    <span className={`font-mono text-sm ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>${net.toLocaleString('es-CL')}</span>
                   </div>
                 </div>
 
                 {/* Control de Stock Disponible */}
-                <div className="p-2.5 bg-zinc-950/80 rounded-xl space-y-1.5 border border-zinc-800/80 text-[11px]">
+                <div
+                  className={`p-3 rounded-xl space-y-2 border text-xs ${
+                    isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-950/80 border-zinc-800/80'
+                  }`}
+                >
                   <div className="flex items-center justify-between">
-                    <span className="text-zinc-400 font-semibold">Stock en Almacén:</span>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
-                      (tex.stock ?? 30) <= 0 
-                        ? 'bg-red-500/20 text-red-400 border border-red-500/30' 
-                        : (tex.stock ?? 30) < 10 
-                          ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' 
-                          : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                    }`}>
+                    <span className={`font-semibold ${isLight ? 'text-zinc-700' : 'text-zinc-400'}`}>Stock en Almacén:</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-xs font-bold font-mono border ${
+                        (tex.stock ?? 30) <= 0
+                          ? isLight
+                            ? 'bg-red-50 text-red-700 border-red-200'
+                            : 'bg-red-500/20 text-red-400 border-red-500/30'
+                          : (tex.stock ?? 30) < 10
+                          ? isLight
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                          : isLight
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                      }`}
+                    >
                       {(tex.stock ?? 30) <= 0 ? 'AGOTADO (0)' : `${tex.stock ?? 30} planchas`}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-zinc-800/80">
-                    <span className="text-[10px] text-zinc-500">Ajuste rápido:</span>
+                  <div className={`flex items-center justify-between gap-1 pt-2 border-t ${isLight ? 'border-zinc-200' : 'border-zinc-800/80'}`}>
+                    <span className={`text-xs ${isLight ? 'text-zinc-600' : 'text-zinc-500'}`}>Ajuste rápido:</span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -1350,7 +1510,11 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                           updateTexture(tex.id, { stock: next });
                           showToast(`Stock de "${tex.name}" actualizado a ${next} planchas.`);
                         }}
-                        className="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded text-[10px] font-mono cursor-pointer"
+                        className={`px-1.5 py-0.5 rounded text-xs font-mono font-semibold cursor-pointer transition-colors ${
+                          isLight
+                            ? 'bg-white hover:bg-zinc-200 text-zinc-700 border border-zinc-300'
+                            : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
+                        }`}
                         title="Restar 5"
                       >
                         -5
@@ -1363,7 +1527,11 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                           updateTexture(tex.id, { stock: next });
                           showToast(`Stock de "${tex.name}" actualizado a ${next} planchas.`);
                         }}
-                        className="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded text-[10px] font-mono cursor-pointer"
+                        className={`px-1.5 py-0.5 rounded text-xs font-mono font-semibold cursor-pointer transition-colors ${
+                          isLight
+                            ? 'bg-white hover:bg-zinc-200 text-zinc-700 border border-zinc-300'
+                            : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
+                        }`}
                         title="Restar 1"
                       >
                         -1
@@ -1376,7 +1544,11 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                           const val = Math.max(0, parseInt(e.target.value, 10) || 0);
                           updateTexture(tex.id, { stock: val });
                         }}
-                        className="w-14 px-1 py-0.5 bg-zinc-900 border border-zinc-700 rounded text-[10px] text-center font-mono font-bold text-white focus:outline-none focus:border-orange-500"
+                        className={`w-14 px-1 py-0.5 border rounded text-xs text-center font-mono font-bold focus:outline-none focus:border-orange-500 ${
+                          isLight
+                            ? 'bg-white border-zinc-300 text-zinc-900'
+                            : 'bg-zinc-900 border-zinc-700 text-white'
+                        }`}
                       />
                       <button
                         type="button"
@@ -1386,7 +1558,11 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                           updateTexture(tex.id, { stock: next });
                           showToast(`Stock de "${tex.name}" actualizado a ${next} planchas.`);
                         }}
-                        className="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded text-[10px] font-mono cursor-pointer"
+                        className={`px-1.5 py-0.5 rounded text-xs font-mono font-semibold cursor-pointer transition-colors ${
+                          isLight
+                            ? 'bg-white hover:bg-zinc-200 text-zinc-700 border border-zinc-300'
+                            : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
+                        }`}
                         title="Sumar 1"
                       >
                         +1
@@ -1399,7 +1575,11 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                           updateTexture(tex.id, { stock: next });
                           showToast(`Stock de "${tex.name}" actualizado a ${next} planchas.`);
                         }}
-                        className="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded text-[10px] font-mono cursor-pointer"
+                        className={`px-1.5 py-0.5 rounded text-xs font-mono font-semibold cursor-pointer transition-colors ${
+                          isLight
+                            ? 'bg-white hover:bg-zinc-200 text-zinc-700 border border-zinc-300'
+                            : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
+                        }`}
                         title="Sumar 10"
                       >
                         +10
@@ -1409,7 +1589,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                 </div>
 
                 {/* Barra de Acciones y Superadmin VB */}
-                <div className="pt-2 border-t border-zinc-800 flex items-center justify-between gap-2">
+                <div className={`pt-2.5 border-t flex items-center justify-between gap-2 ${isLight ? 'border-zinc-200' : 'border-zinc-800'}`}>
                   {isPending && isSuperAdmin ? (
                     <div className="flex items-center gap-1.5 w-full">
                       <button
@@ -1421,14 +1601,22 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                       </button>
                       <button
                         onClick={() => handleStartEdit(tex)}
-                        className="py-1.5 px-2 bg-zinc-800 hover:bg-orange-500 hover:text-white text-zinc-300 rounded-lg text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1"
+                        className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
+                          isLight
+                            ? 'bg-zinc-100 hover:bg-orange-500 hover:text-white text-zinc-700 border border-zinc-300 hover:border-orange-500'
+                            : 'bg-zinc-800 hover:bg-orange-500 hover:text-white text-zinc-300'
+                        }`}
                         title="Editar o cambiar decorativo"
                       >
                         <Pencil size={13} />
                       </button>
                       <button
                         onClick={() => handleReject(tex.id, tex.name)}
-                        className="py-1.5 px-2.5 bg-zinc-800 hover:bg-red-500/20 text-zinc-300 hover:text-red-400 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+                        className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                          isLight
+                            ? 'bg-zinc-100 hover:bg-red-50 text-zinc-600 hover:text-red-600 border border-zinc-300 hover:border-red-200'
+                            : 'bg-zinc-800 hover:bg-red-500/20 text-zinc-300 hover:text-red-400'
+                        }`}
                         title="Rechazar terminación"
                       >
                         <X size={14} />
@@ -1438,8 +1626,14 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                     <>
                       <button
                         onClick={() => handleToggle(tex.id, tex.name)}
-                        className={`text-[11px] font-semibold transition-colors ${
-                          tex.active ? 'text-zinc-400 hover:text-white' : 'text-emerald-400 hover:underline'
+                        className={`text-xs font-semibold transition-colors cursor-pointer ${
+                          tex.active
+                            ? isLight
+                              ? 'text-zinc-600 hover:text-zinc-900'
+                              : 'text-zinc-400 hover:text-white'
+                            : isLight
+                            ? 'text-emerald-600 hover:underline'
+                            : 'text-emerald-400 hover:underline'
                         }`}
                       >
                         {tex.active ? 'Pausar' : 'Activar'}
@@ -1448,10 +1642,14 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => handleStartEdit(tex)}
-                          className="px-2 py-1 bg-zinc-800 hover:bg-orange-500 hover:text-white text-zinc-300 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                            isLight
+                              ? 'bg-zinc-100 hover:bg-orange-500 hover:text-white text-zinc-700 border border-zinc-300 hover:border-orange-500'
+                              : 'bg-zinc-800 hover:bg-orange-500 hover:text-white text-zinc-300'
+                          }`}
                           title="Editar o cambiar decorativo"
                         >
-                          <Pencil size={11} /> Editar
+                          <Pencil size={12} /> Editar
                         </button>
                         {isSuperAdmin && !isPending && (
                           <button
@@ -1459,18 +1657,26 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                               updateTexture(tex.id, { approvalStatus: 'pending', active: false });
                               showToast(`Terminación "${tex.name}" cambiada a Pendiente de VB.`, 'warning');
                             }}
-                            className="px-2 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                            className={`px-2.5 py-1 border rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                              isLight
+                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300'
+                                : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30'
+                            }`}
                             title="Pasar a Pendiente de VB para revisar o volver a dar VB"
                           >
-                            <Clock size={11} /> Reabrir VB
+                            <Clock size={12} /> Reabrir VB
                           </button>
                         )}
                         <button
                           onClick={() => handleDelete(tex.id, tex.name)}
-                          className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
+                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            isLight
+                              ? 'text-zinc-500 hover:text-red-600 hover:bg-red-50'
+                              : 'text-zinc-500 hover:text-red-400 hover:bg-red-500/10'
+                          }`}
                           title="Eliminar decorativo"
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     </>
@@ -1483,10 +1689,14 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
       </div>
 
       {filteredTextures.length === 0 && (
-        <div className="p-12 text-center bg-zinc-900/40 rounded-2xl border border-zinc-800/60 space-y-2">
-          <Palette size={32} className="mx-auto text-zinc-600 mb-2" />
-          <h4 className="text-sm font-bold text-white">No se encontraron terminaciones</h4>
-          <p className="text-xs text-zinc-500">
+        <div
+          className={`p-12 text-center rounded-2xl border space-y-2 ${
+            isLight ? 'bg-white border-zinc-200 shadow-sm' : 'bg-zinc-900/40 border-zinc-800/60'
+          }`}
+        >
+          <Palette size={32} className={`mx-auto mb-2 ${isLight ? 'text-zinc-400' : 'text-zinc-600'}`} />
+          <h4 className={`text-base font-bold ${isLight ? 'text-zinc-900' : 'text-white'}`}>No se encontraron terminaciones</h4>
+          <p className="text-sm text-zinc-500">
             Intente cambiando los filtros de búsqueda, categoría o estado de aprobación.
           </p>
         </div>

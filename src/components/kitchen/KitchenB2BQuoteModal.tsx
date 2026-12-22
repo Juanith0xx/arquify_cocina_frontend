@@ -21,9 +21,12 @@ import {
   Building
 } from 'lucide-react';
 import { useKitchenStore } from '../../store/kitchenStore';
+import { useStore } from '../../store';
 import { useAdminStore } from '../../store/adminStore';
 import { calculateKitchenDualQuote, DualQuoteCalculation } from '../../utils/kitchenB2BPricing';
+import { buildKitchenProjectData } from '../../utils/projectSnapshot';
 import { exportClientQuotePdf, exportB2BQuoteExcel, QuoteExportMetadata } from '../../utils/kitchenQuoteExporter';
+import { PURCHASE_SERVICE_MODE_META, PurchaseServiceMode } from '../../types/purchaseQuote';
 
 interface KitchenB2BQuoteModalProps {
   isOpen: boolean;
@@ -32,8 +35,35 @@ interface KitchenB2BQuoteModalProps {
 
 export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalProps) {
   const [activeTab, setActiveTab] = useState<'b2b' | 'pvp'>('b2b');
-  const { manufacturingRates, adminEmail, themeMode } = useAdminStore();
+  const { manufacturingRates, adminEmail, themeMode, quoteServiceConfig, updateQuoteServiceConfig, supplies, textures } = useAdminStore();
   const isLight = themeMode === 'light';
+  const kCabinets = useKitchenStore((s) => s.cabinets);
+  const kCountertop = useKitchenStore((s) => s.countertopConfig);
+  const kAuxCountertops = useKitchenStore((s) => s.auxiliaryCountertops);
+  const kGola = useKitchenStore((s) => s.golaSystem);
+  const kSocle = useKitchenStore((s) => s.showSocle);
+  const kSocleHeight = useKitchenStore((s) => s.socleHeight);
+  const kSocleFinish = useKitchenStore((s) => s.socleFinish);
+  const kHandleConfig = useKitchenStore((s) => s.handleConfig);
+  const kIslandBack = useKitchenStore((s) => s.islandBackConfig);
+  const kSpaceDeco = useKitchenStore((s) => s.spaceDecoration);
+  const kWalls = useKitchenStore((s) => s.walls);
+  const kRoom = useKitchenStore((s) => s.roomConfig);
+  const gThickness = useStore((s) => s.thickness);
+  const gStructColor = useStore((s) => s.structureColor);
+  const gStructMat = useStore((s) => s.structureMaterial);
+  const gDoorColor = useStore((s) => s.doorColor);
+  const gDoorMat = useStore((s) => s.doorMaterial);
+  const gDrawerFrontColor = useStore((s) => s.drawerFrontColor);
+  const gDrawerFrontMat = useStore((s) => s.drawerFrontMaterial);
+  const gBackMat = useStore((s) => s.backMaterial);
+  const gBackThick = useStore((s) => s.backThickness);
+  const gHplBalancer = useStore((s) => s.hplBalancer);
+  const gAssembly = useStore((s) => s.assemblyType);
+  const gDrawerAssembly = useStore((s) => s.drawerAssemblyType);
+  const gDrawerHw = useStore((s) => s.drawerHardware);
+  const gEdgeCab = useStore((s) => s.edgeBandingThicknessCabinets);
+  const gEdgeFront = useStore((s) => s.edgeBandingThicknessFronts);
 
   // Controles comerciales del diseñador
   const [designerMargin, setDesignerMargin] = useState<number>(
@@ -59,8 +89,42 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
 
   // Cálculo en tiempo real
   const quote: DualQuoteCalculation = useMemo(() => {
-    return calculateKitchenDualQuote(designerMargin, additionalFee);
-  }, [designerMargin, additionalFee, manufacturingRates]);
+    return calculateKitchenDualQuote(designerMargin, additionalFee, undefined, undefined, quoteServiceConfig);
+  }, [
+    designerMargin,
+    additionalFee,
+    manufacturingRates,
+    quoteServiceConfig,
+    supplies,
+    textures,
+    kCabinets,
+    kCountertop,
+    kAuxCountertops,
+    kGola,
+    kSocle,
+    kSocleHeight,
+    kSocleFinish,
+    kHandleConfig,
+    kIslandBack,
+    kSpaceDeco,
+    kWalls,
+    kRoom,
+    gThickness,
+    gStructColor,
+    gStructMat,
+    gDoorColor,
+    gDoorMat,
+    gDrawerFrontColor,
+    gDrawerFrontMat,
+    gBackMat,
+    gBackThick,
+    gHplBalancer,
+    gAssembly,
+    gDrawerAssembly,
+    gDrawerHw,
+    gEdgeCab,
+    gEdgeFront,
+  ]);
 
   if (!isOpen) return null;
 
@@ -78,20 +142,13 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
     try {
       const { saveProject, projects, updateProject } = useAdminStore.getState();
       const kitchenState = useKitchenStore.getState();
+      const globalState = useStore.getState();
       const pName = projectName.trim() || 'Cocina Integral de Autor';
       const cName = clientName.trim() || 'Cliente Particular';
 
       const existing = projects.find((p) => p.name.toLowerCase() === pName.toLowerCase());
       const projectData = {
-        cabinets: kitchenState.cabinets,
-        countertopConfig: kitchenState.countertopConfig,
-        roomConfig: kitchenState.roomConfig,
-        structureColor: kitchenState.structureColor,
-        doorColor: kitchenState.doorColor,
-        drawerFrontColor: kitchenState.drawerFrontColor,
-        socleHeight: kitchenState.socleHeight,
-        socleFinish: kitchenState.socleFinish,
-        golaSystem: kitchenState.golaSystem,
+        ...buildKitchenProjectData(quote),
         totalFloorM2: quote.netPanelsAreaM2,
       };
 
@@ -172,6 +229,26 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
                 <span className="px-2 py-0.5 bg-orange-500/20 text-orange-400 text-[10px] font-mono font-bold rounded-full uppercase">
                   B2B Platform
                 </span>
+                <select
+                  value={quoteServiceConfig.serviceMode}
+                  onChange={(e) =>
+                    updateQuoteServiceConfig({ serviceMode: e.target.value as PurchaseServiceMode })
+                  }
+                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                    isLight
+                      ? 'bg-zinc-100 border-zinc-300 text-zinc-800'
+                      : 'bg-zinc-800 border-zinc-700 text-orange-300'
+                  }`}
+                  title="Modalidad de servicio de manufactura"
+                >
+                  {(['cut_and_edge', 'fabricated', 'fabricated_and_installed'] as PurchaseServiceMode[]).map(
+                    (m) => (
+                      <option key={m} value={m}>
+                        {PURCHASE_SERVICE_MODE_META[m].label}
+                      </option>
+                    )
+                  )}
+                </select>
               </div>
               <p className="text-xs text-slate-400">
                 Plataforma para diseñadores y arquitectos: costo de fábrica vs. venta al cliente final.
@@ -268,7 +345,15 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
                     Costo Confidencial de Fábrica para el Diseñador / Arquitecto
                   </p>
                   <p className="text-slate-300">
-                    Este es el valor neto que pagas a fábrica por materiales, herrajes y el <strong>Servicio de Manufactura</strong> ({quote.netPanelsAreaM2.toFixed(1)} m² de paneles netos × ${quote.manufacturingRatePerM2.toLocaleString('es-CL')}/m²). No incluye mermas del tablero ni tu margen de venta.
+                    {quote.serviceMode === 'cut_and_edge' ? (
+                      <>
+                        Este es el valor neto que pagas a fábrica por materiales, herrajes y el <strong>Servicio de Corte y Enchapado</strong> ({quote.cutAndEdgeBoardsCount} placa{quote.cutAndEdgeBoardsCount === 1 ? '' : 's'} × ${quote.panelCutRatePerBoard.toLocaleString('es-CL')}/placa + {quote.edgeBandingTotalMeters} ml de enchapado por espesor). No incluye tu margen de venta.
+                      </>
+                    ) : (
+                      <>
+                        Este es el valor neto que pagas a fábrica por materiales, herrajes y el <strong>Servicio de Manufactura</strong> ({quote.netPanelsAreaM2.toFixed(1)} m² de paneles netos × ${quote.manufacturingRatePerM2.toLocaleString('es-CL')}/m²). No incluye mermas del tablero ni tu margen de venta.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -347,7 +432,7 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
                 }`}>
                   <div className="text-xs text-slate-400 space-y-0.5">
                     <p>• Precios calculados en base a tarifas vigentes de fábrica.</p>
-                    <p>• La manufactura considera corte, canteado y mecanizado CNC estándar.</p>
+                    <p>• {quote.serviceMode === 'cut_and_edge' ? 'La manufactura considera corte por placa, enchapado de tapacantos por metro lineal (+10%) y mecanizado CNC Minifix cuando aplica.' : 'La manufactura considera corte, canteado y mecanizado CNC estándar.'}</p>
                   </div>
 
                   <div className="w-full sm:w-72 space-y-1.5 text-xs">

@@ -4,6 +4,7 @@ import { ClosetConfigurator } from './pages/ClosetConfigurator';
 import { KitchenConfigurator } from './pages/KitchenConfigurator';
 import { KitchenAssemblyViewer } from './pages/KitchenAssemblyViewer';
 import { KitchenArViewer } from './pages/KitchenArViewer';
+import { ManufacturingOrderClaimPage } from './pages/ManufacturingOrderClaimPage';
 import { SpecialFurnitureConfigurator } from './pages/SpecialFurnitureConfigurator';
 import { HplBathroomConfigurator } from './pages/HplBathroomConfigurator';
 import OfficeConfigurator from './pages/OfficeConfigurator';
@@ -57,7 +58,7 @@ class ErrorBoundary extends Component<Props, State> {
 }
 
 export default function App() {
-  const [route, setRoute] = useState<'home' | 'kitchen'>('home');
+  const [route, setRoute] = useState<'home' | 'kitchen' | 'closet'>('home');
   const checkSession = useSupabaseAuthStore((state) => state.checkSession);
 
   const assemblyParams = useMemo(() => {
@@ -80,14 +81,30 @@ export default function App() {
     return id || null;
   }, []);
 
+  const orderClaimToken = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('orderClaim')?.trim();
+    return token || null;
+  }, []);
+
   useEffect(() => {
-    if (!assemblyParams && !arModelId) {
+    if (!assemblyParams && !arModelId && !orderClaimToken) {
       checkSession();
       void useAdminStore.getState().syncCloudTextures();
+      void useAdminStore.getState().syncCloudSupplies();
     } else if (assemblyParams) {
       void useAdminStore.getState().syncCloudTextures();
     }
-  }, [checkSession, assemblyParams, arModelId]);
+  }, [checkSession, assemblyParams, arModelId, orderClaimToken]);
+
+  if (orderClaimToken) {
+    return (
+      <ErrorBoundary>
+        <ManufacturingOrderClaimPage token={orderClaimToken} />
+      </ErrorBoundary>
+    );
+  }
 
   if (arModelId) {
     return (
@@ -113,7 +130,14 @@ export default function App() {
   return (
     <ErrorBoundary>
       {route === 'home' ? (
-        <Home onNavigate={() => setRoute('kitchen')} />
+        <Home
+          onNavigate={(target) => {
+            if (target === 'closet') setRoute('closet');
+            else setRoute('kitchen');
+          }}
+        />
+      ) : route === 'closet' ? (
+        <ClosetConfigurator onNavigate={() => setRoute('home')} />
       ) : (
         <KitchenConfigurator onNavigate={() => setRoute('home')} />
       )}

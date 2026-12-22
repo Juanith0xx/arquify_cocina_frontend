@@ -39,7 +39,19 @@ const SliderControl = ({ label, value, min, max, step = 1, unit = "", onChange }
 
 
 
-export function Configurator() {
+interface ConfiguratorProps {
+  onRequestRender?: () => void;
+  externalRenderOpen?: boolean;
+  onCloseExternalRender?: () => void;
+  renderProjectId?: string;
+}
+
+export function Configurator({
+  onRequestRender,
+  externalRenderOpen,
+  onCloseExternalRender,
+  renderProjectId,
+}: ConfiguratorProps = {}) {
   const state = useStore();
   const [designName, setDesignName] = useState('');
   const [isNanoBananaModalOpen, setIsNanoBananaModalOpen] = useState(false);
@@ -52,7 +64,7 @@ export function Configurator() {
       {/* Botón NanoBanana AI Render */}
       <div className="mb-4">
         <button
-          onClick={() => setIsNanoBananaModalOpen(true)}
+          onClick={() => (onRequestRender ? onRequestRender() : setIsNanoBananaModalOpen(true))}
           className="w-full flex items-center justify-center gap-2.5 p-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-orange-500/20 transition-transform active:scale-95 cursor-pointer"
         >
           <Camera size={16} />
@@ -317,8 +329,9 @@ export function Configurator() {
       </div>
 
       <NanoBananaRenderModal
-        isOpen={isNanoBananaModalOpen}
-        onClose={() => setIsNanoBananaModalOpen(false)}
+        isOpen={externalRenderOpen !== undefined ? externalRenderOpen : isNanoBananaModalOpen}
+        onClose={() => (onCloseExternalRender ? onCloseExternalRender() : setIsNanoBananaModalOpen(false))}
+        projectId={renderProjectId}
       />
     </aside>
   );

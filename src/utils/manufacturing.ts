@@ -15,11 +15,31 @@ export interface ManufacturingData {
   showRightWall: boolean;
   showBackWall: boolean;
   showSocle: boolean;
-  
-  backColor: string;
+  showLegs?: boolean;
+
+  structureMaterial?: 'melamina' | 'hpl';
+  structureColor?: string;
+  doorMaterial?: 'melamina' | 'hpl';
   doorColor: string;
+  drawerFrontMaterial?: 'melamina' | 'hpl';
+  drawerFrontColor?: string;
+  drawerInnerMaterial?: 'melamina' | 'hpl';
+  drawerInnerColor?: string;
+  shelfMaterial?: 'melamina' | 'hpl';
+  shelfColor?: string;
+  socleMaterial?: 'melamina' | 'hpl';
+  socleColor?: string;
+  backColor: string;
+  backMaterial?: 'melamina' | 'hpl' | 'durolac';
+  backThickness?: number;
+  drawerBottomMaterial?: 'melamina' | 'durolac';
+  hplBalancer?: boolean;
+  edgeBandingThicknessCabinets?: number;
+  edgeBandingThicknessFronts?: number;
   drawerHardware: 'Provelcar' | 'Hafele';
   assemblyType?: 'spax' | 'minifix';
+  drawerAssemblyType?: 'spax' | 'minifix';
+  customTextures?: { name: string; url: string }[];
   modules: ClosetModule[];
 }
 
@@ -180,13 +200,56 @@ export function generatePartsList(data: ManufacturingData): Part[] {
   const { thickness, height, depth, modules, showLeftWall, showRightWall, showTopWall, showBottomWall, showBackWall } = data;
   
   const innerHeight = height - (showTopWall ? thickness : 0) - (showBottomWall ? thickness : 0);
+  const baseSocleHeightCm = data.showSocle ? 10 : 0;
+  const sideWallHeightCm = height + baseSocleHeightCm;
+
+  const defaultStructColor = data.structureColor || '#FFFFFF';
+  const defaultStructMat = data.structureMaterial || 'melamina';
+  const defaultDoorColor = data.doorColor || defaultStructColor;
+  const defaultDoorMat = data.doorMaterial || 'melamina';
+  const defaultDrawerFrontColor = data.drawerFrontColor || defaultDoorColor;
+  const defaultDrawerFrontMat = data.drawerFrontMaterial || defaultDoorMat;
+  const defaultDrawerInnerColor = data.drawerInnerColor || defaultStructColor;
+  const defaultDrawerInnerMat = data.drawerInnerMaterial || defaultStructMat;
+  const defaultShelfColor = data.shelfColor || defaultStructColor;
+  const defaultShelfMat = data.shelfMaterial || defaultStructMat;
+  const defaultSocleColor = data.socleColor || defaultStructColor;
+  const defaultSocleMat = data.socleMaterial || defaultStructMat;
+
+  const isGlobalDurolacBack =
+    data.backMaterial === 'durolac' ||
+    data.backThickness === 3 ||
+    (!data.backMaterial && !data.backThickness);
+  const resolvedBackThicknessMm = isGlobalDurolacBack
+    ? 3
+    : (data.backThickness || Math.round(thickness * 10));
+  const shelfDepthMm = Math.max(100, (depth - (showBackWall ? thickness : 0) - 1.5) * 10);
 
   modules.forEach((mod, index) => {
     const innerW = mod.width - (showLeftWall ? thickness : 0) - (showRightWall ? thickness : 0);
-    
     const modName = `(Mod ${index+1})`;
 
-    // 1. Laterales (Sides)
+    const modStructColor = mod.overrides?.structureColor || defaultStructColor;
+    const modStructIsHpl = (mod.overrides?.structureMaterial || defaultStructMat) === 'hpl';
+    const modShelfColor = mod.overrides?.shelfColor || mod.overrides?.structureColor || defaultShelfColor;
+    const modShelfIsHpl = (mod.overrides?.shelfMaterial || mod.overrides?.structureMaterial || defaultShelfMat) === 'hpl';
+    const modDoorColor = mod.overrides?.doorColor || defaultDoorColor;
+    const modDoorIsHpl = (mod.overrides?.doorMaterial || defaultDoorMat) === 'hpl';
+    const modDrawerFrontColor = mod.overrides?.drawerFrontColor || defaultDrawerFrontColor;
+    const modDrawerFrontIsHpl = (mod.overrides?.drawerFrontMaterial || defaultDrawerFrontMat) === 'hpl';
+    const modDrawerInnerColor = mod.overrides?.drawerInnerColor || defaultDrawerInnerColor;
+    const modDrawerInnerMat = mod.overrides?.drawerInnerMaterial || defaultDrawerInnerMat;
+    const modDrawerInnerIsHpl = modDrawerInnerMat === 'hpl';
+    const modSocleColor = mod.overrides?.socleColor || defaultSocleColor;
+    const modSocleIsHpl = (mod.overrides?.socleMaterial || defaultSocleMat) === 'hpl';
+    const modBackColor = mod.overrides?.backColor || data.backColor || defaultStructColor;
+    const modBackIsDurolac = mod.overrides?.backMaterial
+      ? false
+      : isGlobalDurolacBack;
+    const modBackThickMm = modBackIsDurolac ? 3 : resolvedBackThicknessMm;
+    const modBackIsHpl = mod.overrides?.backMaterial === 'hpl' || (!modBackIsDurolac && data.backMaterial === 'hpl');
+
+    // 1. Laterales (Sides — altura real incluye zócalo si showSocle, sin atravesar patas si showLegs)
     if (showLeftWall || showRightWall) {
       const qty = (showLeftWall ? 1 : 0) + (showRightWall ? 1 : 0);
       parts.push({
@@ -194,12 +257,15 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         moduleId: mod.id,
         moduleIndex: index,
         qty,
-        length: height * 10,
+        length: sideWallHeightCm * 10,
         width: depth * 10,
         thickness: thickness * 10,
-        material: 'Melamina Cuerpo',
+        material: modStructColor,
+        materialCategory: 'structure',
+        isHpl: modStructIsHpl,
+        grainDirection: mod.overrides?.grainDirection || 'vertical',
         edgeL1: true, edgeL2: false, edgeW1: true, edgeW2: true,
-        notes: 'Estructura indep.'
+        notes: data.showSocle ? 'Estructura indep. (a piso con zócalo)' : 'Estructura indep.'
       });
     }
 
@@ -214,13 +280,15 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         length: innerW * 10,
         width: depth * 10,
         thickness: thickness * 10,
-        material: 'Melamina Cuerpo',
+        material: modStructColor,
+        materialCategory: 'structure',
+        isHpl: modStructIsHpl,
         edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
         notes: 'Fijación entre lat.'
       });
     }
 
-    // 3. Trasera (Back)
+    // 3. Trasera (Back — respeta backMaterial y backThickness)
     if (showBackWall) {
       parts.push({
         name: `Trasera ${modName}`,
@@ -229,37 +297,43 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         qty: 1,
         length: innerHeight * 10,
         width: innerW * 10,
-        thickness: 3,
-        material: 'Melamina Fondo',
+        thickness: modBackThickMm,
+        material: modBackIsDurolac ? 'Durolac Blanco 3mm' : modBackColor,
+        materialCategory: modBackThickMm <= 6 ? 'backs' : 'structure',
+        isHpl: modBackIsHpl,
         edgeL1: false, edgeL2: false, edgeW1: false, edgeW2: false,
-        notes: 'Placa encajada'
+        notes: modBackThickMm <= 6 ? 'Placa encajada 3mm' : `Trasera estructural ${modBackThickMm}mm`
       });
     }
 
-    // 4. Repisas y Barra (Shelves and Hanger)
+    // 4. Repisas y Barra (Shelves and Hanger — con retranqueo frontal 15mm alineado con 3D)
     if (mod.hasHanger) {
       if (mod.shelves > 0) {
         parts.push({
           name: `Maletero ${modName}`,
-        moduleId: mod.id,
-        moduleIndex: index,
+          moduleId: mod.id,
+          moduleIndex: index,
           qty: 1,
           length: innerW * 10,
-          width: depth * 10 - (showBackWall ? thickness * 10 : 0),
+          width: shelfDepthMm,
           thickness: thickness * 10,
-          material: 'Melamina Cuerpo',
+          material: modShelfColor,
+          materialCategory: 'structure',
+          isHpl: modShelfIsHpl,
           edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
         });
         if (mod.shelves > 1) {
           parts.push({
             name: `Repisa Inf. ${modName}`,
-        moduleId: mod.id,
-        moduleIndex: index,
+            moduleId: mod.id,
+            moduleIndex: index,
             qty: 1,
             length: innerW * 10,
-            width: depth * 10 - (showBackWall ? thickness * 10 : 0),
+            width: shelfDepthMm,
             thickness: thickness * 10,
-            material: 'Melamina Cuerpo',
+            material: modShelfColor,
+            materialCategory: 'structure',
+            isHpl: modShelfIsHpl,
             edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
           });
         }
@@ -283,25 +357,41 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         moduleIndex: index,
         qty: mod.shelves,
         length: innerW * 10,
-        width: depth * 10 - (showBackWall ? thickness * 10 : 0),
+        width: shelfDepthMm,
         thickness: thickness * 10,
-        material: 'Melamina Cuerpo',
+        material: modShelfColor,
+        materialCategory: 'structure',
+        isHpl: modShelfIsHpl,
         edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
       });
     }
 
     // 5. Cajones (Drawers)
     if (mod.drawers > 0) {
-      const isInnerDrawer = mod.doors && (mod.innerDrawers !== false);
+      const isInnerDrawer = Boolean(mod.doors && (mod.innerDrawers !== false));
       const spacerGapMm = isInnerDrawer ? 35 : 0;
       const innerWallThickMm = isInnerDrawer ? (thickness * 10) : 0;
       const totalSideRedMm = spacerGapMm + innerWallThickMm;
       const freeInnerWMm = innerW * 10 - (totalSideRedMm * 2);
-      
+
+      // Tapa estructural divisoria sobre bloque de cajones (renderizada en Closet.tsx:489-496)
+      parts.push({
+        name: `Tapa Divisoria Cajonera ${modName}`,
+        moduleId: mod.id,
+        moduleIndex: index,
+        qty: 1,
+        length: innerW * 10,
+        width: (depth - (showBackWall ? thickness : 0)) * 10,
+        thickness: thickness * 10,
+        material: modShelfColor,
+        materialCategory: 'structure',
+        isHpl: modShelfIsHpl,
+        edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
+        notes: 'Tapa superior estructural sobre bloque de cajones'
+      });
+
       // 5.1 Frente de Cajón
-      // Si es interior, se hace más bajo para meter la mano (uñero sin tirador: rebaje 50mm). Si es exterior, holgura de 3mm.
-      const drawerFrontHeightMm = isInnerDrawer ? (270 - 50) : (270 - 3); 
-      // Ancho del frente: interior corre libre entre laterales interiores con 4mm de holgura.
+      const drawerFrontHeightMm = isInnerDrawer ? (270 - 50) : (270 - 3);
       const drawerFrontWidthMm = isInnerDrawer ? (freeInnerWMm - 4) : (mod.width * 10 - 3);
 
       parts.push({
@@ -312,60 +402,59 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         length: drawerFrontWidthMm,
         width: drawerFrontHeightMm,
         thickness: thickness * 10,
-        material: 'Melamina Frente Cajón',
+        material: modDrawerFrontColor,
+        materialCategory: 'doors',
+        isHpl: modDrawerFrontIsHpl,
         edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
         notes: isInnerDrawer ? 'Tapacanto perimetral (Cajón Int. Uñero)' : 'Tapacanto perimetral',
-        grainDirection: mod.overrides?.grainDirection || 'vertical'
+        grainDirection: mod.overrides?.grainElements?.['drawer-0'] || mod.overrides?.grainDirection || 'vertical'
       });
 
       // 5.2 Cajón Interior (Cálculo según herraje seleccionado)
       const hwSpec = HARDWARE_SPECS[data.drawerHardware || 'Provelcar'];
-      // Largo Nominal de la corredera (NL)
-      const internalClearanceZ = isInnerDrawer ? (thickness * 10) + 15 : 0; 
+      const internalClearanceZ = isInnerDrawer ? (thickness * 10) + 15 : 0;
       const innerDepthMm = (depth - (showBackWall ? 0.3 : 0)) * 10 - internalClearanceZ;
       const nominalLength = getNominalSlideLength(innerDepthMm);
-      
-      // Largo exterior real del cajón (SKL)
       const drawerBoxLength = nominalLength - hwSpec.drawerLengthDeduction;
 
-      // Estructura fija para cajón interno
       if (isInnerDrawer) {
         const drawersTotalHeightMm = mod.drawers * 270;
-        
+
         parts.push({
           name: `Lateral Int. Cajonera ${modName}`,
-        moduleId: mod.id,
-        moduleIndex: index,
+          moduleId: mod.id,
+          moduleIndex: index,
           qty: 2,
           length: drawersTotalHeightMm,
           width: drawerBoxLength,
           thickness: thickness * 10,
-          material: 'Melamina Cuerpo',
+          material: modStructColor,
+          materialCategory: 'structure',
+          isHpl: modStructIsHpl,
           edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
           notes: 'Lateral continuo int.'
         });
-        
+
         parts.push({
           name: `Pilastra Frontal Cajonera ${modName}`,
-        moduleId: mod.id,
-        moduleIndex: index,
+          moduleId: mod.id,
+          moduleIndex: index,
           qty: 2,
           length: drawersTotalHeightMm,
           width: spacerGapMm,
           thickness: thickness * 10,
-          material: 'Melamina Cuerpo',
+          material: modStructColor,
+          materialCategory: 'structure',
+          isHpl: modStructIsHpl,
           edgeL1: true, edgeL2: true, edgeW1: false, edgeW2: false,
           notes: 'Regleta tapa-luz'
         });
       }
 
-      // Ancho exterior del cajón interior (SKW) = Ancho interno libre (LW) - Holgura del herraje
       const freeInnerW = isInnerDrawer ? freeInnerWMm : (innerW * 10);
       const drawerBoxOuterWidth = freeInnerW - hwSpec.slideClearanceTotal;
-      
-      // Frente y Trasera interior (va por dentro de los laterales del cajón, descontando el espesor de la melamina del cajón x2)
       const drawerFrontBackLength = drawerBoxOuterWidth - (2 * thickness * 10);
-      const drawerSideHeight = 150; // Altura estándar caja interior
+      const drawerSideHeight = isInnerDrawer ? 140 : 150;
 
       parts.push({
         name: `Lateral Cajón Int. ${modName}`,
@@ -375,7 +464,9 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         length: drawerBoxLength,
         width: drawerSideHeight,
         thickness: thickness * 10,
-        material: 'Melamina Cuerpo',
+        material: modDrawerInnerColor,
+        materialCategory: 'structure',
+        isHpl: modDrawerInnerIsHpl,
         edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
         notes: `P/ ${hwSpec.slideName} (NL=${nominalLength}mm)`
       });
@@ -388,7 +479,9 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         length: drawerFrontBackLength,
         width: drawerSideHeight,
         thickness: thickness * 10,
-        material: 'Melamina Cuerpo',
+        material: modDrawerInnerColor,
+        materialCategory: 'structure',
+        isHpl: modDrawerInnerIsHpl,
         edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
         notes: 'Testero frontal interior p/ fijación de frente exterior'
       });
@@ -401,12 +494,20 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         length: drawerFrontBackLength,
         width: drawerSideHeight,
         thickness: thickness * 10,
-        material: 'Melamina Cuerpo',
+        material: modDrawerInnerColor,
+        materialCategory: 'structure',
+        isHpl: modDrawerInnerIsHpl,
         edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
         notes: `Testero posterior p/ ${hwSpec.slideName}`
       });
 
-      const closetBotSpecs = getDrawerBottomSpecs(mod.width, 'Melamina Cuerpo', undefined, thickness);
+      const closetBotSpecs = getDrawerBottomSpecs(
+        mod.width,
+        modDrawerInnerColor,
+        modDrawerInnerMat,
+        thickness,
+        data.drawerBottomMaterial
+      );
       parts.push({
         name: `Fondo Cajón ${modName}`,
         moduleId: mod.id,
@@ -415,20 +516,22 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         length: drawerBoxLength,
         width: closetBotSpecs.isDurolac ? drawerBoxOuterWidth : drawerFrontBackLength,
         thickness: closetBotSpecs.thicknessMm,
-        material: closetBotSpecs.isDurolac ? 'Durolac Blanco 3mm' : 'Melamina Fondo',
+        material: closetBotSpecs.isDurolac ? 'Durolac Blanco 3mm' : modDrawerInnerColor,
+        materialCategory: closetBotSpecs.isDurolac ? 'backs' : 'structure',
+        isHpl: false,
         edgeL1: false, edgeL2: false, edgeW1: false, edgeW2: false,
         notes: closetBotSpecs.notes
       });
     }
 
-    // 6. Puertas (Doors - Máx 600mm por hoja)
+    // 6. Puertas (Doors - Máx 600mm por hoja, altura alineada con Closet.tsx:850-851)
     if (mod.doors) {
-      const isInnerDrawer = mod.innerDrawers;
+      const isInnerDrawer = mod.innerDrawers !== false;
       const doorCount = Math.max(1, Math.ceil(mod.width / 60));
       const totalGap = (doorCount - 1) * 0.3 + 0.3;
       const doorW = (mod.width - totalGap) / doorCount;
-      const totalDrawersHeight = (mod.drawers > 0 && !isInnerDrawer) ? mod.drawers * 27 : 0; 
-      const doorHeight = height - totalDrawersHeight - (showTopWall ? thickness : 0);
+      const totalDrawersHeight = (mod.drawers > 0 && !isInnerDrawer) ? mod.drawers * 27 : 0;
+      const doorHeight = height - totalDrawersHeight;
 
       parts.push({
         name: `Puerta ${modName}`,
@@ -438,16 +541,17 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         length: doorHeight * 10 - 3,
         width: Number((doorW * 10).toFixed(1)),
         thickness: thickness * 10,
-        material: 'Melamina Frente',
+        material: modDoorColor,
+        materialCategory: 'doors',
+        isHpl: modDoorIsHpl,
         edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
         notes: doorHeight * 10 > 2000 ? 'Tapacanto perimetral (Requiere enderezador/tensor)' : 'Tapacanto perimetral',
-        grainDirection: mod.overrides?.grainDirection || 'vertical'
+        grainDirection: mod.overrides?.grainElements?.['door-0'] || mod.overrides?.grainDirection || 'vertical'
       });
     }
 
     // 7. Zócalos (Socle)
     if (data.showSocle) {
-      // Zócalo frontal y trasero por cada módulo (ancho interior)
       parts.push({
         name: `Zócalo Fr/Tr ${modName}`,
         moduleId: mod.id,
@@ -456,7 +560,9 @@ export function generatePartsList(data: ManufacturingData): Part[] {
         length: innerW * 10,
         width: 10 * 10, // 10cm baseOffset
         thickness: thickness * 10,
-        material: 'Melamina Zócalo',
+        material: modSocleColor,
+        materialCategory: 'structure',
+        isHpl: modSocleIsHpl,
         edgeL1: true, edgeL2: false, edgeW1: false, edgeW2: false,
         notes: 'Va a piso, tapacanto superior'
       });
@@ -487,10 +593,15 @@ export function generateEdgeBandingList(parts: Part[], edgeFronts = 2.0, edgeCab
 
     if (isRehauPart) {
       edgeRehau1mm += totalEdgeForPart;
-    } else if (part.material === 'Melamina Frente' || part.material === 'Melamina Frente Cajón') {
+    } else if (
+      part.materialCategory === 'doors' ||
+      part.materialCategory === 'cover' ||
+      part.material === 'Melamina Frente' ||
+      part.material === 'Melamina Frente Cajón'
+    ) {
       // Puertas y Frentes de Cajón usan tapacanto de frentes
       edge2mm += totalEdgeForPart;
-    } else if (part.material === 'Melamina Cuerpo' || part.material === 'Melamina Fondo' || part.material === 'Melamina Zócalo') {
+    } else if (part.material !== 'Tubo Metálico Ovalado' && totalEdgeForPart > 0) {
       // Gabinetes y Repisas usan tapacanto de cuerpo
       edge045mm += totalEdgeForPart;
     }
@@ -540,87 +651,182 @@ export function generateHardwareList(data: ManufacturingData) {
   let totalDoors = 0;
   let totalHinges = 0;
   let totalHangers = 0;
+  let totalHangerLengthMm = 0;
+  let totalShelves = 0;
+  const slidesByNL: Record<number, number> = {};
 
   data.modules.forEach(mod => {
+    const isInnerDrawer = Boolean(mod.doors && (mod.innerDrawers !== false));
     totalDrawers += mod.drawers;
+    if (mod.drawers > 0) {
+      const internalClearanceZ = isInnerDrawer ? (data.thickness * 10) + 15 : 0;
+      const innerDepthMm = (data.depth - (data.showBackWall ? 0.3 : 0)) * 10 - internalClearanceZ;
+      const nl = getNominalSlideLength(innerDepthMm);
+      slidesByNL[nl] = (slidesByNL[nl] || 0) + mod.drawers;
+    }
     if (mod.doors) {
-      const isInnerDrawer = mod.innerDrawers;
       const doorCount = Math.max(1, Math.ceil(mod.width / 60));
-      const totalDrawersHeight = (mod.drawers > 0 && !isInnerDrawer) ? mod.drawers * 27 : 0; 
-      const doorHeightMm = (data.height - totalDrawersHeight - (data.showTopWall ? data.thickness : 0)) * 10;
+      const totalDrawersHeight = (mod.drawers > 0 && !isInnerDrawer) ? mod.drawers * 27 : 0;
+      const doorHeightMm = (data.height - totalDrawersHeight) * 10;
       const hingesPerDoor = getHingesCountByHeight(doorHeightMm);
       totalHinges += doorCount * hingesPerDoor;
       totalDoors += doorCount;
     }
-    if (mod.hasHanger) totalHangers++;
+    if (mod.hasHanger) {
+      totalHangers++;
+      const innerW = mod.width - (data.showLeftWall ? data.thickness : 0) - (data.showRightWall ? data.thickness : 0);
+      totalHangerLengthMm += Math.max(0, innerW * 10 - 2);
+      if (mod.shelves > 0) totalShelves += Math.min(2, mod.shelves);
+    } else if (mod.shelves > 0) {
+      totalShelves += mod.shelves;
+    }
   });
 
   const hwSpec = HARDWARE_SPECS[data.drawerHardware || 'Provelcar'];
-  const innerDepthMm = (data.depth - (data.showBackWall ? 0.3 : 0)) * 10;
-  const nominalLength = getNominalSlideLength(innerDepthMm);
 
-  if (totalDrawers > 0) {
+  Object.entries(slidesByNL).forEach(([nlStr, qty]) => {
+    const nl = Number(nlStr);
     hardware.push({
       Especialidad: 'Quincallería',
-      Item: `${hwSpec.slideName} ${nominalLength}mm (NL)`,
-      Cantidad: totalDrawers,
+      Item: `${hwSpec.slideName} ${nl}mm (NL)`,
+      Cantidad: qty,
       Unidad: 'Pares',
       Ubicación: 'Cajones',
     });
-  }
+  });
 
   if (totalDoors > 0) {
     hardware.push({
       Especialidad: 'Quincallería',
-      Item: 'Bisagra Cazoleta 35mm (Cierre Suave)',
+      Item: data.drawerHardware === 'Hafele'
+        ? 'Bisagra Cazoleta Häfele Metalla 35mm (Cierre Suave)'
+        : 'Bisagra Cazoleta 35mm (Cierre Suave)',
       Cantidad: totalHinges,
       Unidad: 'Unidades',
       Ubicación: `Puertas (${totalDoors} hojas batientes, según criterio de altura)`,
     });
+    hardware.push({
+      Especialidad: 'Insumos',
+      Item: 'Tornillos Fijación Bisagras 3.5x16mm',
+      Cantidad: totalHinges * 4,
+      Unidad: 'Unidades',
+      Ubicación: 'Cazoletas y bases de montaje',
+    });
+  }
+
+  if (totalShelves > 0) {
+    hardware.push({
+      Especialidad: 'Quincallería',
+      Item: 'Soportes de Repisa Niquelados Ø5mm (Pitones)',
+      Cantidad: totalShelves * 4,
+      Unidad: 'Unidades',
+      Ubicación: `${totalShelves} repisas interiores`,
+    });
   }
 
   if (totalHangers > 0) {
+    const totalBars3m = Math.max(1, Math.ceil(totalHangerLengthMm / 3000));
     hardware.push({
       Especialidad: 'Quincallería',
-      Item: 'Soporte Lateral para Barra Ovalada',
+      Item: 'Barra Ovalada de Colgar Cromada (Tira 3m)',
+      Cantidad: totalBars3m,
+      Unidad: 'Tiras 3m',
+      Ubicación: `${totalHangers} barras (${(totalHangerLengthMm / 1000).toFixed(2)} m lineales)`,
+    });
+    hardware.push({
+      Especialidad: 'Quincallería',
+      Item: 'Soporte Lateral (Brida) para Barra Ovalada',
       Cantidad: totalHangers * 2,
       Unidad: 'Unidades',
       Ubicación: 'Barras de Colgar',
     });
   }
 
-  // Elementos generales de armado
-  const assemblyMethod = data.assemblyType || 'spax';
-  
+  if (data.showLegs && !data.showSocle && data.modules.length > 0) {
+    hardware.push({
+      Especialidad: 'Quincallería',
+      Item: 'Patas Regulables Clóset 100mm',
+      Cantidad: data.modules.length * 4,
+      Unidad: 'Unidades',
+      Ubicación: `Nivelación base (${data.modules.length} módulos)`,
+    });
+  }
+
+  // Elementos generales de armado (cascos)
+  const assemblyMethod = data.assemblyType || 'minifix';
+
   if (assemblyMethod === 'spax') {
     hardware.push({
       Especialidad: 'Insumos',
-      Item: 'Tornillo Soberbio / Spax 5x50mm',
-      Cantidad: data.modules.length * 30, // Estimación
+      Item: 'Tornillo Soberbio / Spax 4x50mm',
+      Cantidad: data.modules.length * 24,
       Unidad: 'Unidades',
       Ubicación: 'Estructura General',
     });
     hardware.push({
       Especialidad: 'Insumos',
       Item: 'Tapas Adhesivas p/Tornillos',
-      Cantidad: data.modules.length * 30,
+      Cantidad: data.modules.length * 24,
       Unidad: 'Unidades',
       Ubicación: 'Estructura General',
     });
-  } else if (assemblyMethod === 'minifix') {
+  } else {
     hardware.push({
       Especialidad: 'Quincallería',
       Item: 'Perno Minifix + Caja Excéntrica 15mm',
-      Cantidad: data.modules.length * 24, // Estimación
+      Cantidad: data.modules.length * 24,
       Unidad: 'Juegos',
       Ubicación: 'Estructura General (Uniones ocultas)',
     });
     hardware.push({
       Especialidad: 'Insumos',
       Item: 'Tarugo de Madera 8x30mm',
-      Cantidad: data.modules.length * 48, // Estimación
+      Cantidad: data.modules.length * 48,
       Unidad: 'Unidades',
       Ubicación: 'Estructura General (Guías)',
+    });
+    hardware.push({
+      Especialidad: 'Insumos',
+      Item: 'Tapas Embellecedoras para Minifix 15mm',
+      Cantidad: data.modules.length * 24,
+      Unidad: 'Unidades',
+      Ubicación: 'Ocultamiento cajas excéntricas',
+    });
+  }
+
+  // Fijaciones de cajas de cajón (respeta drawerAssemblyType)
+  if (totalDrawers > 0) {
+    const drawerAssembly = data.drawerAssemblyType || assemblyMethod;
+    if (drawerAssembly === 'minifix') {
+      hardware.push({
+        Especialidad: 'Quincallería',
+        Item: 'Perno Minifix + Caja Excéntrica 15mm (Cajones)',
+        Cantidad: totalDrawers * 8,
+        Unidad: 'Juegos',
+        Ubicación: `${totalDrawers} cajas de cajón (Armado Minifix)`,
+      });
+      hardware.push({
+        Especialidad: 'Insumos',
+        Item: 'Tarugo de Madera 8x30mm (Cajones)',
+        Cantidad: totalDrawers * 8,
+        Unidad: 'Unidades',
+        Ubicación: `${totalDrawers} cajas de cajón`,
+      });
+    } else {
+      hardware.push({
+        Especialidad: 'Insumos',
+        Item: 'Tornillo Spax 4x40mm (Armado Cajones)',
+        Cantidad: totalDrawers * 12,
+        Unidad: 'Unidades',
+        Ubicación: `${totalDrawers} cajas de cajón (Armado Spax)`,
+      });
+    }
+    hardware.push({
+      Especialidad: 'Insumos',
+      Item: 'Tornillo 4x30mm Fijación Frente Cajón',
+      Cantidad: totalDrawers * 4,
+      Unidad: 'Unidades',
+      Ubicación: `Fijación frentes exteriores (${totalDrawers} cajones)`,
     });
   }
 

@@ -3,13 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Configurator } from '../components/Configurator';
 import { Scene } from '../components/Scene';
 import { Blueprint } from '../components/Blueprint';
 import { ModuleContextMenu } from '../components/ModuleContextMenu';
 import { SaveProjectModal } from '../components/common/SaveProjectModal';
+import { buildClosetProjectData, restoreClosetProjectData } from '../utils/projectSnapshot';
+import { calculateClosetDualQuote } from '../utils/closetPricing';
 import { useStore } from '../store';
+import { useAdminStore } from '../store/adminStore';
 import { QRCodeSVG } from 'qrcode.react';
 import { ARView } from '../components/ARView';
 import { Save, Undo2, Redo2 } from 'lucide-react';
@@ -19,12 +22,44 @@ export function ClosetConfigurator({ onNavigate }: { onNavigate: () => void }) {
   const [qrUrl, setQrUrl] = useState('');
   const [isAR, setIsAR] = useState(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [saveModalReason, setSaveModalReason] = useState<'manual' | 'render_required' | 'unsaved_reminder'>('manual');
+  const [hasShownUnsavedReminder, setHasShownUnsavedReminder] = useState(false);
+  const [isNanoBananaModalOpen, setIsNanoBananaModalOpen] = useState(false);
+  const activeProjectId = useAdminStore((s) => s.activeProjectId);
+  const savedProjects = useAdminStore((s) => s.projects);
+  const isCurrentProjectSaved = Boolean(
+    activeProjectId && savedProjects.some((p) => p.id === activeProjectId && p.type === 'closet')
+  );
+  const isSaveModalOpenRef = useRef(isSaveModalOpen);
+  isSaveModalOpenRef.current = isSaveModalOpen;
   const loadDesign = useStore(state => state.loadDesign);
   const undo = useStore(state => state.undo);
   const redo = useStore(state => state.redo);
   const canUndo = useStore(state => state.canUndo);
   const canRedo = useStore(state => state.canRedo);
   const state = useStore();
+  const hasUnsavedClosetDesign = !isCurrentProjectSaved && state.modules.length > 0;
+
+  useEffect(() => {
+    if (!hasUnsavedClosetDesign || hasShownUnsavedReminder) return;
+    const timer = window.setTimeout(() => {
+      setHasShownUnsavedReminder(true);
+      if (!isSaveModalOpenRef.current) {
+        setSaveModalReason('unsaved_reminder');
+        setIsSaveModalOpen(true);
+      }
+    }, 2 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [hasUnsavedClosetDesign, hasShownUnsavedReminder]);
+
+  const handleOpenRenderAi = () => {
+    if (!isCurrentProjectSaved) {
+      setSaveModalReason('render_required');
+      setIsSaveModalOpen(true);
+      return;
+    }
+    setIsNanoBananaModalOpen(true);
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -49,7 +84,10 @@ export function ClosetConfigurator({ onNavigate }: { onNavigate: () => void }) {
     if (configStr) {
       try {
         const decoded = JSON.parse(atob(decodeURIComponent(configStr)));
-        loadDesign(decoded);
+        restoreClosetProjectData({
+          ...decoded,
+          structureColor: decoded.structureColor || decoded.color,
+        });
       } catch (e) {
         console.error("Failed to parse config from URL", e);
       }
@@ -154,7 +192,10 @@ export function ClosetConfigurator({ onNavigate }: { onNavigate: () => void }) {
             <span className="hidden sm:inline">Ver en </span>AR
           </button>
           <button
-            onClick={() => setIsSaveModalOpen(true)}
+            onClick={() => {
+              setSaveModalReason('manual');
+              setIsSaveModalOpen(true);
+            }}
             className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 bg-orange-600 hover:bg-orange-500 text-white rounded-lg transition-all text-xs font-bold uppercase tracking-wider shadow-md shadow-orange-600/20 cursor-pointer"
             title="Guardar diseño actual en el Backoffice"
           >
@@ -190,7 +231,12 @@ export function ClosetConfigurator({ onNavigate }: { onNavigate: () => void }) {
           <Scene />
           <ModuleContextMenu />
         </div>
-        <Configurator />
+        <Configurator
+          onRequestRender={handleOpenRenderAi}
+          externalRenderOpen={isNanoBananaModalOpen}
+          onCloseExternalRender={() => setIsNanoBananaModalOpen(false)}
+          renderProjectId={isCurrentProjectSaved && activeProjectId ? activeProjectId : undefined}
+        />
       </main>
 
       <footer className="h-12 bg-black flex items-center px-8 border-t border-white/5 justify-between z-20 relative">
@@ -204,27 +250,55 @@ export function ClosetConfigurator({ onNavigate }: { onNavigate: () => void }) {
       </footer>
 
       {/* Modal Guardar Proyecto */}
-      <SaveProjectModal
-        isOpen={isSaveModalOpen}
-        onClose={() => setIsSaveModalOpen(false)}
-        projectType="closet"
-        defaultName="Proyecto Clóset Arquify"
-        estimatedCost={1800000}
-        projectData={{
-          height: state.height,
-          depth: state.depth,
-          thickness: state.thickness,
-          structureColor: state.structureColor,
-          doorColor: state.doorColor,
-          backColor: state.backColor,
-          modules: state.modules,
-          showSocle: state.showSocle,
-          showLegs: state.showLegs,
-        }}
-        onSaved={(id) => {
-          console.log('Proyecto de clóset guardado con ID:', id);
-        }}
-      />
+      {isSaveModalOpen && (() => {
+        const closetQuote = calculateClosetDualQuote();
+        return (
+          <SaveProjectModal
+            isOpen={isSaveModalOpen}
+            onClose={() => {
+              setIsSaveModalOpen(false);
+              setSaveModalReason('manual');
+            }}
+            projectType="closet"
+            defaultName="Proyecto Clóset Arquify"
+            estimatedCost={closetQuote.totalB2BBrutoClp}
+            projectData={{
+              ...buildClosetProjectData(),
+              netPanelsAreaM2: closetQuote.netPanelsAreaM2,
+              totalSheets: closetQuote.boardCountEstimated,
+              materialCostClp: closetQuote.subtotalMaterialsClp,
+              hardwareCostClp: closetQuote.subtotalHardwareClp,
+            }}
+            contextNotice={
+              saveModalReason === 'render_required'
+                ? {
+                    variant: 'render',
+                    title: 'Guarda tu proyecto antes de crear un Render AI',
+                    message: 'Al guardar primero tu proyecto, todos los renders que generes se guardarán ordenadamente dentro de su carpeta.',
+                  }
+                : saveModalReason === 'unsaved_reminder'
+                  ? {
+                      variant: 'reminder',
+                      title: 'Recomendación: guarda tu proyecto',
+                      message: 'Llevas 2 minutos diseñando sin guardar. Te recomendamos guardar tu avance ahora para proteger tu trabajo y organizar tus renders.',
+                    }
+                  : null
+            }
+            onContinueToRender={
+              saveModalReason === 'render_required'
+                ? () => {
+                    setIsSaveModalOpen(false);
+                    setSaveModalReason('manual');
+                    setIsNanoBananaModalOpen(true);
+                  }
+                : undefined
+            }
+            onSaved={(id) => {
+              console.log('Proyecto de clóset guardado con ID:', id);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

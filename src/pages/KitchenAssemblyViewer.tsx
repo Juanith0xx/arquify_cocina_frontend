@@ -240,11 +240,19 @@ export function KitchenAssemblyViewer({
           drawerInnerColor: data.materials.drawerInnerColor || '#FFFFFF',
           shelfMaterial: data.materials.shelfMaterial || 'melamina',
           shelfColor: data.materials.shelfColor || '#FFFFFF',
+          ...(data.materials.socleMaterial ? { socleMaterial: data.materials.socleMaterial } : {}),
+          ...(data.materials.socleColor ? { socleColor: data.materials.socleColor } : {}),
           backColor: data.materials.backColor || '#FFFFFF',
           backMaterial: data.materials.backMaterial,
           backThickness: data.materials.backThickness,
           drawerBottomMaterial: data.materials.drawerBottomMaterial,
           hplBalancer: Boolean(data.materials.hplBalancer),
+          ...(typeof data.materials.edgeBandingThicknessCabinets === 'number'
+            ? { edgeBandingThicknessCabinets: data.materials.edgeBandingThicknessCabinets }
+            : {}),
+          ...(typeof data.materials.edgeBandingThicknessFronts === 'number'
+            ? { edgeBandingThicknessFronts: data.materials.edgeBandingThicknessFronts }
+            : {}),
           drawerHardware: data.materials.drawerHardware || 'Provelcar',
           assemblyType: data.materials.assemblyType || 'minifix',
           drawerAssemblyType: data.materials.drawerAssemblyType || 'spax',
@@ -268,6 +276,9 @@ export function KitchenAssemblyViewer({
           ...(data.kitchen.architecturalElements ? { architecturalElements: data.kitchen.architecturalElements } : {}),
           ...(data.kitchen.countertopConfig ? { countertopConfig: data.kitchen.countertopConfig } : {}),
           ...(data.kitchen.islandBackConfig ? { islandBackConfig: data.kitchen.islandBackConfig } : {}),
+          ...(Array.isArray(data.kitchen.auxiliaryCountertops)
+            ? { auxiliaryCountertops: data.kitchen.auxiliaryCountertops }
+            : {}),
           golaSystem: data.kitchen.golaSystem || 'none',
           ...(data.kitchen.handleConfig ? { handleConfig: data.kitchen.handleConfig } : {}),
           showSocle: data.kitchen.showSocle ?? true,

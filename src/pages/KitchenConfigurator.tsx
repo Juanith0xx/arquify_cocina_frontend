@@ -37,6 +37,8 @@ import { CountertopConfigModal } from '../components/kitchen/CountertopConfigMod
 import { GolaRegruesoIncompatibilityModal } from '../components/kitchen/GolaRegruesoIncompatibilityModal';
 import { AuxCountertopIslandFlushModal } from '../components/kitchen/AuxCountertopIslandFlushModal';
 import { KitchenB2BQuoteModal } from '../components/kitchen/KitchenB2BQuoteModal';
+import { QuoteServiceEditorPopover } from '../components/kitchen/QuoteServiceEditorPopover';
+import { PURCHASE_SERVICE_MODE_META } from '../types/purchaseQuote';
 import { ExportBimModal } from '../components/kitchen/ExportBimModal';
 import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
 import { calculatePolygonArea } from '../utils/roomGeometry';
@@ -50,6 +52,7 @@ import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
 import { AdminBackofficeModal } from '../components/admin/AdminBackofficeModal';
 import { exportKitchenCommercialPdf } from '../utils/kitchenCommercialPdfGenerator';
 import { calculateKitchenDualQuote } from '../utils/kitchenB2BPricing';
+import { buildKitchenProjectData } from '../utils/projectSnapshot';
 import { HANDLE_CATALOG, FINISH_LABELS, FINISH_HEX, HandleModelId, HandleFinish } from '../types/handle';
 import { getAccessoryDimensionBoundsMm } from '../types/accessories';
 
@@ -138,7 +141,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
   const isLight = theme === 'light';
 
-  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, auxiliaryCountertops, activeAuxCountertopId, addAuxiliaryCountertop, removeAuxiliaryCountertop, setActiveAuxCountertopId, mepPoints, handleConfig, undo, redo, canUndo, canRedo, multiSelectMode, selectedCabinetIds, setMultiSelectMode, toggleCabinetSelection, setSelectedCabinetIds, clearMultiSelection, updateCabinetsBatch, removeCabinetsBatch } = useKitchenStore();
+  const { viewMode, setViewMode, toolMode, setToolMode, cabinets, addCabinet, activeCabinetId, updateCabinet, removeCabinet, setActiveCabinet, applyGlobalTexture, showSocle, setShowSocle, socleFinish, setSocleFinish, socleHeight, setSocleHeight, roomConfig, setRoomPlannerOpen, walls, architecturalElements, activeArchElementId, addArchitecturalElement, updateArchitecturalElement, removeArchitecturalElement, setActiveArchElement, activeWallId, updateWall, removeWall, setActiveWall, golaSystem, setGolaSystem, countertopConfig, setCountertopConfig, qstoneCatalog, islandBackConfig, setIslandBackConfig, auxiliaryCountertops, activeAuxCountertopId, addAuxiliaryCountertop, removeAuxiliaryCountertop, setActiveAuxCountertopId, mepPoints, handleConfig, spaceDecoration, undo, redo, canUndo, canRedo, multiSelectMode, selectedCabinetIds, setMultiSelectMode, toggleCabinetSelection, setSelectedCabinetIds, clearMultiSelection, updateCabinetsBatch, removeCabinetsBatch } = useKitchenStore();
 
   const [isBackofficeOpen, setIsBackofficeOpen] = useState(false);
   const [backofficeInitialTab, setBackofficeInitialTab] = useState<AiBackofficeTab | undefined>(undefined);
@@ -148,14 +151,40 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const liveSaleMarginFurniturePercent = useAdminStore((state) => state.liveSaleMarginFurniturePercent);
   const liveSaleMarginCountertopPercent = useAdminStore((state) => state.liveSaleMarginCountertopPercent);
   const differentiateMargins = useAdminStore((state) => state.differentiateMargins);
+  const quoteServiceConfig = useAdminStore((state) => state.quoteServiceConfig);
+  const manufacturingRates = useAdminStore((state) => state.manufacturingRates);
+  const liveSupplies = useAdminStore((state) => state.supplies);
+  const liveTextures = useAdminStore((state) => state.textures);
+  const liveCurrentUserRole = useAdminStore((state) => state.currentUser?.role);
+  const liveSupabaseRole = useSupabaseAuthStore((state) => state.user?.role);
+  const isLiveFreeUser = (liveCurrentUserRole || liveSupabaseRole || 'designer') === 'free_user';
+  const liveThickness = useStore((s) => s.thickness);
+  const liveStructColor = useStore((s) => s.structureColor);
+  const liveStructMat = useStore((s) => s.structureMaterial);
+  const liveDoorColor = useStore((s) => s.doorColor);
+  const liveDoorMat = useStore((s) => s.doorMaterial);
+  const liveDrawerFrontColor = useStore((s) => s.drawerFrontColor);
+  const liveDrawerFrontMat = useStore((s) => s.drawerFrontMaterial);
+  const liveBackMat = useStore((s) => s.backMaterial);
+  const liveBackThick = useStore((s) => s.backThickness);
+  const liveHplBalancer = useStore((s) => s.hplBalancer);
+  const liveAssembly = useStore((s) => s.assemblyType);
+  const liveDrawerAssembly = useStore((s) => s.drawerAssemblyType);
+  const liveDrawerHw = useStore((s) => s.drawerHardware);
+  const liveEdgeCab = useStore((s) => s.edgeBandingThicknessCabinets);
+  const liveEdgeFront = useStore((s) => s.edgeBandingThicknessFronts);
 
   // Cálculo reactivo en vivo del costo de fabricación o valor de venta al cliente (unificado para el cliente)
   const livePriceQuote = useMemo(() => {
-    if (livePriceDisplayMode === 'none') return null;
+    const effectiveDisplayMode = isLiveFreeUser ? 'sale' : livePriceDisplayMode;
+    if (effectiveDisplayMode === 'none') return null;
+    const shortModeLabel =
+      PURCHASE_SERVICE_MODE_META[quoteServiceConfig.serviceMode]?.shortLabel || 'Cotización';
     if (!cabinets || cabinets.length === 0) {
       return {
         formatted: '$0',
-        mode: livePriceDisplayMode,
+        mode: effectiveDisplayMode,
+        shortModeLabel,
       };
     }
     const marginFurniture = differentiateMargins
@@ -165,28 +194,70 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       ? liveSaleMarginCountertopPercent
       : liveSaleMarginPercent;
 
-    const quote = calculateKitchenDualQuote(marginFurniture, 0, cabinets, marginCountertop);
-    if (livePriceDisplayMode === 'cost') {
+    const quote = calculateKitchenDualQuote(
+      marginFurniture,
+      0,
+      cabinets,
+      marginCountertop,
+      quoteServiceConfig
+    );
+    if (isLiveFreeUser) {
       return {
-        formatted: `$${(quote.totalB2BBrutoClp || 0).toLocaleString('es-CL')}`,
+        formatted: `$${(quote.freeUserTotalBrutoClp || 0).toLocaleString('es-CL')}`,
+        mode: 'sale' as const,
+        shortModeLabel,
+      };
+    }
+    if (effectiveDisplayMode === 'cost') {
+      return {
+        formatted: `$${(quote.proUserTotalBrutoClp || 0).toLocaleString('es-CL')}`,
         mode: 'cost' as const,
+        shortModeLabel,
       };
     }
     return {
       formatted: `$${(quote.totalPvpBrutoClp || 0).toLocaleString('es-CL')}`,
       mode: 'sale' as const,
+      shortModeLabel,
     };
   }, [
+    isLiveFreeUser,
     livePriceDisplayMode,
     liveSaleMarginPercent,
     liveSaleMarginFurniturePercent,
     liveSaleMarginCountertopPercent,
     differentiateMargins,
+    quoteServiceConfig,
+    manufacturingRates,
+    liveSupplies,
+    liveTextures,
     cabinets,
     countertopConfig,
     auxiliaryCountertops,
     roomConfig,
     walls,
+    golaSystem,
+    showSocle,
+    socleFinish,
+    socleHeight,
+    handleConfig,
+    islandBackConfig,
+    spaceDecoration,
+    liveThickness,
+    liveStructColor,
+    liveStructMat,
+    liveDoorColor,
+    liveDoorMat,
+    liveDrawerFrontColor,
+    liveDrawerFrontMat,
+    liveBackMat,
+    liveBackThick,
+    liveHplBalancer,
+    liveAssembly,
+    liveDrawerAssembly,
+    liveDrawerHw,
+    liveEdgeCab,
+    liveEdgeFront,
   ]);
 
   useEffect(() => {
@@ -373,11 +444,45 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   };
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [saveModalReason, setSaveModalReason] = useState<'manual' | 'render_required' | 'unsaved_reminder'>('manual');
+  const [hasShownUnsavedReminder, setHasShownUnsavedReminder] = useState(false);
+  const activeProjectId = useAdminStore((state) => state.activeProjectId);
+  const savedProjects = useAdminStore((state) => state.projects);
+  const isCurrentProjectSaved = Boolean(
+    activeProjectId && savedProjects.some((p) => p.id === activeProjectId && p.type === 'kitchen')
+  );
+  const isSaveModalOpenRef = React.useRef(isSaveModalOpen);
+  isSaveModalOpenRef.current = isSaveModalOpen;
+  const hasUnsavedKitchenDesign =
+    !isCurrentProjectSaved && (cabinets.length > 0 || architecturalElements.length > 0);
   const [isCountertopModalOpen, setIsCountertopModalOpen] = useState(false);
   const [isB2BQuoteOpen, setIsB2BQuoteOpen] = useState(false);
+  const [isQuoteEditorOpen, setIsQuoteEditorOpen] = useState(false);
   const [isBimModalOpen, setIsBimModalOpen] = useState(false);
   const [isArModalOpen, setIsArModalOpen] = useState(false);
   const [isNanoBananaModalOpen, setIsNanoBananaModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!hasUnsavedKitchenDesign || hasShownUnsavedReminder) return;
+    const timer = window.setTimeout(() => {
+      setHasShownUnsavedReminder(true);
+      if (!isSaveModalOpenRef.current) {
+        setSaveModalReason('unsaved_reminder');
+        setIsSaveModalOpen(true);
+      }
+    }, 2 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [hasUnsavedKitchenDesign, hasShownUnsavedReminder]);
+
+  const openRenderOrPromptSave = () => {
+    if (!isCurrentProjectSaved) {
+      setSaveModalReason('render_required');
+      setIsSaveModalOpen(true);
+      return false;
+    }
+    setIsNanoBananaModalOpen(true);
+    return true;
+  };
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
   const [aiChatResetKey, setAiChatResetKey] = useState(0);
   const [isStudioRenderModalOpen, setIsStudioRenderModalOpen] = useState(false);
@@ -541,10 +646,34 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         console.warn('No se pudo capturar imagen del canvas 3D:', e);
       }
 
+      const marginFurniture = differentiateMargins
+        ? liveSaleMarginFurniturePercent
+        : liveSaleMarginPercent;
+      const marginCountertop = differentiateMargins
+        ? liveSaleMarginCountertopPercent
+        : liveSaleMarginPercent;
+      const activeDualQuote = calculateKitchenDualQuote(
+        marginFurniture,
+        0,
+        cabinets,
+        marginCountertop,
+        quoteServiceConfig
+      );
+      const pdfEstimatedNetoClp = isFreeUser
+        ? activeDualQuote.freeUserTotalNetoClp
+        : activeDualQuote.totalPvpNetoClp;
+
       exportKitchenCommercialPdf({
         projectName: 'Proyecto Cocina Integral 3D',
         cabinets,
-        state,
+        state: {
+          ...state,
+          showSocle,
+          socleFinish,
+          socleHeight,
+          golaSystem,
+          handleConfig,
+        },
         countertopConfig,
         qstoneCatalog,
         userInfo: {
@@ -552,11 +681,33 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           email: currentUser?.email,
           phone: currentUser?.phone,
           rubro: currentUser?.rubro,
-          city: currentUser?.city,
-          commune: currentUser?.commune,
+          city: quoteServiceConfig.city || currentUser?.city,
+          commune: quoteServiceConfig.commune || currentUser?.commune,
           address: currentUser?.address,
         },
         screenshotUrl,
+        estimatedTotalClp: pdfEstimatedNetoClp,
+        serviceDetails: {
+          serviceModeLabel: activeDualQuote.serviceModeLabel,
+          region: quoteServiceConfig.region,
+          city: quoteServiceConfig.city,
+          commune: quoteServiceConfig.commune,
+          propertyTypeLabel:
+            quoteServiceConfig.propertyType === 'building' ? 'Edificio' : 'Casa',
+          buildingAccessLabel:
+            quoteServiceConfig.propertyType === 'building'
+              ? quoteServiceConfig.buildingAccess === 'stairs'
+                ? `Escalera · Piso ${quoteServiceConfig.buildingFloor || 2}`
+                : `Ascensor · Piso ${quoteServiceConfig.buildingFloor || 2}`
+              : 'Acceso directo',
+          includeSiteMeasurement:
+            quoteServiceConfig.serviceMode === 'fabricated_and_installed' &&
+            quoteServiceConfig.includeSiteMeasurement,
+          subtotalPreAssemblyClp: activeDualQuote.subtotalPreAssemblyClp,
+          subtotalInstallationClp: activeDualQuote.subtotalInstallationClp,
+          subtotalAccessSurchargeClp: activeDualQuote.subtotalAccessSurchargeClp,
+          subtotalSiteMeasurementClp: activeDualQuote.subtotalSiteMeasurementClp,
+        },
       });
     } catch (err) {
       console.error('Error al generar cotización comercial directa:', err);
@@ -764,8 +915,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               break;
             case 'nano_banana':
               useStore.getState().setIsPrinting(false);
-              setIsNanoBananaModalOpen(true);
-              applied.push('Abierto Render AI');
+              if (openRenderOrPromptSave()) {
+                applied.push('Abierto Render AI');
+              } else {
+                applied.push('Solicitado guardar proyecto antes de abrir Render AI');
+              }
               break;
             case 'studio_render':
               useStore.getState().setIsPrinting(false);
@@ -773,6 +927,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               applied.push('Abierto Render de Estudio 3D');
               break;
             case 'save_project':
+              setSaveModalReason('manual');
               setIsSaveModalOpen(true);
               applied.push('Abierta ventana Guardar Proyecto');
               break;
@@ -1273,7 +1428,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       <ResetConfirmModal
         isOpen={isResetModalOpen}
         onClose={() => setIsResetModalOpen(false)}
-        onConfirmReset={() => setAiChatResetKey((prev) => prev + 1)}
+        onConfirmReset={() => {
+          setAiChatResetKey((prev) => prev + 1);
+          useAdminStore.getState().setActiveProjectId(null);
+          setHasShownUnsavedReminder(false);
+        }}
       />
 
       <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b lg:border lg:absolute lg:top-2 xl:top-2.5 2xl:top-3 lg:inset-x-2 xl:inset-x-2.5 2xl:inset-x-3 lg:rounded-2xl lg:px-2.5 xl:px-3 2xl:px-4 lg:py-1.5 2xl:py-2 backdrop-blur-xl z-30 transition-all shrink-0 ${
@@ -1325,7 +1484,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           {livePriceQuote && (
             <button
               type="button"
-              onClick={() => setIsBackofficeOpen(true)}
+              onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
               className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-full border text-[10.5px] 2xl:text-[11px] font-semibold transition-all cursor-pointer select-none animate-in fade-in duration-150 ${
                 livePriceQuote.mode === 'cost'
                   ? isLight
@@ -1529,7 +1688,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 onClick={() => {
                   if (activeCabinetId) setActiveCabinet(null);
                   if (activeArchElementId) setActiveArchElement(null);
-                  setIsNanoBananaModalOpen((prev) => !prev);
+                  if (isNanoBananaModalOpen) {
+                    setIsNanoBananaModalOpen(false);
+                  } else {
+                    openRenderOrPromptSave();
+                  }
                 }}
                 className={`flex items-center gap-1 2xl:gap-1.5 px-1 2xl:px-1.5 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isLight ? 'text-slate-700 hover:text-slate-950' : 'text-slate-200 hover:text-white'
@@ -1695,7 +1858,10 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
           {/* Botón Primario Naranja: Guardar */}
           <button
-            onClick={() => setIsSaveModalOpen(true)}
+            onClick={() => {
+              setSaveModalReason('manual');
+              setIsSaveModalOpen(true);
+            }}
             className="flex items-center gap-1.5 px-3 2xl:px-4 py-1 2xl:py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl transition-all text-[11px] 2xl:text-xs font-semibold shadow-sm shadow-orange-500/25 cursor-pointer whitespace-nowrap"
             title="Guardar diseño actual en el Backoffice"
           >
@@ -1928,7 +2094,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </button>
 
             <button
-              onClick={() => { setIsMobileMenuOpen(false); setIsSaveModalOpen(true); }}
+              onClick={() => { setIsMobileMenuOpen(false); setSaveModalReason('manual'); setIsSaveModalOpen(true); }}
               className="flex items-center gap-3 p-3 rounded-xl bg-orange-600 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               <Save size={16} />
@@ -2513,6 +2679,17 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   <span>Cubiertas</span>
                 </button>
                 <button
+                  onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
+                  className={`flex-1 py-2 px-2 border font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 cursor-pointer ${
+                    isQuoteEditorOpen
+                      ? isLight ? 'bg-orange-500/15 border-orange-400 text-orange-700' : 'bg-orange-500/25 border-orange-500 text-orange-300'
+                      : isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-white/5 border-white/10 text-slate-200'
+                  }`}
+                >
+                  <DollarSign size={13} className="text-orange-500" />
+                  <span>Cotizar</span>
+                </button>
+                <button
                   onClick={() => globalState.setIsPrinting(true)}
                   className="flex-[1.3] py-2 px-2 bg-orange-500 hover:bg-orange-600 text-white font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                 >
@@ -2884,6 +3061,32 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 </button>
 
                 <div className={`h-4 w-px mx-0.5 2xl:mx-1 ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
+
+                {/* 5.5 Editor de Cotización y Modalidad de Compra */}
+                <button
+                  type="button"
+                  onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
+                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                    isQuoteEditorOpen
+                      ? isLight
+                        ? 'bg-orange-500/15 text-orange-700 font-semibold ring-1 ring-orange-400/50'
+                        : 'bg-orange-500/25 text-orange-300 font-semibold ring-1 ring-orange-500/50'
+                      : isLight
+                        ? 'text-slate-700 hover:text-orange-700 hover:bg-orange-500/10'
+                        : 'text-slate-200 hover:text-orange-300 hover:bg-orange-500/15'
+                  }`}
+                  title="Editar modalidad de compra (Cortado, Fabricado, Instalado), ubicación y cotización"
+                >
+                  <DollarSign size={14} className="text-orange-500" />
+                  <span>Cotización</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold leading-none ${
+                      isLight ? 'bg-orange-500/15 text-orange-700' : 'bg-orange-500/25 text-orange-300'
+                    }`}
+                  >
+                    {PURCHASE_SERVICE_MODE_META[quoteServiceConfig.serviceMode]?.shortLabel || 'Servicio'}
+                  </span>
+                </button>
 
                 {/* 6. Planos y Despiece */}
                 <button
@@ -4709,25 +4912,50 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
    </main>
 
    {/* Modal Guardar Proyecto */}
-   <SaveProjectModal
-     isOpen={isSaveModalOpen}
-     onClose={() => setIsSaveModalOpen(false)}
-     projectType="kitchen"
-     defaultName="Proyecto Cocina Arquify"
-     estimatedCost={calculateKitchenDualQuote().totalB2BBrutoClp || 1800000}
-     projectData={{
-       cabinets,
-       roomConfig,
-       showSocle,
-       structureColor: globalState.structureColor,
-       doorColor: globalState.doorColor,
-       thickness: globalState.thickness,
-       auxiliaryCountertops,
-     }}
-     onSaved={(id) => {
-       console.log('Proyecto de cocina guardado con ID:', id);
-     }}
-   />
+   {isSaveModalOpen && (() => {
+     const saveQuote = calculateKitchenDualQuote();
+     return (
+       <SaveProjectModal
+         isOpen={isSaveModalOpen}
+         isLight={isLight}
+         onClose={() => {
+           setIsSaveModalOpen(false);
+           setSaveModalReason('manual');
+         }}
+         projectType="kitchen"
+         defaultName="Proyecto Cocina Arquify"
+         estimatedCost={saveQuote.totalB2BBrutoClp || 1800000}
+         projectData={buildKitchenProjectData(saveQuote)}
+         contextNotice={
+           saveModalReason === 'render_required'
+             ? {
+                 variant: 'render',
+                 title: 'Guarda tu proyecto antes de crear un Render AI',
+                 message: 'Al guardar primero tu proyecto, todos los renders que generes se guardarán ordenadamente dentro de su carpeta.',
+               }
+             : saveModalReason === 'unsaved_reminder'
+               ? {
+                   variant: 'reminder',
+                   title: 'Recomendación: guarda tu proyecto',
+                   message: 'Llevas 2 minutos diseñando sin guardar. Te recomendamos guardar tu avance ahora para proteger tu trabajo y organizar tus renders.',
+                 }
+               : null
+         }
+         onContinueToRender={
+           saveModalReason === 'render_required'
+             ? () => {
+                 setIsSaveModalOpen(false);
+                 setSaveModalReason('manual');
+                 setIsNanoBananaModalOpen(true);
+               }
+             : undefined
+         }
+         onSaved={(id) => {
+           console.log('Proyecto de cocina guardado con ID:', id);
+         }}
+       />
+     );
+   })()}
 
    {/* Modal Cubiertas Qstone */}
    <CountertopConfigModal
@@ -4746,6 +4974,17 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
        setIsRightSidebarCollapsed(false);
        setRightTab('module');
      }}
+   />
+
+   {/* Editor de Cotización y Modalidad de Compra (Dock Inferior) */}
+   <QuoteServiceEditorPopover
+     isOpen={isQuoteEditorOpen}
+     onClose={() => setIsQuoteEditorOpen(false)}
+     isLight={isLight}
+     isFreeUser={isFreeUser}
+     canAccessIndustrialOutputs={canAccessIndustrialOutputs}
+     onDownloadCommercialPdf={handleDirectCommercialPdfDownload}
+     onOpenB2BModal={() => setIsB2BQuoteOpen(true)}
    />
 
    {/* Modal Cotización Comercial Dual B2B (Fábrica vs Cliente PVP) */}
@@ -4773,6 +5012,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
      isOpen={isNanoBananaModalOpen}
      onClose={() => setIsNanoBananaModalOpen(false)}
      isLight={isLight}
+     projectId={isCurrentProjectSaved && activeProjectId ? activeProjectId : undefined}
    />
 
    {/* Panel Flotante de Chat Diseñador de Cocinas IA (Exclusivo Usuarios de Pago) */}

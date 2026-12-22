@@ -4,6 +4,7 @@ import { ProjectItem } from '../store/adminStore';
 import { useStore } from '../store';
 import { renderArquifyPdfLogo } from './pdfLogo';
 import { getFriendlyColorName } from './colorNames';
+import { calculateClosetDualQuote } from './closetPricing';
 import { isHplFinish } from './kitchenManufacturing';
 
 function normalizeThicknessMm(raw?: number): number {
@@ -185,6 +186,12 @@ function renderClosetPdf(doc: jsPDF, project: ProjectItem, startY: number) {
   const thicknessMm = normalizeThicknessMm(d.thickness);
   const customTextures = getAvailableCustomTextures(d);
 
+  const computedClosetQuote = modules.length > 0 ? calculateClosetDualQuote(d) : null;
+  const resolvedCostClp =
+    (project.totalCostEstimateClp && project.totalCostEstimateClp > 0)
+      ? project.totalCostEstimateClp
+      : (computedClosetQuote?.totalB2BBrutoClp || 0);
+
   autoTable(doc, {
     startY: startY,
     head: [['Especificación Clóset', 'Valor']],
@@ -192,10 +199,12 @@ function renderClosetPdf(doc: jsPDF, project: ProjectItem, startY: number) {
       ['Altura Total', `${d.height || 240} cm`],
       ['Profundidad', `${d.depth || 60} cm`],
       ['Espesor de Placas', `${thicknessMm} mm`],
+      ['Trasera / Fondo', `${d.backThickness || 3} mm (${d.backMaterial || 'Durolac'})`],
       ['Cantidad de Cuerpos / Módulos', `${modules.length} cuerpos`],
       ['Color Estructura', getFriendlyColorName(d.structureColor || '#FFFFFF', customTextures)],
       ['Color Frentes / Puertas', getFriendlyColorName(d.doorColor || '#F8F9FA', customTextures)],
-      ['Presupuesto Estimado CLP', `$${(project.totalCostEstimateClp || 1800000).toLocaleString('es-CL')}`],
+      ['Sistema de Armado / Herrajes', `${d.assemblyType === 'spax' ? 'Spax' : 'Minifix'} · Correderas ${d.drawerHardware || 'Provelcar'}`],
+      ['Presupuesto Estimado CLP (IVA incl.)', `$${resolvedCostClp.toLocaleString('es-CL')}`],
     ],
     theme: 'grid',
     headStyles: { fillColor: [24, 24, 27], textColor: [255, 255, 255], fontStyle: 'bold' },
