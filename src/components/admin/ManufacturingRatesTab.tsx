@@ -12,15 +12,35 @@ import {
   Calculator, 
   ShieldCheck, 
   Info,
-  Sparkles
+  Sparkles,
+  Scissors
 } from 'lucide-react';
-import { useAdminStore } from '../../store/adminStore';
+import {
+  useAdminStore,
+  DEFAULT_MANUFACTURING_RATES,
+  EdgeBandingThicknessKey,
+  EdgeBandingServiceRatesByThickness,
+} from '../../store/adminStore';
+
+const EDGE_BANDING_THICKNESS_OPTIONS: Array<{ key: EdgeBandingThicknessKey; label: string }> = [
+  { key: '0.5', label: '0.5 mm' },
+  { key: '1.0', label: '1.0 mm' },
+  { key: '1.5', label: '1.5 mm' },
+  { key: '2.0', label: '2.0 mm' },
+];
 
 export function ManufacturingRatesTab() {
   const { manufacturingRates, updateManufacturingRates, resetManufacturingRates, themeMode } = useAdminStore();
   const isLight = themeMode === 'light';
 
   const [pricePerM2, setPricePerM2] = useState(manufacturingRates.manufacturingPricePerM2);
+  const [panelCutPricePerBoard, setPanelCutPricePerBoard] = useState(
+    manufacturingRates.panelCutPricePerBoard ?? DEFAULT_MANUFACTURING_RATES.panelCutPricePerBoard
+  );
+  const [edgeBandingServiceRates, setEdgeBandingServiceRates] = useState<EdgeBandingServiceRatesByThickness>({
+    ...DEFAULT_MANUFACTURING_RATES.edgeBandingServicePriceByThickness,
+    ...(manufacturingRates.edgeBandingServicePriceByThickness || {}),
+  });
   const [preAssemblyPrice, setPreAssemblyPrice] = useState(manufacturingRates.preAssemblyPricePerCabinet);
   const [enablePreAssembly, setEnablePreAssembly] = useState(manufacturingRates.enablePreAssembly);
   const [minifixPrice, setMinifixPrice] = useState(manufacturingRates.minifixMachiningPrice);
@@ -46,6 +66,13 @@ export function ManufacturingRatesTab() {
   const handleSave = () => {
     updateManufacturingRates({
       manufacturingPricePerM2: Number(pricePerM2),
+      panelCutPricePerBoard: Math.max(0, Number(panelCutPricePerBoard) || 0),
+      edgeBandingServicePriceByThickness: {
+        '0.5': Math.max(0, Number(edgeBandingServiceRates['0.5']) || 0),
+        '1.0': Math.max(0, Number(edgeBandingServiceRates['1.0']) || 0),
+        '1.5': Math.max(0, Number(edgeBandingServiceRates['1.5']) || 0),
+        '2.0': Math.max(0, Number(edgeBandingServiceRates['2.0']) || 0),
+      },
       preAssemblyPricePerCabinet: Number(preAssemblyPrice),
       enablePreAssembly: Boolean(enablePreAssembly),
       minifixMachiningPrice: Number(minifixPrice),
@@ -65,6 +92,8 @@ export function ManufacturingRatesTab() {
       resetManufacturingRates();
       const def = useAdminStore.getState().manufacturingRates;
       setPricePerM2(def.manufacturingPricePerM2);
+      setPanelCutPricePerBoard(def.panelCutPricePerBoard);
+      setEdgeBandingServiceRates({ ...def.edgeBandingServicePriceByThickness });
       setPreAssemblyPrice(def.preAssemblyPricePerCabinet);
       setEnablePreAssembly(def.enablePreAssembly);
       setMinifixPrice(def.minifixMachiningPrice);
@@ -83,6 +112,13 @@ export function ManufacturingRatesTab() {
   const simManufacturingCost = Math.round(simM2 * pricePerM2);
   const simAssemblyCost = enablePreAssembly ? Math.round(simCabinets * preAssemblyPrice) : 0;
   const simTotalService = simManufacturingCost + simAssemblyCost;
+  const simBoards = Math.max(1, Math.ceil(simM2 / (4.57 * 0.82)));
+  const simEdgeCabMeters = Math.round(simM2 * 2.4);
+  const simEdgeFrontMeters = Math.round(simM2 * 1.1);
+  const simCutAndEdgeCost =
+    Math.round(simBoards * (Number(panelCutPricePerBoard) || 0)) +
+    Math.round(simEdgeCabMeters * (Number(edgeBandingServiceRates['1.0']) || 0)) +
+    Math.round(simEdgeFrontMeters * (Number(edgeBandingServiceRates['2.0']) || 0));
 
   return (
     <div className="h-full flex flex-col p-4 sm:p-6 overflow-y-auto space-y-6">
@@ -188,6 +224,88 @@ export function ManufacturingRatesTab() {
             <p className="text-[11px] text-slate-400">
               Incluye optimización de corte en seccionadora computarizada, enchapado de cantos con cola PUR/EVA y perforaciones estándar.
             </p>
+          </div>
+
+          {/* 1.5 Costo de Corte por Placa y Enchapado por Metro Lineal (Modalidad Materiales Cortados y Enchapados) */}
+          <div className={`space-y-3.5 pt-4 border-t border-zinc-800/60 p-4 rounded-xl border ${
+            isLight ? 'bg-orange-50/50 border-orange-200/80' : 'bg-orange-500/[0.04] border-orange-500/20'
+          }`}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+                  <Scissors size={14} className="text-orange-500" />
+                  <span>Corte por Placa y Enchapado de Tapacantos</span>
+                </h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Aplica automáticamente cuando en la cotización se selecciona <strong>&quot;Materiales cortados y enchapados&quot;</strong>.
+                </p>
+              </div>
+              <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-500 shrink-0">
+                Solo Corte + Canto
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center">
+                <label className={`text-[11px] font-bold uppercase tracking-wider ${isLight ? 'text-zinc-700' : 'text-slate-300'}`}>
+                  Costo de Corte por Placa / Panel
+                </label>
+                <span className="text-[11px] font-mono text-slate-400">CLP / placa</span>
+              </div>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">$</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={panelCutPricePerBoard}
+                  onChange={(e) => setPanelCutPricePerBoard(Number(e.target.value))}
+                  className={`w-full pl-8 pr-4 py-2.5 rounded-xl border text-sm font-bold font-mono transition-colors ${
+                    isLight
+                      ? 'bg-white border-zinc-300 text-zinc-900 focus:border-orange-500'
+                      : 'bg-zinc-950 border-zinc-700 text-white focus:border-orange-500'
+                  }`}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex justify-between items-center">
+                <label className={`text-[11px] font-bold uppercase tracking-wider ${isLight ? 'text-zinc-700' : 'text-slate-300'}`}>
+                  Costo de Enchapado de Tapacanto por Espesor
+                </label>
+                <span className="text-[11px] font-mono text-slate-400">CLP / metro lineal (+10%)</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {EDGE_BANDING_THICKNESS_OPTIONS.map((opt) => (
+                  <div key={opt.key} className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                      Tapacanto {opt.label}
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">$</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="50"
+                        value={edgeBandingServiceRates[opt.key]}
+                        onChange={(e) =>
+                          setEdgeBandingServiceRates((prev) => ({
+                            ...prev,
+                            [opt.key]: Number(e.target.value),
+                          }))
+                        }
+                        className={`w-full pl-6 pr-2.5 py-2 rounded-xl border text-sm font-bold font-mono transition-colors ${
+                          isLight
+                            ? 'bg-white border-zinc-300 text-zinc-900 focus:border-orange-500'
+                            : 'bg-zinc-950 border-zinc-700 text-white focus:border-orange-500'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* 2. Servicio de Pre-ensamble / Armado en Fábrica */}
@@ -463,6 +581,33 @@ export function ManufacturingRatesTab() {
               <div className="border-t border-zinc-700/60 pt-2 flex justify-between items-baseline">
                 <span className="text-xs uppercase font-bold text-amber-500 tracking-wider">Total Servicio Manufactura:</span>
                 <span className="text-lg font-black font-mono text-white">${simTotalService.toLocaleString('es-CL')} CLP</span>
+              </div>
+            </div>
+            {/* Resumen Simulador Solo Corte y Enchapado */}
+            <div className={`p-4 rounded-xl border space-y-2 ${
+              isLight ? 'bg-orange-50/60 border-orange-200' : 'bg-orange-500/[0.06] border-orange-500/25'
+            }`}>
+              <div className="text-[10px] uppercase font-bold tracking-wider text-orange-500">
+                Referencia Modalidad: Solo Corte y Enchapado
+              </div>
+              <div className={`flex justify-between text-xs ${isLight ? 'text-zinc-700' : 'text-slate-300'}`}>
+                <span>Corte ({simBoards} placas × ${(Number(panelCutPricePerBoard) || 0).toLocaleString('es-CL')}):</span>
+                <span className="font-mono font-bold">${Math.round(simBoards * (Number(panelCutPricePerBoard) || 0)).toLocaleString('es-CL')} CLP</span>
+              </div>
+              <div className={`flex justify-between text-xs ${isLight ? 'text-zinc-700' : 'text-slate-300'}`}>
+                <span>Enchapado 1.0mm ({simEdgeCabMeters} ml) + 2.0mm ({simEdgeFrontMeters} ml):</span>
+                <span className="font-mono font-bold">
+                  ${(
+                    Math.round(simEdgeCabMeters * (Number(edgeBandingServiceRates['1.0']) || 0)) +
+                    Math.round(simEdgeFrontMeters * (Number(edgeBandingServiceRates['2.0']) || 0))
+                  ).toLocaleString('es-CL')} CLP
+                </span>
+              </div>
+              <div className="border-t border-orange-500/20 pt-2 flex justify-between items-baseline">
+                <span className="text-xs uppercase font-bold text-orange-400 tracking-wider">Subtotal Corte + Enchapado:</span>
+                <span className={`text-base font-black font-mono ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+                  ${simCutAndEdgeCost.toLocaleString('es-CL')} CLP
+                </span>
               </div>
             </div>
           </div>

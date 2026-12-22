@@ -101,8 +101,13 @@ export interface SupplyItem {
 
 export type TextureApprovalStatus = 'pending' | 'approved' | 'rejected';
 
+export type EdgeBandingThicknessKey = '0.5' | '1.0' | '1.5' | '2.0';
+export type EdgeBandingServiceRatesByThickness = Record<EdgeBandingThicknessKey, number>;
+
 export interface ManufacturingRateConfig {
   manufacturingPricePerM2: number; // Tarifa base de manufactura CLP/m² neto procesado (corte + canteado + mecanizado CNC)
+  panelCutPricePerBoard: number; // Tarifa de corte por placa/tablero CLP (modalidad Materiales cortados y enchapados)
+  edgeBandingServicePriceByThickness: EdgeBandingServiceRatesByThickness; // Tarifa de enchapado CLP/ml según espesor de tapacanto
   preAssemblyPricePerCabinet: number; // Tarifa opcional de pre-armado por mueble/módulo
   enablePreAssembly: boolean; // Si el pre-armado en fábrica está activo por defecto
   minifixMachiningPrice: number; // Tarifa opcional de perforación minifix por mueble
@@ -117,6 +122,13 @@ export interface ManufacturingRateConfig {
 
 export const DEFAULT_MANUFACTURING_RATES: ManufacturingRateConfig = {
   manufacturingPricePerM2: 14500, // $14.500 CLP por m² de panel neto (sin mermas)
+  panelCutPricePerBoard: 8500, // $8.500 CLP por placa cortada
+  edgeBandingServicePriceByThickness: {
+    '0.5': 350, // $350 CLP / ml tapacanto 0.5 mm
+    '1.0': 450, // $450 CLP / ml tapacanto 1.0 mm
+    '1.5': 550, // $550 CLP / ml tapacanto 1.5 mm
+    '2.0': 650, // $650 CLP / ml tapacanto 2.0 mm
+  },
   preAssemblyPricePerCabinet: 8500, // $8.500 CLP por módulo armado
   enablePreAssembly: false,
   minifixMachiningPrice: 2500,
@@ -3211,7 +3223,14 @@ const getInitialState = () => {
         supplies: parsedSupplies,
         textures: parsedTextures,
         manufacturingRates: parsed.manufacturingRates
-          ? { ...DEFAULT_MANUFACTURING_RATES, ...parsed.manufacturingRates }
+          ? {
+              ...DEFAULT_MANUFACTURING_RATES,
+              ...parsed.manufacturingRates,
+              edgeBandingServicePriceByThickness: {
+                ...DEFAULT_MANUFACTURING_RATES.edgeBandingServicePriceByThickness,
+                ...(parsed.manufacturingRates.edgeBandingServicePriceByThickness || {}),
+              },
+            }
           : DEFAULT_MANUFACTURING_RATES,
         livePriceDisplayMode: (['none', 'cost', 'sale'].includes(parsed.livePriceDisplayMode)
           ? parsed.livePriceDisplayMode
@@ -4658,7 +4677,17 @@ export const useAdminStore = create<AdminState>((set, get) => {
     manufacturingRates: initial.manufacturingRates || DEFAULT_MANUFACTURING_RATES,
     updateManufacturingRates: (updates) => {
       const current = get().manufacturingRates;
-      persist({ manufacturingRates: { ...current, ...updates } });
+      persist({
+        manufacturingRates: {
+          ...current,
+          ...updates,
+          edgeBandingServicePriceByThickness: {
+            ...DEFAULT_MANUFACTURING_RATES.edgeBandingServicePriceByThickness,
+            ...(current.edgeBandingServicePriceByThickness || {}),
+            ...(updates.edgeBandingServicePriceByThickness || {}),
+          },
+        },
+      });
     },
     resetManufacturingRates: () => {
       persist({ manufacturingRates: DEFAULT_MANUFACTURING_RATES });

@@ -3,6 +3,7 @@ import { useKitchenStore, CabinetType } from '../store/kitchenStore';
 import {
   useAdminStore,
   ManufacturingRateConfig,
+  DEFAULT_MANUFACTURING_RATES,
   SupplyItem,
   CustomTextureItem,
   getEffectiveSupplyPrice,
@@ -52,6 +53,10 @@ export interface DualQuoteCalculation {
 
   // Parámetros de manufactura
   manufacturingRatePerM2: number;
+  panelCutRatePerBoard: number;
+  cutAndEdgeBoardsCount: number;
+  subtotalPanelCutClp: number;
+  subtotalEdgeBandingServiceClp: number;
   enablePreAssembly: boolean;
   preAssemblyRatePerCabinet: number;
   serviceMode: PurchaseServiceMode;
@@ -171,6 +176,20 @@ function resolveEdgeBandingUnitPrice(
   );
 }
 
+function resolveEdgeBandingServiceRate(
+  thicknessMm: number,
+  rates: ManufacturingRateConfig
+): number {
+  const rateMap = {
+    ...DEFAULT_MANUFACTURING_RATES.edgeBandingServicePriceByThickness,
+    ...(rates.edgeBandingServicePriceByThickness || {}),
+  };
+  if (thicknessMm <= 0.6) return Math.max(0, Number(rateMap['0.5']) || 0);
+  if (thicknessMm <= 1.2) return Math.max(0, Number(rateMap['1.0']) || 0);
+  if (thicknessMm <= 1.7) return Math.max(0, Number(rateMap['1.5']) || 0);
+  return Math.max(0, Number(rateMap['2.0']) || 0);
+}
+
 function isWhiteOrBasicColor(colorVal: string, colorName: string): boolean {
   const combined = `${colorVal} ${colorName}`.toLowerCase();
   return (
@@ -257,6 +276,7 @@ export function calculateKitchenDualQuote(
   let auxWoodTotalCostClp = 0;
   let auxWoodTotalAreaM2 = 0;
   let auxWoodPartsCount = 0;
+  let auxWoodPanelsCount = 0;
   const auxWoodSummaryParts: string[] = [];
 
   const auxCountertops = kState.auxiliaryCountertops || [];
@@ -363,6 +383,7 @@ export function calculateKitchenDualQuote(
         auxWoodTotalCostClp += groupCostClp;
         auxWoodTotalAreaM2 += grp.areaM2;
         auxWoodPartsCount += grp.parts.length;
+        auxWoodPanelsCount += panelsCount;
         auxWoodSummaryParts.push(
           `${grp.countertopsCount} cubierta(s) auxiliar(es) ${grp.materialLabel} (${panelsCount} panel(es) ${grp.thicknessMm}×${grp.panelH}×${grp.panelW} mm)`
         );
@@ -401,7 +422,6 @@ export function calculateKitchenDualQuote(
     usesMinifixMachining && minifixMachiningRatePerCab > 0 && cabinetsCount > 0
       ? cabinetsCount * minifixMachiningRatePerCab
       : 0;
-  const subtotalManufacturingClp = baseManufacturingClp + subtotalMinifixMachiningClp;
 
   const preAssemblyRatePerCabinet = rates.preAssemblyPricePerCabinet || 8500;
   const serviceCfg: QuoteServiceConfig = {
@@ -709,6 +729,29 @@ export function calculateKitchenDualQuote(
   const thickPrice = resolveEdgeBandingUnitPrice(frontEdgeThickness, supplies);
 
   const subtotalEdgeBandingClp = (thinMeters * thinPrice) + (thickMeters * thickPrice);
+
+  // 6.5 RESOLUCIÓN DEL COSTO DE MANUFACTURA SEGÚN MODALIDAD DE SERVICIO
+  const isCutAndEdgeMode = serviceMode === 'cut_and_edge';
+  const cutAndEdgeBoardsCount = boardCountEstimated + auxWoodPanelsCount;
+  const panelCutRatePerBoard = Math.max(
+    0,
+    Number(rates.panelCutPricePerBoard ?? DEFAULT_MANUFACTURING_RATES.panelCutPricePerBoard) || 0
+  );
+  const thinEdgeServiceRate = resolveEdgeBandingServiceRate(cabEdgeThickness, rates);
+  const thickEdgeServiceRate = resolveEdgeBandingServiceRate(frontEdgeThickness, rates);
+  const subtotalPanelCutClp = isCutAndEdgeMode
+    ? Math.round(cutAndEdgeBoardsCount * panelCutRatePerBoard)
+    : 0;
+  const thinEdgeServiceCostClp = isCutAndEdgeMode
+    ? Math.round(thinMeters * thinEdgeServiceRate)
+    : 0;
+  const thickEdgeServiceCostClp = isCutAndEdgeMode
+    ? Math.round(thickMeters * thickEdgeServiceRate)
+    : 0;
+  const subtotalEdgeBandingServiceClp = thinEdgeServiceCostClp + thickEdgeServiceCostClp;
+  const subtotalManufacturingClp = isCutAndEdgeMode
+    ? subtotalPanelCutClp + subtotalEdgeBandingServiceClp + subtotalMinifixMachiningClp
+    : baseManufacturingClp + subtotalMinifixMachiningClp;
 
   // 7. COSTO DE HERRAJES & ACCESORIOS
   let subtotalHardwareClp = 0;
@@ -1044,6 +1087,74 @@ export function calculateKitchenDualQuote(
   const subtotalCountertopClp = subtotalStoneCountertopClp + auxWoodTotalCostClp;
 
   // 9. CONSTRUCCIÓN DE LA LISTA B2B
+  const b2bManufacturingItems: B2BQuoteItem[] = [];
+  if (isCutAndEdgeMode) {
+    if (cutAndEdgeBoardsCount > 0) {
+      b2bManufacturingItems.push({
+        category: 'manufactura',
+        name: 'Servicio de Corte por Placa',
+        detail:
+          auxWoodPanelsCount > 0
+            ? `${cutAndEdgeBoardsCount} placa${cutAndEdgeBoardsCount === 1 ? '' : 's'} (${boardCountEstimated} tableros + ${auxWoodPanelsCount} panel(es) cubierta auxiliar) a $${panelCutRatePerBoard.toLocaleString('es-CL')}/placa`
+            : `${cutAndEdgeBoardsCount} placa${cutAndEdgeBoardsCount === 1 ? '' : 's'} a $${panelCutRatePerBoard.toLocaleString('es-CL')}/placa`,
+        qty: cutAndEdgeBoardsCount,
+        unit: 'Placas',
+        unitCostClp: panelCutRatePerBoard,
+        totalCostClp: subtotalPanelCutClp,
+      });
+    }
+
+    if (Math.abs(cabEdgeThickness - frontEdgeThickness) < 0.01) {
+      if (edgeBandingTotalMeters > 0) {
+        b2bManufacturingItems.push({
+          category: 'manufactura',
+          name: `Servicio de Enchapado de Tapacanto (${cabEdgeThickness.toFixed(1)} mm)`,
+          detail: `${thinMeters} ml cascos + ${thickMeters} ml frentes (+10% merma) a $${thinEdgeServiceRate.toLocaleString('es-CL')}/ml`,
+          qty: edgeBandingTotalMeters,
+          unit: 'ml',
+          unitCostClp: thinEdgeServiceRate,
+          totalCostClp: subtotalEdgeBandingServiceClp,
+        });
+      }
+    } else {
+      if (thinMeters > 0) {
+        b2bManufacturingItems.push({
+          category: 'manufactura',
+          name: `Servicio de Enchapado de Tapacanto (${cabEdgeThickness.toFixed(1)} mm — Cascos)`,
+          detail: `Enchapado estructura y cascos (+10% merma) a $${thinEdgeServiceRate.toLocaleString('es-CL')}/ml`,
+          qty: thinMeters,
+          unit: 'ml',
+          unitCostClp: thinEdgeServiceRate,
+          totalCostClp: thinEdgeServiceCostClp,
+        });
+      }
+      if (thickMeters > 0) {
+        b2bManufacturingItems.push({
+          category: 'manufactura',
+          name: `Servicio de Enchapado de Tapacanto (${frontEdgeThickness.toFixed(1)} mm — Frentes)`,
+          detail: `Enchapado puertas y frentes (+10% merma) a $${thickEdgeServiceRate.toLocaleString('es-CL')}/ml`,
+          qty: thickMeters,
+          unit: 'ml',
+          unitCostClp: thickEdgeServiceRate,
+          totalCostClp: thickEdgeServiceCostClp,
+        });
+      }
+    }
+  } else {
+    b2bManufacturingItems.push({
+      category: 'manufactura',
+      name: 'Servicio de Manufactura CNC, Corte & Canteado',
+      detail:
+        auxWoodTotalAreaM2 > 0
+          ? `${netPanelsAreaM2.toFixed(2)} m² de paneles netos manufacturados (${melamineNetPanelsAreaM2.toFixed(1)} m² tableros + ${auxWoodTotalAreaM2.toFixed(2)} m² cubierta auxiliar madera) a $${manufacturingRatePerM2.toLocaleString('es-CL')}/m²`
+          : `${netPanelsAreaM2.toFixed(1)} m² de paneles netos manufacturados (sin mermas) a $${manufacturingRatePerM2.toLocaleString('es-CL')}/m²`,
+      qty: netPanelsAreaM2,
+      unit: 'm² neto',
+      unitCostClp: manufacturingRatePerM2,
+      totalCostClp: baseManufacturingClp,
+    });
+  }
+
   const b2bItems: B2BQuoteItem[] = [
     ...boardB2BItems,
     {
@@ -1056,18 +1167,7 @@ export function calculateKitchenDualQuote(
       totalCostClp: subtotalEdgeBandingClp,
     },
     ...b2bHardwareItems,
-    {
-      category: 'manufactura',
-      name: 'Servicio de Manufactura CNC, Corte & Canteado',
-      detail:
-        auxWoodTotalAreaM2 > 0
-          ? `${netPanelsAreaM2.toFixed(2)} m² de paneles netos manufacturados (${melamineNetPanelsAreaM2.toFixed(1)} m² tableros + ${auxWoodTotalAreaM2.toFixed(2)} m² cubierta auxiliar madera) a $${manufacturingRatePerM2.toLocaleString('es-CL')}/m²`
-          : `${netPanelsAreaM2.toFixed(1)} m² de paneles netos manufacturados (sin mermas) a $${manufacturingRatePerM2.toLocaleString('es-CL')}/m²`,
-      qty: netPanelsAreaM2,
-      unit: 'm² neto',
-      unitCostClp: manufacturingRatePerM2,
-      totalCostClp: baseManufacturingClp,
-    },
+    ...b2bManufacturingItems,
   ];
 
   if (subtotalMinifixMachiningClp > 0) {
@@ -1416,6 +1516,10 @@ export function calculateKitchenDualQuote(
     boardCountEstimated,
     edgeBandingTotalMeters,
     manufacturingRatePerM2,
+    panelCutRatePerBoard,
+    cutAndEdgeBoardsCount,
+    subtotalPanelCutClp,
+    subtotalEdgeBandingServiceClp,
     enablePreAssembly: includesPreAssembly,
     preAssemblyRatePerCabinet,
     serviceMode,

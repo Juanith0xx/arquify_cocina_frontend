@@ -345,7 +345,15 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
                     Costo Confidencial de Fábrica para el Diseñador / Arquitecto
                   </p>
                   <p className="text-slate-300">
-                    Este es el valor neto que pagas a fábrica por materiales, herrajes y el <strong>Servicio de Manufactura</strong> ({quote.netPanelsAreaM2.toFixed(1)} m² de paneles netos × ${quote.manufacturingRatePerM2.toLocaleString('es-CL')}/m²). No incluye mermas del tablero ni tu margen de venta.
+                    {quote.serviceMode === 'cut_and_edge' ? (
+                      <>
+                        Este es el valor neto que pagas a fábrica por materiales, herrajes y el <strong>Servicio de Corte y Enchapado</strong> ({quote.cutAndEdgeBoardsCount} placa{quote.cutAndEdgeBoardsCount === 1 ? '' : 's'} × ${quote.panelCutRatePerBoard.toLocaleString('es-CL')}/placa + {quote.edgeBandingTotalMeters} ml de enchapado por espesor). No incluye tu margen de venta.
+                      </>
+                    ) : (
+                      <>
+                        Este es el valor neto que pagas a fábrica por materiales, herrajes y el <strong>Servicio de Manufactura</strong> ({quote.netPanelsAreaM2.toFixed(1)} m² de paneles netos × ${quote.manufacturingRatePerM2.toLocaleString('es-CL')}/m²). No incluye mermas del tablero ni tu margen de venta.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -424,7 +432,7 @@ export function KitchenB2BQuoteModal({ isOpen, onClose }: KitchenB2BQuoteModalPr
                 }`}>
                   <div className="text-xs text-slate-400 space-y-0.5">
                     <p>• Precios calculados en base a tarifas vigentes de fábrica.</p>
-                    <p>• La manufactura considera corte, canteado y mecanizado CNC estándar.</p>
+                    <p>• {quote.serviceMode === 'cut_and_edge' ? 'La manufactura considera corte por placa, enchapado de tapacantos por metro lineal (+10%) y mecanizado CNC Minifix cuando aplica.' : 'La manufactura considera corte, canteado y mecanizado CNC estándar.'}</p>
                   </div>
 
                   <div className="w-full sm:w-72 space-y-1.5 text-xs">
