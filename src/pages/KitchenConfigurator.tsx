@@ -347,6 +347,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         peninsulaConnectorMode: specs.peninsulaConnectorMode || 'exterior_door',
         peninsulaBackSide: placement.peninsulaBackSide ?? specs.peninsulaBackSide ?? 'right',
       } : {}),
+      ...(specs.overFridgeFrontType ? { overFridgeFrontType: specs.overFridgeFrontType } : {}),
+      ...(specs.leftCoverPanel ? { leftCoverPanel: specs.leftCoverPanel } : {}),
+      ...(specs.rightCoverPanel ? { rightCoverPanel: specs.rightCoverPanel } : {}),
       openAction: false,
     });
 
@@ -2240,7 +2243,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                        const matchesQ = (label: string) => !searchQ || label.toLowerCase().includes(searchQ);
                        const basesHasMatch = !searchQ || ['1 puerta', '1 pta + 1 cajón', '2 puertas', 'lavaplatos', 'encimera', '4 cajones', '2 cajones + 1 ollero', '2 caj. + 1 ollero', '2 olleros', 'especiero', 'botellero', 'esquinero ciego', 'esquinero en l', 'conexión base península', 'conexion base peninsula', 'península', 'peninsula', 'bases'].some(s => s.includes(searchQ));
                        const torresHasMatch = !searchQ || ['1 pta larga', '2 ptas', 'torre horno', 'despensa cajones', 'nicho micro', 'repisas a la vista', 'torre repisas', 'botellero despensa', 'despensa 2 puertas', 'torres'].some(s => s.includes(searchQ));
-                       const muralesHasMatch = !searchQ || ['aéreo 1 puerta', 'aéreo 2 puertas', 'pta elevable', 'doble pta', 'nicho micro', 'repisas', 'esquinero', 'botellero', 'new flow 60', 'murales'].some(s => s.includes(searchQ));
+                       const muralesHasMatch = !searchQ || ['aéreo 1 puerta', 'aéreo 2 puertas', 'pta elevable', 'doble pta', 'nicho micro', 'repisas', 'esquinero', 'botellero', 'new flow 60', 'sobre refrigerador', 'refrigerador', 'refri', 'murales'].some(s => s.includes(searchQ));
                        const islaHasMatch = !searchQ || ['isla 2 olleros', 'isla 4 cajones', 'isla 2 caj', 'isla 1 puerta', 'isla 2 puertas', 'isla lavaplatos', 'lavaplatos', 'isla encimera', 'encimera', 'botellero isla', 'isla'].some(s => s.includes(searchQ));
                        const cubiertaAuxHasMatch = !searchQ || ['cubierta auxiliar', 'mesa comedor', 'madera', 'lenga', 'ignis terra', 'mesa recta', 'mesa en l', 'barra'].some(s => s.includes(searchQ));
                        const closetsHasMatch = !searchQ || ['barra + maletero', 'mixto', 'lencero', 'cajonera', 'clóset 2 puertas', 'walk-in', 'cajones ocultos', 'closet', 'ropéro'].some(s => s.includes(searchQ));
@@ -2314,11 +2317,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                            <ModuleCategoryAccordion
                              id="murales"
                              title="3. Murales & Aéreos"
-                             count={10}
+                             count={11}
                              icon={<ModuleMenuIcon kind="cat_murales" />}
                              isOpen={Boolean(moduleAccordions.murales || searchQ)}
                              onToggle={() => toggleModuleAccordion('murales')}
-                             hasActiveTool={['place_wall_1_door', 'place_wall_2_doors', 'place_wall_lift_up', 'place_wall_lift_up_double', 'place_wall_microwave_niche', 'place_wall_open', 'place_wall_corner_blind', 'place_wall_wine_rack', 'place_wall_hood_new_flow', 'place_wall_door_shelf'].includes(toolMode)}
+                             hasActiveTool={['place_wall_1_door', 'place_wall_2_doors', 'place_wall_lift_up', 'place_wall_lift_up_double', 'place_wall_microwave_niche', 'place_wall_open', 'place_wall_corner_blind', 'place_wall_wine_rack', 'place_wall_hood_new_flow', 'place_wall_door_shelf', 'place_wall_over_fridge'].includes(toolMode)}
                              isLight={isLight}
                            >
                              {matchesQ('1. Aéreo 1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_1_door'} onClick={() => handleInsertModule('place_wall_1_door')} previewToolId="place_wall_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_1_door" />} label="1. Aéreo 1 Puerta" />}
@@ -2331,6 +2334,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              {matchesQ('8. Botellero Aéreo') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_wine_rack'} onClick={() => handleInsertModule('place_wall_wine_rack')} previewToolId="place_wall_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_wine_rack" />} label="8. Botellero Aéreo" />}
                              {matchesQ('9. New Flow 60') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_hood_new_flow'} onClick={() => handleInsertModule('place_wall_hood_new_flow')} previewToolId="place_wall_hood_new_flow" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_hood_new_flow" />} label="9. New Flow 60" />}
                              {matchesQ('10. Aéreo Puerta + Repisa') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_door_shelf'} onClick={() => handleInsertModule('place_wall_door_shelf')} previewToolId="place_wall_door_shelf" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_door_shelf" />} label="10. Aéreo Puerta + Repisa" />}
+                             {(matchesQ('11. Aéreo Sobre Refrigerador') || matchesQ('refri')) && <ToolButton isLight={isLight} active={toolMode === 'place_wall_over_fridge'} onClick={() => handleInsertModule('place_wall_over_fridge')} previewToolId="place_wall_over_fridge" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_over_fridge" />} label="11. Sobre Refrigerador" />}
                            </ModuleCategoryAccordion>
                          )}
 
@@ -5235,6 +5239,7 @@ type ModuleMenuIconKind =
   | 'wall_wine_rack'
   | 'wall_hood_new_flow'
   | 'wall_door_shelf'
+  | 'wall_over_fridge'
   | 'island_2_pot_drawers'
   | 'island_4_drawers'
   | 'island_2_drawers_1_pot'
@@ -5624,6 +5629,14 @@ function ModuleMenuIcon({ kind, size = 14, className }: { kind: ModuleMenuIconKi
           <rect x="4.5" y="4" width="15" height="10.5" rx="1.2" />
           <path d="M15.8 8.2V11.2" />
           <path d="M4.5 14.5V19H19.5V14.5" />
+        </svg>
+      );
+    case 'wall_over_fridge':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="3" width="15" height="5.5" rx="1" />
+          <path d="M12 3V8.5" />
+          <path d="M4.5 8.5V21M19.5 8.5V21" />
         </svg>
       );
 

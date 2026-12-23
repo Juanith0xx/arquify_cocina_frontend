@@ -2933,7 +2933,11 @@ export function KitchenBlueprint({
                     </g>
                   );
                 })()
-              ) : cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors' ? (
+              ) : (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up') ? (
+                <g>
+                  <path d={`M 0 ${bodyH} L ${cabW / 2} 0 L ${cabW} ${bodyH}`} fill="none" stroke="#c026d3" strokeWidth={strokeElev * 0.8} strokeDasharray="4,4" />
+                </g>
+              ) : cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up') ? (
                 (() => {
                   const yDoorT = isBaseGola ? 35 : 0;
                   const yDoorMid = (yDoorT + bodyH) / 2;
@@ -3171,7 +3175,7 @@ export function KitchenBlueprint({
                       />
                     </g>
                   );
-                } else if (cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'wall_hood_new_flow') {
+                } else if (cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'wall_hood_new_flow' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up')) {
                   return (
                     <g key="front-handles">
                       <rect
@@ -4428,7 +4432,27 @@ export function KitchenBlueprint({
                       )}
                     </g>
                   );
-                } else if (cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors') {
+                } else if (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up') {
+                  const hMidW = Math.min(cW * 0.35, 36 * elevScale);
+                  const hMidX = cLeftX + (cW - hMidW) / 2;
+                  return (
+                    <g>
+                      <path d={`M ${cLeftX} ${bodyBottomY} L ${cLeftX + cW / 2} ${cTopY} L ${cLeftX + cW} ${bodyBottomY}`} fill="none" stroke="#c026d3" strokeWidth={isStacked ? "0.5" : "0.6"} strokeDasharray="3,2" />
+                      {showHandles && (
+                        <rect
+                          x={hMidX}
+                          y={bodyBottomY - Math.max(4, 18 * elevScale) - hThick}
+                          width={hMidW}
+                          height={hThick}
+                          rx={0.5}
+                          fill={hColor}
+                          stroke="#0f172a"
+                          strokeWidth="0.3"
+                        />
+                      )}
+                    </g>
+                  );
+                } else if (cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up')) {
                   const doorMidY = isTall ? (groundY - 1050 * elevScale) : (cTopY + bodyH / 2);
                   const centerSplit = cLeftX + cW / 2;
                   const gapSplit = Math.max(1.2, 20 * elevScale);
@@ -4708,6 +4732,40 @@ export function KitchenBlueprint({
                     </g>
                   );
                 }
+              })()}
+
+              {/* Laterales vistos al piso para Aéreo Sobre Refrigerador */}
+              {cab.variant === 'wall_over_fridge' && (cab.leftCoverPanel?.enabled || cab.rightCoverPanel?.enabled) && (() => {
+                const leftThickPx = Math.max(1.8, ((cab.leftCoverPanel?.thickness || 1.8) * 10) * elevScale);
+                const rightThickPx = Math.max(1.8, ((cab.rightCoverPanel?.thickness || 1.8) * 10) * elevScale);
+                const leftH = cab.leftCoverPanel?.extendToFloor ? Math.max(bodyH, groundY - cTopY) : bodyH;
+                const rightH = cab.rightCoverPanel?.extendToFloor ? Math.max(bodyH, groundY - cTopY) : bodyH;
+                return (
+                  <g>
+                    {cab.leftCoverPanel?.enabled && (
+                      <rect
+                        x={cLeftX - leftThickPx}
+                        y={cTopY}
+                        width={leftThickPx}
+                        height={leftH}
+                        fill="#e2e8f0"
+                        stroke="#0f172a"
+                        strokeWidth={isStacked ? "0.5" : "0.7"}
+                      />
+                    )}
+                    {cab.rightCoverPanel?.enabled && (
+                      <rect
+                        x={cLeftX + cW}
+                        y={cTopY}
+                        width={rightThickPx}
+                        height={rightH}
+                        fill="#e2e8f0"
+                        stroke="#0f172a"
+                        strokeWidth={isStacked ? "0.5" : "0.7"}
+                      />
+                    )}
+                  </g>
+                );
               })()}
 
               {/* Cota de Ancho del Módulo */}
@@ -5936,7 +5994,7 @@ export function KitchenBlueprint({
                                   })()}
                                 </g>
                               )}
-                              {(cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'wall_hood_new_flow' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') && (
+                              {(cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'wall_hood_new_flow' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up')) && (
                                 <g stroke="#0f172a" strokeWidth="0.7">
                                   {(() => {
                                     const midZ = (z0 + z1) / 2;

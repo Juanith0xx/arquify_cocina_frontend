@@ -167,6 +167,7 @@ export interface AiDesignModuleItem {
   shelvesCountUpper?: number;
   leftCoverPanel?: AiCoverPanelInput;
   rightCoverPanel?: AiCoverPanelInput;
+  overFridgeFrontType?: '2_doors' | 'lift_up';
   peninsulaConnectorMode?: 'exterior_door' | 'exterior_open' | 'corner_blind';
   peninsulaBackSide?: 'left' | 'right';
   cornerWithWall?: string;
@@ -367,6 +368,7 @@ export interface AiPatchDesignAction {
     doorTexture?: string;
     leftCoverPanel?: AiCoverPanelInput;
     rightCoverPanel?: AiCoverPanelInput;
+    overFridgeFrontType?: '2_doors' | 'lift_up';
     shelvesCount?: number;
     shelvesCountLower?: number;
     shelvesCountUpper?: number;
@@ -557,7 +559,7 @@ function clampWallBottomElevation(bottomCm: number, heightCm: number, wallHeight
 function buildCoverPanelFromInput(
   input: AiCoverPanelInput,
   existing: CoverPanelConfig | undefined,
-  cab: Pick<CabinetType, 'type' | 'depth'>,
+  cab: Pick<CabinetType, 'type' | 'depth' | 'variant'>,
   adaptations: string[]
 ): CoverPanelConfig {
   if (!input.enabled) {
@@ -586,7 +588,7 @@ function buildCoverPanelFromInput(
     extendToFloor:
       input.extendToFloor !== undefined
         ? Boolean(input.extendToFloor)
-        : existing?.extendToFloor ?? false,
+        : existing?.extendToFloor ?? (cab.variant === 'wall_over_fridge'),
     color,
     material,
     thickness: existing?.thickness,
@@ -6344,6 +6346,13 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       }
     }
 
+    if (upd.overFridgeFrontType === '2_doors' || upd.overFridgeFrontType === 'lift_up') {
+      if (cab.variant === 'wall_over_fridge') {
+        changes.overFridgeFrontType = upd.overFridgeFrontType;
+        changes.openElements = {};
+      }
+    }
+
     if (upd.leftCoverPanel !== undefined || upd.rightCoverPanel !== undefined) {
       if (cab.type === 'decoration') {
         warnings.push(`${getCabinetLabel(cab, 0)} es equipamiento decorativo/electrodoméstico y no admite tapas laterales.`);
@@ -7702,10 +7711,17 @@ export function executePatchDesignAction(patch: AiPatchDesignAction): AiExecutio
       ...(item.shelvesCountLower !== undefined ? { shelvesCountLower: clamp(Math.round(Number(item.shelvesCountLower)), 0, 4) } : {}),
       ...(item.shelvesCountUpper !== undefined ? { shelvesCountUpper: clamp(Math.round(Number(item.shelvesCountUpper)), 0, 6) } : {}),
       ...(item.leftCoverPanel && effectiveType !== 'decoration'
-        ? { leftCoverPanel: buildCoverPanelFromInput(item.leftCoverPanel, undefined, { type: effectiveType, depth: dims.depth }, adaptations) }
+        ? { leftCoverPanel: buildCoverPanelFromInput(item.leftCoverPanel, undefined, { type: effectiveType, depth: dims.depth, variant: effectiveVariant }, adaptations) }
+        : specs.leftCoverPanel
+        ? { leftCoverPanel: specs.leftCoverPanel }
         : {}),
       ...(item.rightCoverPanel && effectiveType !== 'decoration'
-        ? { rightCoverPanel: buildCoverPanelFromInput(item.rightCoverPanel, undefined, { type: effectiveType, depth: dims.depth }, adaptations) }
+        ? { rightCoverPanel: buildCoverPanelFromInput(item.rightCoverPanel, undefined, { type: effectiveType, depth: dims.depth, variant: effectiveVariant }, adaptations) }
+        : specs.rightCoverPanel
+        ? { rightCoverPanel: specs.rightCoverPanel }
+        : {}),
+      ...(effectiveVariant === 'wall_over_fridge'
+        ? { overFridgeFrontType: item.overFridgeFrontType === 'lift_up' ? 'lift_up' : (specs.overFridgeFrontType || '2_doors') }
         : {}),
       ...(specs.isPeninsulaConnector
         ? {
@@ -8215,10 +8231,17 @@ function buildCabinetObject(
     ...(item.shelvesCountLower !== undefined ? { shelvesCountLower: clamp(Math.round(Number(item.shelvesCountLower)), 0, 4) } : {}),
     ...(item.shelvesCountUpper !== undefined ? { shelvesCountUpper: clamp(Math.round(Number(item.shelvesCountUpper)), 0, 6) } : {}),
     ...(item.leftCoverPanel && specs.type !== 'decoration'
-      ? { leftCoverPanel: buildCoverPanelFromInput(item.leftCoverPanel, undefined, { type: specs.type, depth }, []) }
+      ? { leftCoverPanel: buildCoverPanelFromInput(item.leftCoverPanel, undefined, { type: specs.type, depth, variant: specs.variant }, []) }
+      : specs.leftCoverPanel
+      ? { leftCoverPanel: specs.leftCoverPanel }
       : {}),
     ...(item.rightCoverPanel && specs.type !== 'decoration'
-      ? { rightCoverPanel: buildCoverPanelFromInput(item.rightCoverPanel, undefined, { type: specs.type, depth }, []) }
+      ? { rightCoverPanel: buildCoverPanelFromInput(item.rightCoverPanel, undefined, { type: specs.type, depth, variant: specs.variant }, []) }
+      : specs.rightCoverPanel
+      ? { rightCoverPanel: specs.rightCoverPanel }
+      : {}),
+    ...(specs.variant === 'wall_over_fridge'
+      ? { overFridgeFrontType: item.overFridgeFrontType === 'lift_up' ? 'lift_up' : (specs.overFridgeFrontType || '2_doors') }
       : {}),
     drawersCount: specs.drawersCount,
     hasHanger: specs.hasHanger,

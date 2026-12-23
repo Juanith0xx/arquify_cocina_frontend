@@ -148,6 +148,7 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_wall_wine_rack', category: 'wall', name: 'Aéreo Botellero', variant: 'wall_wine_rack', defaultWidth: 20, minWidth: 15, maxWidth: 40, defaultHeight: 70, minHeight: 40, maxHeight: 100, defaultDepth: 35, minDepth: 25, maxDepth: 40 },
   { tool: 'place_wall_hood_new_flow', category: 'wall', name: 'Aéreo Campana New Flow 60', variant: 'wall_hood_new_flow', defaultWidth: 60, minWidth: 60, maxWidth: 60, defaultHeight: 70, minHeight: 55, maxHeight: 95, defaultDepth: 35, minDepth: 32, maxDepth: 40, fixedWidth: true, notes: 'ANCHO ESTRICTAMENTE FIJO 60cm (NO modificable, aloja campana Kubli Neu Flow 60). Fondo 32-40cm. Centrar sobre encimera.' },
   { tool: 'place_wall_door_shelf', category: 'wall', name: 'Aéreo Puerta + Repisa Inferior', variant: 'wall_door_shelf', defaultWidth: 60, minWidth: 40, maxWidth: 80, defaultHeight: 80, minHeight: 60, maxHeight: 110, defaultDepth: 35, minDepth: 25, maxDepth: 45 },
+  { tool: 'place_wall_over_fridge', category: 'wall', name: 'Aéreo Sobre Refrigerador', variant: 'wall_over_fridge', defaultWidth: 95, minWidth: 65, maxWidth: 120, defaultHeight: 35, minHeight: 30, maxHeight: 70, defaultDepth: 65, minDepth: 55, maxDepth: 75, notes: 'Módulo puente aéreo sobre refrigerador (elevación default 180cm, coronación 215cm). Admite overFridgeFrontType ("2_doors" o "lift_up") y tapas laterales vistas hasta el piso (leftCoverPanel / rightCoverPanel con extendToFloor: true; nace con ambos laterales al piso, configurable a uno o ninguno).' },
 
   // Torres / Despensas
   { tool: 'place_tall_1_door', category: 'tall', name: 'Torre Despensa 1 Puerta', variant: 'tall_1_door', defaultWidth: 60, minWidth: 40, maxWidth: 60, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 60, minDepth: 45, maxDepth: 80, notes: 'Máximo 60cm' },
@@ -541,6 +542,7 @@ export function getCabinetInteractiveElements(cab: CabinetType): AiInteractiveEl
     variant === 'tall_2_doors' ||
     variant === 'base_sink_2_doors' ||
     variant === 'sink_2_doors' ||
+    (variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up') ||
     (!variant && cab.width > 60);
   const is1Door =
     variant === '1_door' ||
@@ -576,7 +578,7 @@ export function getCabinetInteractiveElements(cab: CabinetType): AiInteractiveEl
     elements.push({ key: 'door-top', label: 'Pta. Superior Elevable', type: 'door' });
   } else if (variant === 'wall_door_shelf') {
     elements.push({ key: 'door-top', label: 'Puerta Superior', type: 'door' });
-  } else if (variant === 'wall_lift_up') {
+  } else if (variant === 'wall_lift_up' || (variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up')) {
     elements.push({ key: 'door-lift', label: 'Puerta Elevable', type: 'door' });
   } else if (variant === 'corner_l' || variant === 'base_corner_l') {
     elements.push({ key: 'door-0', label: 'Puerta Escuadra 1', type: 'door' });

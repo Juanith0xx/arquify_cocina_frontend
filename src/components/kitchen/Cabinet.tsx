@@ -2077,7 +2077,7 @@ interface CabinetProps extends CabinetType {
   overlapCount?: number;
 }
 
-function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, cornerLeftDepth, cornerRightDepth, towerLowerType, towerRearVentilation, accessories }: CabinetProps) {
+function CabinetBase({ id, type, variant, width, height, depth, position, rotation, color, structureColor, doorColor, drawerFrontColor, drawerInnerColor, shelfColor, backColor, socleColor, structureMaterial, doorMaterial, drawerFrontMaterial, drawerInnerMaterial, shelfMaterial, backMaterial, socleMaterial, grainDirection, grainElements, hplBalancer, isOpen, openElements, index, overlapCount = 0, shelvesCount, shelvesCountLower, shelvesCountUpper, drawersCount, hasHanger, hasDoors, innerDrawers, handleConfig: propHandleConfig, leftCoverPanel, rightCoverPanel, backThickness, drawerBottomMaterial, drawerBottomThickness, closetSocleHeight, closetSocleColorMode, blindWidth, cornerFillerFront, cornerFillerReturn, cornerLeftDepth, cornerRightDepth, towerLowerType, towerRearVentilation, overFridgeFrontType, accessories }: CabinetProps) {
    const assemblyHighlight = useAssemblyHighlight();
    const { activeCabinetId, selectedCabinetIds, setActiveCabinet, setDraggingCabinetId, setToolMode, showSocle, socleHeight, cabinets, walls, architecturalElements, roomConfig, islandBackConfig, viewMode, golaSystem, countertopConfig, qstoneCatalog, setOpenElement, handleConfig: storeHandleConfig } = useKitchenStore();
    const handleConfig = propHandleConfig || storeHandleConfig;
@@ -2288,7 +2288,9 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
    const bodyCenterZ = hasFronts ? (-thickness / 2) : 0;
    const frontZ = hasFronts ? (depth / 2 - thickness / 2) : depth / 2;
    const isWidthOver60 = width > 60;
-   const effectiveVariant = (variant === 'wall_1_door' && isWidthOver60)
+   const effectiveVariant = variant === 'wall_over_fridge'
+      ? (overFridgeFrontType === 'lift_up' ? 'wall_lift_up' : 'wall_2_doors')
+      : (variant === 'wall_1_door' && isWidthOver60)
       ? 'wall_2_doors'
       : (variant || (isWidthOver60 ? '2_doors' : '1_door'));
 
@@ -2318,15 +2320,20 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
       const renderCoverPanels = () => {
          const coverDepth = (hasFronts || isWineRack) ? depth : bodyDepth;
          const coverZ = (hasFronts || isWineRack) ? 0 : bodyCenterZ;
+         const isOverFridgeWall = variant === 'wall_over_fridge';
+         const wallElevationCm = Math.max(0, safePos[1] - height / 2);
 
          return (
             <>
                {leftCoverPanel?.enabled && (() => {
                   const coverThick = leftCoverPanel.thickness || thickness;
+                  const coverExtendWallToFloor = Boolean(leftCoverPanel.extendToFloor && isOverFridgeWall);
                   const coverExtend = leftCoverPanel.extendToFloor && (isBaseOrTall || isCloset);
-                  const baseCoverH = coverExtend ? height : cabH;
+                  const baseCoverH = coverExtendWallToFloor ? (wallElevationCm + height) : (coverExtend ? height : cabH);
                   const coverH = Math.max(10, baseCoverH - leftCoverRegruesoDropCm);
-                  const coverY = coverExtend ? coverH / 2 : legsHeight + coverH / 2;
+                  const coverY = coverExtendWallToFloor
+                     ? (height - wallElevationCm) / 2
+                     : (coverExtend ? coverH / 2 : legsHeight + coverH / 2);
                   const coverColor = leftCoverPanel.color || cDoors;
                   const coverMat = leftCoverPanel.material || doorMaterial;
                   const effectiveCoverDepth = leftCoverPanel.depth || coverDepth;
@@ -2346,10 +2353,13 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                })()}
                {rightCoverPanel?.enabled && (() => {
                   const coverThick = rightCoverPanel.thickness || thickness;
+                  const coverExtendWallToFloor = Boolean(rightCoverPanel.extendToFloor && isOverFridgeWall);
                   const coverExtend = rightCoverPanel.extendToFloor && (isBaseOrTall || isCloset);
-                  const baseCoverH = coverExtend ? height : cabH;
+                  const baseCoverH = coverExtendWallToFloor ? (wallElevationCm + height) : (coverExtend ? height : cabH);
                   const coverH = Math.max(10, baseCoverH - rightCoverRegruesoDropCm);
-                  const coverY = coverExtend ? coverH / 2 : legsHeight + coverH / 2;
+                  const coverY = coverExtendWallToFloor
+                     ? (height - wallElevationCm) / 2
+                     : (coverExtend ? coverH / 2 : legsHeight + coverH / 2);
                   const coverColor = rightCoverPanel.color || cDoors;
                   const coverMat = rightCoverPanel.material || doorMaterial;
                   const effectiveCoverDepth = rightCoverPanel.depth || coverDepth;

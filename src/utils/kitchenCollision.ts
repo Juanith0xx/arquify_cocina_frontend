@@ -2527,6 +2527,9 @@ export interface CabinetToolSpecs {
   isPeninsulaConnector?: boolean;
   peninsulaConnectorMode?: 'exterior_door' | 'exterior_open' | 'corner_blind';
   peninsulaBackSide?: 'left' | 'right';
+  overFridgeFrontType?: '2_doors' | 'lift_up';
+  leftCoverPanel?: { enabled: boolean; extendToFloor?: boolean };
+  rightCoverPanel?: { enabled: boolean; extendToFloor?: boolean };
 }
 
 export const DEFAULT_BASE_ISLAND_HEIGHT_CM = 88.2; // 90 cm finales con cubierta de cuarzo estándar 18 mm (1.8 cm)
@@ -2648,6 +2651,21 @@ export function getCabinetSpecsFromTool(toolMode: string, existingCabinets: any[
     else if (v === 'wine_rack') { variant = 'wall_wine_rack'; w = 20; h = 70; name = 'Aéreo Botellero'; }
     else if (v === 'hood_new_flow' || v === 'hood_neu_flow') { variant = 'wall_hood_new_flow'; w = 60; h = 70; d = 35; name = 'New Flow 60'; }
     else if (v === 'door_shelf' || v === 'wall_door_shelf') { variant = 'wall_door_shelf'; w = 60; h = 80; d = 35; name = 'Aéreo Puerta + Repisa Inferior'; }
+    else if (v === 'over_fridge' || v === 'wall_over_fridge') {
+      return {
+        type: 'wall',
+        variant: 'wall_over_fridge',
+        name: 'Aéreo Sobre Refrigerador',
+        width: 95,
+        height: 35,
+        depth: 65,
+        defaultY: 180 + 35 / 2,
+        shelvesCount: 0,
+        overFridgeFrontType: '2_doors',
+        leftCoverPanel: { enabled: true, extendToFloor: true },
+        rightCoverPanel: { enabled: true, extendToFloor: true },
+      };
+    }
     return {
       type: 'wall',
       variant,
@@ -2731,6 +2749,50 @@ export function findSmartWallPlacement(
       : specs.type === 'decoration' && specs.variant === 'window'
       ? 90 + specs.height / 2
       : specs.height / 2;
+
+  // 0.5 AÉREO SOBRE REFRIGERADOR: Si ya existe un refrigerador sin aéreo encima, alinearlo directamente sobre él
+  if (specs.variant === 'wall_over_fridge') {
+    const fridges = currentCabinets.filter((c) => c.variant === 'deco_fridge');
+    for (const fridge of fridges) {
+      const rot = fridge.rotation || 0;
+      const sin = Math.sin(rot);
+      const cos = Math.cos(rot);
+      const fridgeTopY = (fridge.position[1] || fridge.height / 2) + fridge.height / 2;
+      const targetBottomY = Math.max(180, Math.ceil(fridgeTopY + 3));
+      const targetY = targetBottomY + specs.height / 2;
+      // Mantener la trasera del aéreo alineada con la trasera del refrigerador (hacia el muro)
+      const depthShift = (specs.depth - fridge.depth) / 2;
+      const rawCand: [number, number, number] = [
+        fridge.position[0] + depthShift * sin,
+        targetY,
+        fridge.position[2] + depthShift * cos,
+      ];
+      const candPos = alignWallBackedCandidateToCladding(
+        rawCand,
+        rot,
+        specs.width,
+        specs.depth,
+        effectiveWalls,
+        roomPoly,
+        wallDecorations,
+        adminTextures
+      );
+      if (
+        isCandidateValid(
+          { position: candPos, width: specs.width, depth: specs.depth, height: specs.height, rotation: rot, type: specs.type },
+          currentCabinets,
+          effectiveWalls,
+          null,
+          roomPoly,
+          architecturalElements,
+          wallDecorations,
+          adminTextures
+        )
+      ) {
+        return { position: candPos, rotation: rot };
+      }
+    }
+  }
 
   // 1. ISLAS
   if (specs.type === 'island') {

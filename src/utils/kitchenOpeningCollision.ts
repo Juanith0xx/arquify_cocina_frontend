@@ -317,6 +317,9 @@ function getResolvedDoorHingeIsRight(
 function getEffectiveVariant(cab: CabinetType): string {
   const width = Number(cab.width) || 60;
   const isWidthOver60 = width > 60;
+  if (cab.variant === 'wall_over_fridge') {
+    return cab.overFridgeFrontType === 'lift_up' ? 'wall_lift_up' : 'wall_2_doors';
+  }
   if (cab.variant === 'wall_1_door' && isWidthOver60) return 'wall_2_doors';
   return cab.variant || (isWidthOver60 ? '2_doors' : '1_door');
 }

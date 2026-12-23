@@ -185,6 +185,7 @@ export function isCabinetWithDoors(cab: CabinetType): boolean {
     v === 'wall_2_doors' ||
     v === 'wall_hood_new_flow' ||
     v === 'wall_door_shelf' ||
+    (v === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up') ||
     v === 'closet_2_doors' ||
     v === 'closet_inner_drawers' ||
     (cab.type === 'closet' && Boolean(cab.hasDoors)) ||
@@ -565,12 +566,16 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
     if (cab.leftCoverPanel?.enabled) {
       const coverThick = cab.leftCoverPanel.thickness || thickness;
       const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island' || cab.type === 'closet';
+      const isOverFridgeToFloor = Boolean(cab.variant === 'wall_over_fridge' && cab.leftCoverPanel.extendToFloor);
+      const wallElevCm = Math.max(0, (cab.position?.[1] ?? (180 + h / 2)) - h / 2);
       const coverExtend = cab.leftCoverPanel.extendToFloor && isBaseOrTall;
       const leftDropCm =
         cabCountertopRun && cabCountertopRun.cabinets[0]?.id === cab.id
           ? computeLateralRegruesoDropCm(cabCountertopRun, 'left', kState.countertopConfig, activeCountertopProduct)
           : 0;
-      const coverH = Math.max(10, (coverExtend ? h : cabH) - leftDropCm);
+      const coverH = isOverFridgeToFloor
+        ? Math.max(10, wallElevCm + h)
+        : Math.max(10, (coverExtend ? h : cabH) - leftDropCm);
       // La tapa lateral vista enrasa con los frentes en la profundidad total (o usa profundidad personalizada de isla)
       const coverDepth = cab.leftCoverPanel.depth || ((hasFronts || isWineRack) ? d : effectiveDepth);
       const coverMat = cab.leftCoverPanel.color || cab.doorColor || state.doorColor;
@@ -585,19 +590,23 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
         thickness: coverThick * 10,
         material: coverMat,
         edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-        notes: `Tapa lateral decorativa izquierda vista (${coverExtend ? 'al suelo' : 'al casco'}) enrasada con frentes${leftDropCm > 0 ? ` (descuento ${Math.round(leftDropCm * 10)}mm por regrueso lateral de cubierta)` : ''}`
+        notes: `Tapa lateral decorativa izquierda vista (${isOverFridgeToFloor ? 'al suelo, sobre refrigerador' : coverExtend ? 'al suelo' : 'al casco'}) enrasada con frentes${leftDropCm > 0 ? ` (descuento ${Math.round(leftDropCm * 10)}mm por regrueso lateral de cubierta)` : ''}`
       });
     }
 
     if (cab.rightCoverPanel?.enabled) {
       const coverThick = cab.rightCoverPanel.thickness || thickness;
       const isBaseOrTall = cab.type === 'base' || cab.type === 'tall' || cab.type === 'island' || cab.type === 'closet';
+      const isOverFridgeToFloor = Boolean(cab.variant === 'wall_over_fridge' && cab.rightCoverPanel.extendToFloor);
+      const wallElevCm = Math.max(0, (cab.position?.[1] ?? (180 + h / 2)) - h / 2);
       const coverExtend = cab.rightCoverPanel.extendToFloor && isBaseOrTall;
       const rightDropCm =
         cabCountertopRun && cabCountertopRun.cabinets[cabCountertopRun.cabinets.length - 1]?.id === cab.id
           ? computeLateralRegruesoDropCm(cabCountertopRun, 'right', kState.countertopConfig, activeCountertopProduct)
           : 0;
-      const coverH = Math.max(10, (coverExtend ? h : cabH) - rightDropCm);
+      const coverH = isOverFridgeToFloor
+        ? Math.max(10, wallElevCm + h)
+        : Math.max(10, (coverExtend ? h : cabH) - rightDropCm);
       const coverDepth = cab.rightCoverPanel.depth || ((hasFronts || isWineRack) ? d : effectiveDepth);
       const coverMat = cab.rightCoverPanel.color || cab.doorColor || state.doorColor;
 
@@ -611,7 +620,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
         thickness: coverThick * 10,
         material: coverMat,
         edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true,
-        notes: `Tapa lateral decorativa derecha vista (${coverExtend ? 'al suelo' : 'al casco'}) enrasada con frentes${rightDropCm > 0 ? ` (descuento ${Math.round(rightDropCm * 10)}mm por regrueso lateral de cubierta)` : ''}`
+        notes: `Tapa lateral decorativa derecha vista (${isOverFridgeToFloor ? 'al suelo, sobre refrigerador' : coverExtend ? 'al suelo' : 'al casco'}) enrasada con frentes${rightDropCm > 0 ? ` (descuento ${Math.round(rightDropCm * 10)}mm por regrueso lateral de cubierta)` : ''}`
       });
     }
 
@@ -2129,7 +2138,7 @@ export function generateKitchenPartsList(cabinets: CabinetType[]): Part[] {
                 edgeL1: true, edgeL2: true, edgeW1: true, edgeW2: true
             });
         }
-    } else if (cab.variant === 'wall_lift_up') {
+    } else if (cab.variant === 'wall_lift_up' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up')) {
         parts.push({
             name: `Puerta Elevable Aventos ${cabName}`,
             moduleId: cab.id,
@@ -3018,10 +3027,10 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
         if (cab.variant === '1_door' || cab.variant === '1_door_1_drawer' || cab.variant?.startsWith('corner_blind') || cab.variant === 'corner_blind' || cab.variant?.startsWith('wall_corner_blind')) {
             const leaves = 1;
             totalHinges += leaves * stdHingesPerLeaf;
-        } else if (cab.variant === '2_doors' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') {
+        } else if (cab.variant === '2_doors' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up')) {
             const leaves = Math.max(2, Math.ceil(cab.width / 60));
             totalHinges += leaves * stdHingesPerLeaf;
-        } else if (cab.variant === 'wall_lift_up') {
+        } else if (cab.variant === 'wall_lift_up' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up')) {
             liftUpPistonsCount += 2;
         } else if (cab.variant === 'wall_lift_up_double') {
             liftUpPistonsCount += 4;
@@ -3507,6 +3516,9 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
             return doorHandles + extDrawers;
         }
         const v = cab.variant || (cab.width > 60 ? '2_doors' : '1_door');
+        if (v === 'wall_over_fridge') {
+            return cab.overFridgeFrontType === 'lift_up' ? 1 : 2;
+        }
         if (v === '1_door' || v === 'spice_rack' || v === 'sink_1_door' || v === 'wall_1_door' || v === 'tall_1_door' || v === 'tall_inner_drawers' || v === 'wall_lift_up' || v === 'wall_microwave_niche' || v === 'wall_door_shelf' || v === 'corner_l' || v === 'base_corner_l' || v === 'wall_corner_l' || v?.startsWith('corner_blind') || v === 'corner_blind' || v?.startsWith('wall_corner_blind')) {
             return 1;
         }
