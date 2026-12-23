@@ -4701,10 +4701,30 @@ function CabinetBase({ id, type, variant, width, height, depth, position, rotati
                      );
                   })}
 
-                  {/* Repisas Superiores Despensa */}
-                  {renderShelfWithJoints(legsHeight + 115, 'tid_s1')}
-                  {renderShelfWithJoints(legsHeight + 150, 'tid_s2')}
-                  {renderShelfWithJoints(legsHeight + 180, 'tid_s3')}
+                  {/* Repisas Superiores Despensa (adaptativas y proporcionales al alto útil sobre las gavetas) */}
+                  {(() => {
+                     const upperZoneBottom = 86 + drawerInnerH / 2 + 2;
+                     const upperZoneTop = cabH - thickness;
+                     const upperUsableH = upperZoneTop - upperZoneBottom;
+                     const minCompartmentClear = 20;
+                     let upperShelfCount = 0;
+                     for (let n = 3; n >= 1; n--) {
+                        if ((upperUsableH - n * thickness) / (n + 1) >= minCompartmentClear) {
+                           upperShelfCount = n;
+                           break;
+                        }
+                     }
+                     if (upperShelfCount <= 0) return null;
+                     const step = upperUsableH / (upperShelfCount + 1);
+                     return Array.from({ length: upperShelfCount }).map((_, sIdx) => {
+                        const yPos = legsHeight + upperZoneBottom + (sIdx + 1) * step;
+                        return (
+                           <React.Fragment key={`tid_s${sIdx + 1}`}>
+                              {renderShelfWithJoints(yPos, `tid_s${sIdx + 1}`)}
+                           </React.Fragment>
+                        );
+                     });
+                  })()}
                </>
             );
          }
