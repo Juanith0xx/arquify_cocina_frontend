@@ -35,7 +35,7 @@ import { ContinuousRunInfo } from '../../utils/countertopNesting';
 import { KitchenMepScene } from './KitchenMepScene';
 import { StudioCapturePipeline } from '../common/StudioCapturePipeline';
 import { NanoBananaCaptureBridge } from '../common/NanoBananaCaptureBridge';
-import { resolvePlacement, getCabinetSpecsFromTool, getWallInwardNormal, getWallInteriorSpan, getOverlappingCabinetIds, constrainInsideRoomAndWalls, getCabinetBox2D, checkOBBCollision } from '../../utils/kitchenCollision';
+import { resolvePlacement, getCabinetSpecsFromTool, getWallInwardNormal, getWallInteriorSpan, getOverlappingCabinetIds, constrainInsideRoomAndWalls, getCabinetCoverExtents, checkCabinetPairCollision } from '../../utils/kitchenCollision';
 
 function projectPointOntoWall(px: number, pz: number, walls: any[], maxDist: number = 25) {
   let bestProj: [number, number] | null = null;
@@ -1225,6 +1225,7 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                            ];
 
                    if (wallAxisMode === 'wall_axis') {
+                      const gcCoverExt = getCabinetCoverExtents(gc);
                       const startClamped = constrainInsideRoomAndWalls(
                          sp,
                          gc.rotation || 0,
@@ -1235,7 +1236,8 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                          roomPoly,
                          architecturalElements,
                          wallDecorations,
-                         adminTextures
+                         adminTextures,
+                         gcCoverExt
                       );
                       const startOffset = Math.hypot(startClamped[0] - sp[0], startClamped[2] - sp[2]);
                       const verifyClamped = constrainInsideRoomAndWalls(
@@ -1248,7 +1250,8 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                          roomPoly,
                          architecturalElements,
                          wallDecorations,
-                         adminTextures
+                         adminTextures,
+                         gcCoverExt
                       );
                       const nextOffset = Math.hypot(verifyClamped[0] - nextPos[0], verifyClamped[2] - nextPos[2]);
                       if (nextOffset > Math.max(1.0, startOffset + 0.5)) {
@@ -1263,17 +1266,10 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
                       }
                    }
 
-                   const candBox = getCabinetBox2D({
-                      position: nextPos,
-                      width: gc.width,
-                      depth: gc.depth,
-                      height: gc.height,
-                      rotation: gc.rotation || 0,
-                      type: gc.type,
-                   });
+                   const candidateCab = { ...gc, position: nextPos };
                    const collidesNonSelected = currentCabinets.some((other) => {
                       if (selectedSet.has(other.id)) return false;
-                      return checkOBBCollision(candBox, getCabinetBox2D(other), 0.6).colliding;
+                      return checkCabinetPairCollision(candidateCab, other, 0.6).colliding;
                    });
                    if (collidesNonSelected) {
                       blockedCab = {

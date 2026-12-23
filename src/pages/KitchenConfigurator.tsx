@@ -44,7 +44,7 @@ import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
 import { calculatePolygonArea } from '../utils/roomGeometry';
 import { KitchenMepPanel } from '../components/kitchen/KitchenMepPanel';
 import { detectMepClashes } from '../utils/mepClashDetection';
-import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan, constrainInsideRoomAndWalls, getCabinetBox2D, checkOBBCollision } from '../utils/kitchenCollision';
+import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan, constrainInsideRoomAndWalls, getCabinetCoverExtents, checkCabinetPairCollision } from '../utils/kitchenCollision';
 import { ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Armchair, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock, Eye, User, CheckSquare, AlertTriangle } from 'lucide-react';
 import { HandlesSection } from '../components/kitchen/HandlesSection';
 import { useAdminStore } from '../store/adminStore';
@@ -6653,6 +6653,7 @@ function MultiSelectBatchPanel({
             ];
 
       if (groupMoveConstraint.mode === 'wall_axis') {
+        const cabCoverExt = getCabinetCoverExtents(cab);
         const startClamped = constrainInsideRoomAndWalls(
           cab.position,
           cab.rotation || 0,
@@ -6663,7 +6664,8 @@ function MultiSelectBatchPanel({
           roomPoly,
           architecturalElements,
           wallDecorations,
-          adminTextures
+          adminTextures,
+          cabCoverExt
         );
         const startOffset = Math.hypot(startClamped[0] - cab.position[0], startClamped[2] - cab.position[2]);
         const verifyClamped = constrainInsideRoomAndWalls(
@@ -6676,7 +6678,8 @@ function MultiSelectBatchPanel({
           roomPoly,
           architecturalElements,
           wallDecorations,
-          adminTextures
+          adminTextures,
+          cabCoverExt
         );
         const nextOffset = Math.hypot(verifyClamped[0] - nextPos[0], verifyClamped[2] - nextPos[2]);
         if (nextOffset > Math.max(1.0, startOffset + 0.5)) {
@@ -6685,17 +6688,10 @@ function MultiSelectBatchPanel({
         }
       }
 
-      const candBox = getCabinetBox2D({
-        position: nextPos,
-        width: cab.width,
-        depth: cab.depth,
-        height: cab.height,
-        rotation: cab.rotation || 0,
-        type: cab.type,
-      });
+      const candidateCab = { ...cab, position: nextPos };
       const collides = cabinets.some((other) => {
         if (selectedSet.has(other.id)) return false;
-        return checkOBBCollision(candBox, getCabinetBox2D(other), 0.6).colliding;
+        return checkCabinetPairCollision(candidateCab, other, 0.6).colliding;
       });
       if (collides) {
         setMoveError('Movimiento detenido: el grupo colisionaría con otro mueble no seleccionado.');
