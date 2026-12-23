@@ -338,6 +338,7 @@ export interface CountertopRunOverride {
   regruesoCm?: number;
   backsplashMode?: BacksplashMode;
   backsplashHeightCm?: number;
+  fullBacksplashHeightCm?: number;
 }
 
 export interface CountertopConfig {
@@ -350,6 +351,7 @@ export interface CountertopConfig {
   islandRegruesoCm?: number; // Regrueso para islas (hereda de regruesoCm si no está definido)
   backsplashMode: BacksplashMode;
   backsplashHeightCm: number; // 5 cm por defecto o automático a aéreos
+  fullBacksplashHeightCm?: number; // Altura regulable del respaldo alto (por defecto 55 cm, tope según formato de placa)
 
   // --- SOBREESCRITURAS INDEPENDIENTES POR CUBIERTA/TRAMO DETECTADO ---
   runOverrides?: Record<string, CountertopRunOverride>;
@@ -398,6 +400,7 @@ export const DEFAULT_COUNTERTOP_CONFIG: CountertopConfig = {
   regruesoOnOverhangSides: true,
   backsplashMode: 'standard_5cm',
   backsplashHeightCm: 5,
+  fullBacksplashHeightCm: 55,
   waterfallLeft: false,
   waterfallRight: false,
   baseWaterfallLeft: false,

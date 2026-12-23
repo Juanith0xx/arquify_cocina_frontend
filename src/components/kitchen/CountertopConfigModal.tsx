@@ -103,6 +103,27 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
     return detectContinuousCabinetRuns(cabinets, countertopConfig, walls, architecturalElements, roomConfig);
   }, [cabinets, countertopConfig, walls, architecturalElements, roomConfig]);
 
+  // Límites dinámicos de altura del respaldo alto según formato de placa y altura libre del muro
+  const slabWidthCm = selectedProduct ? Math.round((selectedProduct.sheetWidthMm || 3200) / 10) : 320;
+  const slabHeightCm = selectedProduct ? Math.round((selectedProduct.sheetHeightMm || 1600) / 10) : 160;
+  const maxBacksplashBySlabCm = Math.max(55, slabHeightCm - 2); // Despunte perimetral 10mm por borde
+  const stoneThickCm = selectedProduct ? selectedProduct.thicknessMm / 10 : 2;
+  const roomWallHeightCm = roomConfig?.wallHeight || 240;
+  const baseRunsForBsLimit = useMemo(
+    () => continuousRuns.filter((r) => r.type !== 'island'),
+    [continuousRuns]
+  );
+  const refBaseTopCm =
+    baseRunsForBsLimit.length > 0
+      ? Math.max(...baseRunsForBsLimit.map((r) => r.heightMm / 10)) + stoneThickCm
+      : 90;
+  const maxGlobalBacksplashByWallCm = Math.max(10, Math.floor(roomWallHeightCm - refBaseTopCm));
+  const maxGlobalFullBacksplashCm = Math.max(10, Math.min(maxBacksplashBySlabCm, maxGlobalBacksplashByWallCm));
+  const effectiveGlobalFullBacksplashCm = Math.min(
+    maxGlobalFullBacksplashCm,
+    Math.max(10, countertopConfig.fullBacksplashHeightCm ?? 55)
+  );
+
   const canAnyWaterfallLeft = useMemo(() => {
     if (!nestingBOM?.runs || nestingBOM.runs.length === 0) return true;
     return nestingBOM.runs.some((r) => r.canWaterfallLeft);
@@ -910,58 +931,120 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
                     </div>
 
                     {/* Respaldo para muebles base */}
-                    {!isIsl && (
-                      <div className={`rounded-xl p-4 border ${
-                        isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-800/40 border-slate-700'
-                      }`}>
-                        <label className={`text-sm font-semibold block mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                          Respaldo / Zócalo Posterior de Cubierta #{runIndex}
-                        </label>
-                        <p className={`text-xs mb-3 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                          Se dimensiona automáticamente cubriendo el 100% del largo total de esta cubierta continua (incluyendo voladizos y cascadas).
-                        </p>
-                        <div className="grid grid-cols-3 gap-3">
-                          <button
-                            type="button"
-                            onClick={() => updateRunOverride(currentRun.id, { backsplashMode: 'none' })}
-                            className={`p-3 rounded-xl border text-left transition cursor-pointer ${
-                              effectiveBacksplashMode === 'none'
-                                ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                                : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/50 text-slate-400 hover:bg-slate-800'
-                            }`}
-                          >
-                            <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Sin Respaldo</div>
-                            <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Directo a pared</div>
-                          </button>
+                    {!isIsl && (() => {
+                      const runTopYCm = currentRun.heightMm / 10 + stoneThickCm;
+                      const runMaxByWallCm = Math.max(10, Math.floor(roomWallHeightCm - runTopYCm));
+                      const runMaxFullBacksplashCm = Math.max(10, Math.min(maxBacksplashBySlabCm, runMaxByWallCm));
+                      const rawRunFullBsHeight =
+                        override?.fullBacksplashHeightCm !== undefined
+                          ? override.fullBacksplashHeightCm
+                          : (countertopConfig.fullBacksplashHeightCm ?? 55);
+                      const effectiveRunFullBsHeightCm = Math.min(
+                        runMaxFullBacksplashCm,
+                        Math.max(10, rawRunFullBsHeight)
+                      );
 
-                          <button
-                            type="button"
-                            onClick={() => updateRunOverride(currentRun.id, { backsplashMode: 'standard_5cm' })}
-                            className={`p-3 rounded-xl border text-left transition cursor-pointer ${
-                              effectiveBacksplashMode === 'standard_5cm'
-                                ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                                : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/50 text-slate-400 hover:bg-slate-800'
-                            }`}
-                          >
-                            <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Zócalo Estándar (5 cm)</div>
-                            <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tira de 50 mm</div>
-                          </button>
+                      return (
+                        <div className={`rounded-xl p-4 border ${
+                          isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-800/40 border-slate-700'
+                        }`}>
+                          <label className={`text-sm font-semibold block mb-1 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                            Respaldo / Zócalo Posterior de Cubierta #{runIndex}
+                          </label>
+                          <p className={`text-xs mb-3 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                            Se dimensiona automáticamente cubriendo el 100% del largo total de esta cubierta continua (incluyendo voladizos y cascadas).
+                          </p>
+                          <div className="grid grid-cols-3 gap-3">
+                            <button
+                              type="button"
+                              onClick={() => updateRunOverride(currentRun.id, { backsplashMode: 'none' })}
+                              className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                                effectiveBacksplashMode === 'none'
+                                  ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
+                                  : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/50 text-slate-400 hover:bg-slate-800'
+                              }`}
+                            >
+                              <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Sin Respaldo</div>
+                              <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Directo a pared</div>
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => updateRunOverride(currentRun.id, { backsplashMode: 'full_height' })}
-                            className={`p-3 rounded-xl border text-left transition cursor-pointer ${
-                              effectiveBacksplashMode === 'full_height'
-                                ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
-                                : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/50 text-slate-400 hover:bg-slate-800'
-                            }`}
-                          >
-                            <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Revestimiento Completo</div>
-                            <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Hasta aéreos (55 cm)</div>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => updateRunOverride(currentRun.id, { backsplashMode: 'standard_5cm' })}
+                              className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                                effectiveBacksplashMode === 'standard_5cm'
+                                  ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
+                                  : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/50 text-slate-400 hover:bg-slate-800'
+                              }`}
+                            >
+                              <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Zócalo Estándar (5 cm)</div>
+                              <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tira de 50 mm</div>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => updateRunOverride(currentRun.id, { backsplashMode: 'full_height' })}
+                              className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                                effectiveBacksplashMode === 'full_height'
+                                  ? isLight ? 'border-orange-500 bg-orange-50/70 text-slate-900 ring-1 ring-orange-500 shadow-sm' : 'border-amber-400 bg-amber-950/20 text-white'
+                                  : isLight ? 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900' : 'border-slate-700 bg-slate-800/50 text-slate-400 hover:bg-slate-800'
+                              }`}
+                            >
+                              <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Revestimiento Completo</div>
+                              <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                                Regulable ({effectiveRunFullBsHeightCm} cm)
+                              </div>
+                            </button>
+                          </div>
+
+                          {effectiveBacksplashMode === 'full_height' && (
+                            <div className={`mt-3 p-3 rounded-lg border ${
+                              isLight ? 'bg-slate-50/70 border-slate-200' : 'bg-slate-900/50 border-slate-700/60'
+                            }`}>
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                                <span className={`text-xs font-semibold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                                  Altura de Respaldo Alto
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <span className={`text-[10px] px-2 py-0.5 rounded font-medium ${
+                                    isLight ? 'bg-slate-200/80 text-slate-600' : 'bg-slate-800 text-slate-400'
+                                  }`}>
+                                    Placa {slabWidthCm}×{slabHeightCm} cm · Máx {runMaxFullBacksplashCm} cm
+                                  </span>
+                                  <span className={`text-xs font-bold px-2 py-0.5 rounded ${
+                                    isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'
+                                  }`}>
+                                    {effectiveRunFullBsHeightCm} cm
+                                  </span>
+                                </div>
+                              </div>
+                              <input
+                                type="range"
+                                min={10}
+                                max={runMaxFullBacksplashCm}
+                                step={1}
+                                value={effectiveRunFullBsHeightCm}
+                                onChange={(e) =>
+                                  updateRunOverride(currentRun.id, {
+                                    backsplashMode: 'full_height',
+                                    fullBacksplashHeightCm: Number(e.target.value),
+                                  })
+                                }
+                                className="w-full accent-amber-500 cursor-pointer"
+                              />
+                              <div className={`flex justify-between text-[10px] mt-1 ${isLight ? 'text-slate-400' : 'text-slate-500'}`}>
+                                <span>10 cm</span>
+                                <span>55 cm (Aéreos)</span>
+                                <span>{runMaxFullBacksplashCm} cm (Tope)</span>
+                              </div>
+                              <p className={`text-[11px] mt-2 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                                Las secciones bajo muebles aéreos se detienen automáticamente en su base; las zonas libres continúan subiendo hasta la altura indicada.
+                              </p>
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 );
               })()}
@@ -1389,9 +1472,57 @@ export function CountertopConfigModal({ isOpen, onClose, isLight: isLightProp }:
                         }`}
                       >
                         <div className={`font-semibold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>Revestimiento Completo</div>
-                        <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Cubre hasta muebles aéreos (55 cm)</div>
+                        <div className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                          Regulable ({effectiveGlobalFullBacksplashCm} cm)
+                        </div>
                       </button>
                     </div>
+
+                    {countertopConfig.backsplashMode === 'full_height' && (
+                      <div className={`mt-3 p-3 rounded-lg border ${
+                        isLight ? 'bg-slate-50/70 border-slate-200' : 'bg-slate-900/50 border-slate-700/60'
+                      }`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <span className={`text-xs font-semibold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                            Altura de Respaldo Alto
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`text-[10px] px-2 py-0.5 rounded font-medium ${
+                              isLight ? 'bg-slate-200/80 text-slate-600' : 'bg-slate-800 text-slate-400'
+                            }`}>
+                              Placa {slabWidthCm}×{slabHeightCm} cm · Máx {maxGlobalFullBacksplashCm} cm
+                            </span>
+                            <span className={`text-xs font-bold px-2 py-0.5 rounded ${
+                              isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'
+                            }`}>
+                              {effectiveGlobalFullBacksplashCm} cm
+                            </span>
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={maxGlobalFullBacksplashCm}
+                          step={1}
+                          value={effectiveGlobalFullBacksplashCm}
+                          onChange={(e) =>
+                            setCountertopConfig({
+                              backsplashMode: 'full_height',
+                              fullBacksplashHeightCm: Number(e.target.value),
+                            })
+                          }
+                          className="w-full accent-amber-500 cursor-pointer"
+                        />
+                        <div className={`flex justify-between text-[10px] mt-1 ${isLight ? 'text-slate-400' : 'text-slate-500'}`}>
+                          <span>10 cm</span>
+                          <span>55 cm (Aéreos)</span>
+                          <span>{maxGlobalFullBacksplashCm} cm (Tope)</span>
+                        </div>
+                        <p className={`text-[11px] mt-2 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                          Las secciones bajo muebles aéreos se detienen automáticamente en su base; las zonas libres continúan subiendo hasta la altura indicada.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

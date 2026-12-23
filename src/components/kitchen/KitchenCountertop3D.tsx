@@ -1218,6 +1218,289 @@ function ContinuousSlabSegmentMesh({
 }
 
 // =========================================================================
+// RESPALDO ALTO ESCALONADO CON DETECCIÓN DE COLISIÓN CONTRA MUEBLES AÉREOS
+// =========================================================================
+interface BacksplashSpan {
+  x0: number;
+  x1: number;
+  h: number;
+}
+
+function computeSteppedBacksplashIslands({
+  run,
+  cabinets,
+  bsMinX,
+  bsMaxX,
+  bsBottomY,
+  bsBackZ,
+  stoneThicknessCm,
+  targetHeightCm,
+}: {
+  run: ContinuousRunInfo;
+  cabinets: CabinetType[];
+  bsMinX: number;
+  bsMaxX: number;
+  bsBottomY: number;
+  bsBackZ: number;
+  stoneThicknessCm: number;
+  targetHeightCm: number;
+}): BacksplashSpan[][] {
+  if (bsMaxX - bsMinX <= 0.1 || targetHeightCm <= 0.1) return [];
+
+  const cosRun = Math.cos(run.rotation);
+  const sinRun = Math.sin(run.rotation);
+  const bsFrontZ = bsBackZ + stoneThicknessCm;
+  const zTol = 4.0; // Tolerancia contra muro / riel de montaje de aéreos
+
+  const obstacles: Array<{ minX: number; maxX: number; maxH: number }> = [];
+
+  for (const cab of cabinets) {
+    if (cab.type !== 'wall' || !cab.position) continue;
+    const cabBottomY = cab.position[1] - cab.height / 2;
+    const cabTopY = cab.position[1] + cab.height / 2;
+
+    // Ignorar aéreos que estén completamente debajo de la cubierta o por encima de la altura objetivo
+    if (cabTopY <= bsBottomY + 0.1) continue;
+    if (cabBottomY >= bsBottomY + targetHeightCm - 0.05) continue;
+
+    const hw = (cab.width || 60) / 2;
+    const hd = (cab.depth || 35) / 2;
+    const cRot = cab.rotation || 0;
+    const cosC = Math.cos(cRot);
+    const sinC = Math.sin(cRot);
+
+    let obsMinX = Infinity;
+    let obsMaxX = -Infinity;
+    let obsMinZ = Infinity;
+    let obsMaxZ = -Infinity;
+
+    const corners: Array<[number, number]> = [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd],
+      [-hw, hd],
+    ];
+
+    for (const [sx, sz] of corners) {
+      const wx = cab.position[0] + sx * cosC + sz * sinC;
+      const wz = cab.position[2] - sx * sinC + sz * cosC;
+      const dx = wx - run.centerWorld[0];
+      const dz = wz - run.centerWorld[2];
+      const lx = dx * cosRun - dz * sinRun;
+      const lz = dx * sinRun + dz * cosRun;
+
+      if (lx < obsMinX) obsMinX = lx;
+      if (lx > obsMaxX) obsMaxX = lx;
+      if (lz < obsMinZ) obsMinZ = lz;
+      if (lz > obsMaxZ) obsMaxZ = lz;
+    }
+
+    // Verificar que el mueble aéreo intersecte el plano posterior del respaldo en Z
+    if (obsMinZ > bsFrontZ + zTol || obsMaxZ < bsBackZ - zTol) continue;
+
+    const clampedMinX = Math.max(bsMinX, obsMinX);
+    const clampedMaxX = Math.min(bsMaxX, obsMaxX);
+    if (clampedMaxX - clampedMinX <= 0.2) continue;
+
+    const maxAllowedH = Math.max(0, cabBottomY - bsBottomY);
+    obstacles.push({ minX: clampedMinX, maxX: clampedMaxX, maxH: maxAllowedH });
+  }
+
+  if (obstacles.length === 0) {
+    return [[{ x0: bsMinX, x1: bsMaxX, h: targetHeightCm }]];
+  }
+
+  // Sweep-line 1D en el eje X local del respaldo
+  const rawXs = [bsMinX, bsMaxX];
+  for (const obs of obstacles) {
+    rawXs.push(obs.minX, obs.maxX);
+  }
+  rawXs.sort((a, b) => a - b);
+
+  const uniqueXs: number[] = [];
+  for (const x of rawXs) {
+    if (uniqueXs.length === 0 || x - uniqueXs[uniqueXs.length - 1] > 0.05) {
+      uniqueXs.push(x);
+    }
+  }
+
+  const rawSpans: BacksplashSpan[] = [];
+  for (let i = 0; i < uniqueXs.length - 1; i++) {
+    const x0 = uniqueXs[i];
+    const x1 = uniqueXs[i + 1];
+    if (x1 - x0 <= 0.1) continue;
+    const xm = (x0 + x1) / 2;
+    let h = targetHeightCm;
+    for (const obs of obstacles) {
+      if (xm >= obs.minX && xm <= obs.maxX) {
+        if (obs.maxH < h) h = obs.maxH;
+      }
+    }
+    if (h <= 0.1) continue;
+
+    const prev = rawSpans[rawSpans.length - 1];
+    if (prev && Math.abs(prev.x1 - x0) < 0.06 && Math.abs(prev.h - h) < 0.05) {
+      prev.x1 = x1;
+    } else {
+      rawSpans.push({ x0, x1, h });
+    }
+  }
+
+  // Agrupar tramos continuos (por si algún obstáculo bloqueara altura a 0)
+  const islands: BacksplashSpan[][] = [];
+  for (const span of rawSpans) {
+    const currentIsland = islands[islands.length - 1];
+    if (currentIsland && Math.abs(currentIsland[currentIsland.length - 1].x1 - span.x0) < 0.06) {
+      currentIsland.push(span);
+    } else {
+      islands.push([span]);
+    }
+  }
+
+  return islands;
+}
+
+function SteppedBacksplashMesh({
+  spans,
+  bsMinX,
+  bsLenCm,
+  bsBottomY,
+  bsBackZ,
+  stoneThicknessCm,
+  metrics,
+  isTransparent,
+  matProps,
+  matKey,
+}: {
+  spans: BacksplashSpan[];
+  bsMinX: number;
+  bsLenCm: number;
+  bsBottomY: number;
+  bsBackZ: number;
+  stoneThicknessCm: number;
+  metrics: CountertopTextureMetrics;
+  isTransparent: boolean;
+  matProps: any;
+  matKey: string;
+}) {
+  const spansKey = spans
+    .map((s) => `${s.x0.toFixed(2)}:${s.x1.toFixed(2)}:${s.h.toFixed(2)}`)
+    .join('|');
+
+  const geom = useMemo(() => {
+    if (spans.length === 0) return null;
+
+    const shape = new THREE.Shape();
+    shape.moveTo(spans[0].x0, 0);
+    shape.lineTo(spans[spans.length - 1].x1, 0);
+    shape.lineTo(spans[spans.length - 1].x1, spans[spans.length - 1].h);
+
+    for (let i = spans.length - 1; i >= 0; i--) {
+      shape.lineTo(spans[i].x0, spans[i].h);
+      if (i > 0) {
+        shape.lineTo(spans[i].x0, spans[i - 1].h);
+      }
+    }
+    shape.closePath();
+
+    const maxH = Math.max(...spans.map((s) => s.h), 1);
+    const { imgWidthCm, imgHeightCm, isPortrait } = metrics;
+    const usePortraitRot = isPortrait && bsLenCm > maxH;
+
+    const mapFaceUV = (vx: number, vy: number) => {
+      const px = vx - bsMinX;
+      const py = vy;
+      if (usePortraitRot) {
+        return new THREE.Vector2((maxH - py) / imgWidthCm, px / imgHeightCm);
+      }
+      return new THREE.Vector2(px / imgWidthCm, py / imgHeightCm);
+    };
+
+    const mapEdgeUV = (aCm: number, bCm: number) => {
+      if (usePortraitRot) {
+        return new THREE.Vector2(bCm / imgWidthCm, aCm / imgHeightCm);
+      }
+      return new THREE.Vector2(aCm / imgWidthCm, bCm / imgHeightCm);
+    };
+
+    const uvGenerator: THREE.UVGenerator = {
+      generateTopUV(_geometry, vertices, indexA, indexB, indexC) {
+        return [
+          mapFaceUV(vertices[indexA * 3], vertices[indexA * 3 + 1]),
+          mapFaceUV(vertices[indexB * 3], vertices[indexB * 3 + 1]),
+          mapFaceUV(vertices[indexC * 3], vertices[indexC * 3 + 1]),
+        ];
+      },
+      generateSideWallUV(_geometry, vertices, indexA, indexB, indexC, indexD) {
+        const ax = vertices[indexA * 3];
+        const ay = vertices[indexA * 3 + 1];
+        const az = vertices[indexA * 3 + 2];
+        const bx = vertices[indexB * 3];
+        const by = vertices[indexB * 3 + 1];
+        const bz = vertices[indexB * 3 + 2];
+        const cx = vertices[indexC * 3];
+        const cy = vertices[indexC * 3 + 1];
+        const cz = vertices[indexC * 3 + 2];
+        const dx = vertices[indexD * 3];
+        const dy = vertices[indexD * 3 + 1];
+        const dz = vertices[indexD * 3 + 2];
+
+        if (Math.abs(ay - by) < Math.abs(ax - bx)) {
+          return [
+            mapEdgeUV(ax - bsMinX, az),
+            mapEdgeUV(bx - bsMinX, bz),
+            mapEdgeUV(cx - bsMinX, cz),
+            mapEdgeUV(dx - bsMinX, dz),
+          ];
+        }
+        return [
+          mapEdgeUV(az, ay),
+          mapEdgeUV(bz, by),
+          mapEdgeUV(cz, cy),
+          mapEdgeUV(dz, dy),
+        ];
+      },
+    };
+
+    const g = new THREE.ExtrudeGeometry(shape, {
+      depth: stoneThicknessCm,
+      bevelEnabled: false,
+      UVGenerator: uvGenerator,
+    });
+    g.computeVertexNormals();
+    return g;
+  }, [
+    spansKey,
+    bsMinX,
+    bsLenCm,
+    stoneThicknessCm,
+    metrics.imgWidthCm,
+    metrics.imgHeightCm,
+    metrics.isPortrait,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (geom) geom.dispose();
+    };
+  }, [geom]);
+
+  if (!geom) return null;
+
+  return (
+    <mesh
+      position={[0, bsBottomY, bsBackZ]}
+      geometry={geom}
+      castShadow={!isTransparent}
+      receiveShadow={!isTransparent}
+    >
+      <meshStandardMaterial key={matKey} {...matProps} />
+      {isTransparent && <Edges scale={1} threshold={15} color="#555555" />}
+    </mesh>
+  );
+}
+
+// =========================================================================
 // COMPONENTE PRINCIPAL: KITCHEN COUNTERTOP 3D (CONTINUOUS SLABS & UNDERMOUNT SINK)
 // =========================================================================
 export function KitchenCountertop3D() {
@@ -1819,26 +2102,96 @@ export function KitchenCountertop3D() {
 
               const bsLenCm = Math.max(0.1, totalRunLengthCm + effectiveExtLeftCm + effectiveExtRightCm);
               const bsCenterShiftX = (effectiveExtRightCm - effectiveExtLeftCm) / 2;
+              const bsBottomY = cabTopY + stoneThicknessCm;
+              const bsBackZ = -run.cabinets[0].depth / 2;
+
+              if (backsplashMode === 'standard_5cm') {
+                return (
+                  <ScaledCountertopBoxMesh
+                    position={[
+                      bsCenterShiftX,
+                      bsBottomY + backsplashHeightCm / 2,
+                      bsBackZ + stoneThicknessCm / 2,
+                    ]}
+                    args={[bsLenCm, backsplashHeightCm, stoneThicknessCm]}
+                    metrics={textureMetrics}
+                    isTransparent={isTransparent}
+                    matProps={getCountertopMatProps()}
+                    matKey={countertopMatKey}
+                  />
+                );
+              }
+
+              // Respaldo alto regulable según formato de placa y altura libre de muro, con recorte automático bajo muebles aéreos
+              const slabHeightCm = Math.round((selectedProduct?.sheetHeightMm || 1600) / 10);
+              const maxBySlabCm = Math.max(55, slabHeightCm - 2);
+              const roomWallHeightCm = roomConfig?.wallHeight || 240;
+              const maxByWallCm = Math.max(10, roomWallHeightCm - bsBottomY);
+              const maxAllowedFullBsCm = Math.max(10, Math.min(maxBySlabCm, maxByWallCm));
+              const rawFullBsHeightCm =
+                override?.fullBacksplashHeightCm !== undefined
+                  ? override.fullBacksplashHeightCm
+                  : (countertopConfig.fullBacksplashHeightCm ?? 55);
+              const targetFullBsHeightCm = Math.min(
+                maxAllowedFullBsCm,
+                Math.max(10, rawFullBsHeightCm)
+              );
+
+              const bsMinX = bsCenterShiftX - bsLenCm / 2;
+              const bsMaxX = bsCenterShiftX + bsLenCm / 2;
+              const islands = computeSteppedBacksplashIslands({
+                run,
+                cabinets,
+                bsMinX,
+                bsMaxX,
+                bsBottomY,
+                bsBackZ,
+                stoneThicknessCm,
+                targetHeightCm: targetFullBsHeightCm,
+              });
 
               return (
-                <ScaledCountertopBoxMesh
-                  position={[
-                    bsCenterShiftX,
-                    cabTopY +
-                      stoneThicknessCm +
-                      (backsplashMode === 'standard_5cm' ? backsplashHeightCm / 2 : 27.5),
-                    -run.cabinets[0].depth / 2 + stoneThicknessCm / 2,
-                  ]}
-                  args={[
-                    bsLenCm,
-                    backsplashMode === 'standard_5cm' ? backsplashHeightCm : 55,
-                    stoneThicknessCm,
-                  ]}
-                  metrics={textureMetrics}
-                  isTransparent={isTransparent}
-                  matProps={getCountertopMatProps()}
-                  matKey={countertopMatKey}
-                />
+                <group>
+                  {islands.map((islandSpans, islandIdx) => {
+                    if (islandSpans.length === 1) {
+                      const s = islandSpans[0];
+                      const spanLen = s.x1 - s.x0;
+                      const spanCenterX = (s.x0 + s.x1) / 2;
+                      return (
+                        <ScaledCountertopBoxMesh
+                          key={`bs-island-${islandIdx}`}
+                          position={[
+                            spanCenterX,
+                            bsBottomY + s.h / 2,
+                            bsBackZ + stoneThicknessCm / 2,
+                          ]}
+                          args={[spanLen, s.h, stoneThicknessCm]}
+                          metrics={textureMetrics}
+                          xOffsetCm={Math.max(0, s.x0 - bsMinX)}
+                          isTransparent={isTransparent}
+                          matProps={getCountertopMatProps()}
+                          matKey={countertopMatKey}
+                        />
+                      );
+                    }
+
+                    return (
+                      <SteppedBacksplashMesh
+                        key={`bs-stepped-${islandIdx}`}
+                        spans={islandSpans}
+                        bsMinX={bsMinX}
+                        bsLenCm={bsLenCm}
+                        bsBottomY={bsBottomY}
+                        bsBackZ={bsBackZ}
+                        stoneThicknessCm={stoneThicknessCm}
+                        metrics={textureMetrics}
+                        isTransparent={isTransparent}
+                        matProps={getCountertopMatProps()}
+                        matKey={countertopMatKey}
+                      />
+                    );
+                  })}
+                </group>
               );
             })()}
 
