@@ -2130,7 +2130,7 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
 
   return (
     <>
-      <color attach="background" args={[isLight ? '#e2e8f0' : '#1a1a1a']} />
+      <color attach="background" args={[isLight ? '#e2e8f0' : '#33363b']} />
       <ambientLight intensity={isLight ? 0.65 : 0.55} />
       <directionalLight
         position={[200, 350, 250]}
@@ -2209,9 +2209,9 @@ function SceneContent({ theme = 'dark', cameraBridgeRef }: { theme?: 'dark' | 'l
         <mesh name="groundPlane" rotation={[-Math.PI/2, 0, 0]} position={[0, -1, 0]} receiveShadow={!is2D} onPointerDown={handlePointerDown}>
           <planeGeometry args={[20000, 20000]} />
           {is2D ? (
-            <meshBasicMaterial key="ground-2d" color={isLight ? '#e2e8f0' : '#1a1a1a'} toneMapped={false} />
+            <meshBasicMaterial key="ground-2d" color={isLight ? '#e2e8f0' : '#33363b'} toneMapped={false} />
           ) : (
-            <meshStandardMaterial key="ground-3d" color={isLight ? '#cbd5e1' : '#1e2022'} roughness={0.9} />
+            <meshStandardMaterial key="ground-3d" color={isLight ? '#cbd5e1' : '#3b3e44'} roughness={0.9} />
           )}
         </mesh>
 
