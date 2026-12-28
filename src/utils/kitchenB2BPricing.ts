@@ -435,10 +435,12 @@ export function calculateKitchenDualQuote(
   const subtotalPreAssemblyClp = includesPreAssembly ? cabinetsCount * preAssemblyRatePerCabinet : 0;
   const installationRatePerCabinet = rates.installationPricePerCabinet ?? 25000;
   const subtotalInstallationClp = includesInstallation ? cabinetsCount * installationRatePerCabinet : 0;
+  const buildingFloor = Math.max(1, Math.round(Number(serviceCfg.buildingFloor ?? 2) || 1));
+  const floorsToClimb = Math.max(0, buildingFloor - 1);
   const accessRatePerCabinet =
-    includesInstallation && serviceCfg.propertyType === 'building'
+    includesInstallation && serviceCfg.propertyType === 'building' && floorsToClimb > 0
       ? serviceCfg.buildingAccess === 'stairs'
-        ? (rates.buildingStairsSurchargePerCabinet ?? 6500)
+        ? (rates.buildingStairsSurchargePerCabinet ?? 6500) * floorsToClimb
         : (rates.buildingElevatorSurchargePerCabinet ?? 2000)
       : 0;
   const subtotalAccessSurchargeClp = includesInstallation ? cabinetsCount * accessRatePerCabinet : 0;
@@ -1212,7 +1214,10 @@ export function calculateKitchenDualQuote(
         serviceCfg.buildingAccess === 'stairs'
           ? 'Logística de Acceso — Edificio por Escalera'
           : 'Logística de Acceso — Edificio con Ascensor',
-      detail: `Subida de ${cabinetsCount} módulos${serviceCfg.buildingFloor ? ` (Piso ${serviceCfg.buildingFloor})` : ''}`,
+      detail:
+        serviceCfg.buildingAccess === 'stairs'
+          ? `Subida de ${cabinetsCount} módulos por escalera (Piso ${buildingFloor} · ${floorsToClimb} ${floorsToClimb === 1 ? 'piso subido' : 'pisos subidos'})`
+          : `Subida de ${cabinetsCount} módulos (Piso ${buildingFloor})`,
       qty: cabinetsCount,
       unit: 'Módulos',
       unitCostClp: accessRatePerCabinet,
