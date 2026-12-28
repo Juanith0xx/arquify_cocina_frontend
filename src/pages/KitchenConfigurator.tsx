@@ -63,6 +63,7 @@ import { KitchenAiChatPanel } from '../components/kitchen/KitchenAiChatPanel';
 import { StudioRenderModal } from '../components/common/StudioRenderModal';
 import { StudioRenderProvider } from '../components/common/StudioRenderContext';
 import { ModuleHoverPreviewPopup, HoveredModulePreview } from '../components/kitchen/ModuleHoverPreviewPopup';
+import { LiquidGlassPill, getLiquidGlassHoverSurfaceClass } from '../components/common/LiquidGlassHover';
 
 const sectionTitle = "text-xs uppercase tracking-wider text-orange-400 font-bold mb-3 mt-4 first:mt-0";
 const labelClass = "text-xs uppercase tracking-wider text-slate-300 font-semibold";
@@ -84,11 +85,9 @@ const ToggleBtn = ({ active, onClick, label, isLight }: { active: boolean, onCli
     className={
       active 
         ? isLight
-          ? "w-full py-1.5 px-3 bg-orange-500/10 text-orange-700 border border-orange-400/70 rounded-xl text-center cursor-pointer transition-all text-xs font-semibold"
-          : activeBtnClass 
-        : isLight 
-          ? "w-full py-1.5 px-3 bg-white border border-slate-200 rounded-xl text-center cursor-pointer hover:border-slate-300 hover:bg-slate-50 transition-all text-xs font-medium text-slate-700"
-          : btnClass
+          ? "w-full py-1.5 px-3 bg-orange-500/12 text-orange-700 border border-orange-400/70 rounded-xl text-center cursor-pointer transition-all text-xs font-semibold shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)] hover:bg-orange-500/18"
+          : "w-full py-1.5 px-3 bg-orange-500/20 border border-orange-500/70 rounded-xl text-center cursor-pointer text-orange-300 transition-all text-xs font-semibold shadow-[0_0_10px_rgba(249,115,22,0.15),inset_0_1px_1px_rgba(255,255,255,0.16)] hover:bg-orange-500/28"
+        : `w-full py-1.5 px-3 border rounded-xl text-center cursor-pointer transition-all text-xs font-medium ${getLiquidGlassHoverSurfaceClass(Boolean(isLight))}`
     }
   >
     {label}
@@ -546,6 +545,15 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
     }, 220);
   };
   const [hoveredDockItemId, setHoveredDockItemId] = useState<string | null>(null);
+  const [hoveredCotasLevel, setHoveredCotasLevel] = useState<number | null>(null);
+  const [hoveredTopViewId, setHoveredTopViewId] = useState<'2d' | '3d' | 'ar' | null>(null);
+  const [hoveredTopHistoryId, setHoveredTopHistoryId] = useState<'undo' | 'redo' | null>(null);
+  const [hoveredTopAiId, setHoveredTopAiId] = useState<'render' | 'ettore' | null>(null);
+  const [hoveredExportItemId, setHoveredExportItemId] = useState<string | null>(null);
+  const [hoveredUserMenuItemId, setHoveredUserMenuItemId] = useState<string | null>(null);
+  const [hoveredLeftTabId, setHoveredLeftTabId] = useState<'modules' | 'placed' | null>(null);
+  const [hoveredRightTabId, setHoveredRightTabId] = useState<'module' | 'materials' | 'engineering' | 'mep' | 'decoration' | null>(null);
+  const [hoveredEngOptionKey, setHoveredEngOptionKey] = useState<string | null>(null);
   const [hoveredRightAccordionId, setHoveredRightAccordionId] = useState<string | null>(null);
   const [hoveredRightRailItem, setHoveredRightRailItem] = useState<{
     id: string;
@@ -1536,21 +1544,19 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         }}
       />
 
-      <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b lg:border lg:absolute lg:top-2 xl:top-2.5 2xl:top-3 lg:inset-x-2 xl:inset-x-2.5 2xl:inset-x-3 lg:rounded-2xl lg:px-2.5 xl:px-3 2xl:px-4 lg:py-1.5 2xl:py-2 backdrop-blur-xl z-30 transition-all shrink-0 ${
+      <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b lg:border lg:absolute lg:top-2 xl:top-2.5 2xl:top-3 lg:inset-x-2 xl:inset-x-2.5 2xl:inset-x-3 lg:rounded-2xl lg:px-2.5 xl:px-3 2xl:px-4 lg:py-1.5 2xl:py-2 backdrop-blur-2xl z-30 transition-all shrink-0 ${
         isLight
-          ? 'border-slate-200/85 bg-white/85 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
-          : 'border-white/10 bg-zinc-950/80 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+          ? 'border-white/85 bg-white/80 ring-1 ring-inset ring-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.08)]'
+          : 'border-white/15 bg-zinc-950/75 ring-1 ring-inset ring-white/10 shadow-[0_12px_34px_rgba(0,0,0,0.48)]'
       }`}>
         {/* Zona Izquierda: Identidad de marca + metadatos del proyecto + píldora de presupuesto */}
         <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-2 2xl:gap-3 shrink-0">
           <button 
             onClick={onNavigate} 
-            className={`p-1.5 rounded-xl transition-colors border cursor-pointer ${
-              isLight ? 'bg-slate-50/90 hover:bg-slate-100 border-slate-200/80 text-slate-500 hover:text-slate-800' : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
-            }`} 
+            className={`group p-1.5 rounded-xl transition-all border cursor-pointer ${getLiquidGlassHoverSurfaceClass(isLight)}`} 
             title="Volver al Inicio"
           >
-            <ArrowLeft size={14} strokeWidth={1.75} />
+            <ArrowLeft size={14} strokeWidth={1.75} className="transition-colors group-hover:text-orange-500" />
           </button>
 
           <span className="font-bellota text-lg 2xl:text-xl font-bold lowercase text-orange-500 tracking-tight select-none leading-none">arquify</span>
@@ -1564,8 +1570,10 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               if (activeArchElementId) setActiveArchElement(null);
               setRoomPlannerOpen(true);
             }}
-            className={`hidden md:flex flex-col text-left px-1.5 2xl:px-2 py-0.5 rounded-xl transition-colors cursor-pointer ${
-              isLight ? 'hover:bg-slate-100/80' : 'hover:bg-white/5'
+            className={`hidden md:flex flex-col text-left px-2 2xl:px-2.5 py-0.5 rounded-xl border border-transparent transition-all cursor-pointer ${
+              isLight
+                ? 'hover:bg-white/92 hover:border-white hover:shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                : 'hover:bg-white/[0.11] hover:border-white/20 hover:shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_1px_rgba(255,255,255,0.18)]'
             }`}
             title="Editar forma y dimensiones de la habitación"
           >
@@ -1687,32 +1695,65 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
         {/* Zona Central: Selector segmentado compacto (2D | 3D | Ver en AR) + Undo/Redo discreto */}
         <div className="hidden lg:flex items-center gap-1.5 2xl:gap-2">
-          <div className={`flex items-center p-0.5 2xl:p-1 rounded-xl border ${
-            isLight ? 'bg-slate-100/90 border-slate-200/70' : 'bg-white/5 border-white/10'
-          }`}>
+          <div
+            onMouseLeave={() => setHoveredTopViewId(null)}
+            className={`flex items-center gap-0.5 p-0.5 2xl:p-1 rounded-xl border ${
+              isLight ? 'bg-slate-100/80 border-slate-200/75' : 'bg-white/[0.05] border-white/12'
+            }`}
+          >
             <button
               onClick={() => setViewMode('2d')}
-              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
+              onMouseEnter={() => setHoveredTopViewId('2d')}
+              className={`relative px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === '2d'
                   ? isLight
-                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-white font-semibold shadow-xs'
-                  : isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-white font-semibold'
+                  : isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
               }`}
             >
-              2D
+              {viewMode === '2d' && (
+                <motion.span
+                  layoutId="top-view-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.14] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {hoveredTopViewId === '2d' && viewMode !== '2d' && (
+                <LiquidGlassPill layoutId="top-view-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+              )}
+              <span className="relative z-10">2D</span>
             </button>
             <button
               onClick={() => setViewMode('3d')}
-              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
+              onMouseEnter={() => setHoveredTopViewId('3d')}
+              className={`relative px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === '3d'
                   ? isLight
-                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-white font-semibold shadow-xs'
-                  : isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-white font-semibold'
+                  : isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
               }`}
             >
-              3D
+              {viewMode === '3d' && (
+                <motion.span
+                  layoutId="top-view-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.14] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {hoveredTopViewId === '3d' && viewMode !== '3d' && (
+                <LiquidGlassPill layoutId="top-view-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+              )}
+              <span className="relative z-10">3D</span>
             </button>
             <button
               onClick={() => {
@@ -1720,50 +1761,72 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeArchElementId) setActiveArchElement(null);
                 setIsArModalOpen(true);
               }}
-              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
+              onMouseEnter={() => setHoveredTopViewId('ar')}
+              className={`relative px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
                 isArModalOpen
                   ? isLight
-                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
-                  : isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'
+                    ? 'text-orange-600 font-semibold'
+                    : 'text-orange-400 font-semibold'
+                  : isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
               }`}
               title="Generar código QR para ver este proyecto en Realidad Aumentada (escala 1:1)"
             >
-              <span>Ver en AR</span>
+              {isArModalOpen && (
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                    isLight
+                      ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                      : 'bg-orange-500/20 border-orange-400/45 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+                  }`}
+                />
+              )}
+              {hoveredTopViewId === 'ar' && (
+                <LiquidGlassPill layoutId="top-view-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+              )}
+              <span className="relative z-10">Ver en AR</span>
             </button>
           </div>
 
           {/* Deshacer / Rehacer discretos */}
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-0.5" onMouseLeave={() => setHoveredTopHistoryId(null)}>
             <button
               onClick={undo}
               disabled={!canUndo()}
-              className={`p-1.5 rounded-lg transition-all ${
+              onMouseEnter={() => canUndo() && setHoveredTopHistoryId('undo')}
+              className={`relative p-1.5 rounded-xl transition-colors ${
                 canUndo()
                   ? isLight
-                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/90 cursor-pointer active:scale-95'
-                    : 'text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer active:scale-95'
+                    ? 'text-slate-500 hover:text-orange-600 cursor-pointer active:scale-95'
+                    : 'text-slate-300 hover:text-orange-400 cursor-pointer active:scale-95'
                   : 'opacity-25 cursor-not-allowed text-slate-400'
               }`}
               title={canUndo() ? 'Deshacer (Ctrl+Z)' : 'Sin acciones para deshacer'}
               aria-label="Deshacer"
             >
-              <Undo2 size={14} strokeWidth={1.75} />
+              {hoveredTopHistoryId === 'undo' && canUndo() && (
+                <LiquidGlassPill layoutId="top-history-glass-pill" isLight={isLight} roundedClass="rounded-xl" />
+              )}
+              <Undo2 size={14} strokeWidth={1.75} className="relative z-10" />
             </button>
             <button
               onClick={redo}
               disabled={!canRedo()}
-              className={`p-1.5 rounded-lg transition-all ${
+              onMouseEnter={() => canRedo() && setHoveredTopHistoryId('redo')}
+              className={`relative p-1.5 rounded-xl transition-colors ${
                 canRedo()
                   ? isLight
-                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/90 cursor-pointer active:scale-95'
-                    : 'text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer active:scale-95'
+                    ? 'text-slate-500 hover:text-orange-600 cursor-pointer active:scale-95'
+                    : 'text-slate-300 hover:text-orange-400 cursor-pointer active:scale-95'
                   : 'opacity-25 cursor-not-allowed text-slate-400'
               }`}
               title={canRedo() ? 'Rehacer (Ctrl+Y / Ctrl+Shift+Z)' : 'Sin acciones para rehacer'}
               aria-label="Rehacer"
             >
-              <Redo2 size={14} strokeWidth={1.75} />
+              {hoveredTopHistoryId === 'redo' && canRedo() && (
+                <LiquidGlassPill layoutId="top-history-glass-pill" isLight={isLight} roundedClass="rounded-xl" />
+              )}
+              <Redo2 size={14} strokeWidth={1.75} className="relative z-10" />
             </button>
           </div>
         </div>
@@ -1772,7 +1835,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         <div className="hidden lg:flex items-center gap-1.5 2xl:gap-2">
           {/* Módulo unificado AI PRO */}
           <div className={`relative ${isLight ? 'arquify-ai-pro-shell' : 'arquify-ai-pro-shell-dark'}`}>
-            <span className={`pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[8px] font-bold tracking-wider uppercase flex items-center gap-0.5 border whitespace-nowrap ${
+            <span className={`pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[8px] font-bold tracking-wider uppercase flex items-center gap-0.5 border whitespace-nowrap z-20 ${
               isLight
                 ? 'bg-white border-orange-200/90 text-orange-600 shadow-2xs'
                 : 'bg-zinc-900 border-orange-500/40 text-orange-400'
@@ -1780,12 +1843,16 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               <Sparkles size={8} className="text-orange-500" />
               <span>AI PRO</span>
             </span>
-            <div className={`flex items-center gap-0.5 2xl:gap-1 px-1.5 2xl:px-2 py-0.5 2xl:py-1 rounded-[11px] ${
-              isLight ? 'bg-white/95' : 'bg-zinc-950/95'
-            }`}>
+            <div
+              onMouseLeave={() => setHoveredTopAiId(null)}
+              className={`flex items-center gap-0.5 2xl:gap-1 px-1 2xl:px-1.5 py-0.5 rounded-[11px] ${
+                isLight ? 'bg-white/95' : 'bg-zinc-950/95'
+              }`}
+            >
               {/* Toggle Render AI */}
               <button
                 type="button"
+                onMouseEnter={() => setHoveredTopAiId('render')}
                 onClick={() => {
                   if (activeCabinetId) setActiveCabinet(null);
                   if (activeArchElementId) setActiveArchElement(null);
@@ -1795,13 +1862,16 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     openRenderOrPromptSave();
                   }
                 }}
-                className={`flex items-center gap-1 2xl:gap-1.5 px-1 2xl:px-1.5 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                className={`relative flex items-center gap-1 2xl:gap-1.5 px-1.5 2xl:px-2 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isLight ? 'text-slate-700 hover:text-slate-950' : 'text-slate-200 hover:text-white'
                 }`}
                 title="Generar render fotorrealista con IA"
               >
-                <span>Render AI</span>
-                <span className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                {hoveredTopAiId === 'render' && (
+                  <LiquidGlassPill layoutId="top-ai-glass-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+                )}
+                <span className="relative z-10">Render AI</span>
+                <span className={`relative z-10 inline-flex h-4 w-7 items-center rounded-full transition-colors ${
                   isNanoBananaModalOpen
                     ? 'bg-orange-500'
                     : isLight ? 'bg-orange-200/80' : 'bg-orange-500/25'
@@ -1817,8 +1887,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               {/* Toggle Ettore AI */}
               <button
                 type="button"
+                onMouseEnter={() => setHoveredTopAiId('ettore')}
                 onClick={() => setIsAiChatOpen((prev) => !prev)}
-                className={`flex items-center gap-1 2xl:gap-1.5 px-1 2xl:px-1.5 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                className={`relative flex items-center gap-1 2xl:gap-1.5 px-1.5 2xl:px-2 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isLight ? 'text-slate-700 hover:text-slate-950' : 'text-slate-200 hover:text-white'
                 }`}
                 title={
@@ -1827,9 +1898,12 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     : 'Abrir chat con Ettore (Diseñador IA)'
                 }
               >
-                {isFreeUser && <Lock size={11} className="text-amber-500 shrink-0" />}
-                <span>Ettore AI</span>
-                <span className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                {hoveredTopAiId === 'ettore' && (
+                  <LiquidGlassPill layoutId="top-ai-glass-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+                )}
+                {isFreeUser && <Lock size={11} className="relative z-10 text-amber-500 shrink-0" />}
+                <span className="relative z-10">Ettore AI</span>
+                <span className={`relative z-10 inline-flex h-4 w-7 items-center rounded-full transition-colors ${
                   isAiChatOpen
                     ? 'bg-purple-500'
                     : isLight ? 'bg-purple-200/80' : 'bg-purple-500/25'
@@ -1846,35 +1920,46 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           <div className="relative" ref={exportMenuRef}>
             <button
               onClick={() => setIsExportMenuOpen(!isExportMenuOpen)}
-              className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-xl border text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+              className={`group flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-xl border text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                 isExportMenuOpen
-                  ? isLight ? 'bg-slate-100 border-slate-300 text-slate-900' : 'bg-white/15 border-white/25 text-white'
-                  : isLight
-                    ? 'bg-white/95 hover:bg-slate-50 border-slate-200/90 text-slate-700'
-                    : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
+                  ? isLight
+                    ? 'bg-white/95 border-orange-300/80 text-slate-950 shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                    : 'bg-white/[0.14] border-orange-500/50 text-white shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  : getLiquidGlassHoverSurfaceClass(isLight)
               }`}
               title="Opciones de cotización comercial, B2B, planos y OpenBIM"
             >
               <span>Exportar / Cotizar</span>
-              <ChevronDown size={13} strokeWidth={1.75} className={`text-slate-400 transition-transform duration-200 ${isExportMenuOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown size={13} strokeWidth={1.75} className={`transition-all duration-200 ${isExportMenuOpen ? 'rotate-180 text-orange-500' : 'text-slate-400 group-hover:text-orange-500'}`} />
             </button>
 
             {isExportMenuOpen && (
-              <div className={`absolute right-0 mt-2 w-64 rounded-2xl border shadow-[0_12px_32px_rgba(15,23,42,0.12)] backdrop-blur-xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in duration-150 ${
-                isLight ? 'bg-white/95 border-slate-200/90 text-slate-800' : 'bg-zinc-900/95 border-white/15 text-slate-200'
-              }`}>
+              <div
+                onMouseLeave={() => setHoveredExportItemId(null)}
+                className={`absolute right-0 mt-2 w-64 rounded-2xl border backdrop-blur-2xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in duration-150 ${
+                  isLight
+                    ? 'bg-white/86 border-white/90 text-slate-800 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.14)]'
+                    : 'bg-zinc-950/84 border-white/15 text-slate-200 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.58)]'
+                }`}
+              >
                 {/* Cotización PDF Comercial */}
                 <button
+                  onMouseEnter={() => setHoveredExportItemId('pdf')}
                   onClick={() => {
                     setIsExportMenuOpen(false);
                     handleDirectCommercialPdfDownload();
                   }}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-orange-500/10 hover:text-orange-700' : 'hover:bg-white/10 hover:text-orange-400'
+                  className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                    hoveredExportItemId === 'pdf'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : ''
                   }`}
                 >
-                  <Download size={15} strokeWidth={1.75} className="text-orange-500 shrink-0" />
-                  <div className="flex flex-col">
+                  {hoveredExportItemId === 'pdf' && (
+                    <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <Download size={15} strokeWidth={1.75} className="relative z-10 text-orange-500 shrink-0" />
+                  <div className="relative z-10 flex flex-col">
                     <span className="font-semibold">Cotización PDF Comercial</span>
                     <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Ficha con renders 3D y presupuesto cliente</span>
                   </div>
@@ -1883,16 +1968,22 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 {/* Cotización B2B */}
                 {canAccessIndustrialOutputs && (
                   <button
+                    onMouseEnter={() => setHoveredExportItemId('b2b')}
                     onClick={() => {
                       setIsExportMenuOpen(false);
                       setIsB2BQuoteOpen(true);
                     }}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                      isLight ? 'hover:bg-orange-500/10 hover:text-orange-700' : 'hover:bg-white/10 hover:text-amber-400'
+                    className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                      hoveredExportItemId === 'b2b'
+                        ? isLight ? 'text-slate-950' : 'text-white'
+                        : ''
                     }`}
                   >
-                    <DollarSign size={15} strokeWidth={1.75} className="text-emerald-600 shrink-0" />
-                    <div className="flex flex-col">
+                    {hoveredExportItemId === 'b2b' && (
+                      <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                    )}
+                    <DollarSign size={15} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${hoveredExportItemId === 'b2b' ? 'text-orange-500' : 'text-emerald-600'}`} />
+                    <div className="relative z-10 flex flex-col">
                       <span className="font-semibold">Cotización B2B Fábrica</span>
                       <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Margen industrial vs PVP sugerido</span>
                     </div>
@@ -1902,16 +1993,22 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 {/* Exportar 3D / BIM */}
                 {canAccessIndustrialOutputs && (
                   <button
+                    onMouseEnter={() => setHoveredExportItemId('bim')}
                     onClick={() => {
                       setIsExportMenuOpen(false);
                       setIsBimModalOpen(true);
                     }}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                      isLight ? 'hover:bg-slate-100 hover:text-slate-900' : 'hover:bg-white/10 hover:text-indigo-400'
+                    className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                      hoveredExportItemId === 'bim'
+                        ? isLight ? 'text-slate-950' : 'text-white'
+                        : ''
                     }`}
                   >
-                    <Box size={15} strokeWidth={1.75} className="text-slate-500 shrink-0" />
-                    <div className="flex flex-col">
+                    {hoveredExportItemId === 'bim' && (
+                      <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                    )}
+                    <Box size={15} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${hoveredExportItemId === 'bim' ? 'text-orange-500' : 'text-slate-500'}`} />
+                    <div className="relative z-10 flex flex-col">
                       <span className="font-semibold">Exportar 3D / BIM</span>
                       <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>.OBJ, .IFC, .DXF para Revit y SketchUp</span>
                     </div>
@@ -1921,34 +2018,48 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 {/* Planos y Despiece CAD/CAM */}
                 {canAccessIndustrialOutputs && (
                   <button
+                    onMouseEnter={() => setHoveredExportItemId('cad')}
                     onClick={() => {
                       setIsExportMenuOpen(false);
                       globalState.setIsPrinting(true);
                     }}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                      isLight ? 'hover:bg-orange-500/10 hover:text-orange-700' : 'hover:bg-white/10 hover:text-orange-400'
+                    className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                      hoveredExportItemId === 'cad'
+                        ? isLight ? 'text-slate-950' : 'text-white'
+                        : ''
                     }`}
                   >
-                    <FileText size={15} strokeWidth={1.75} className="text-orange-500 shrink-0" />
-                    <div className="flex flex-col">
+                    {hoveredExportItemId === 'cad' && (
+                      <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                    )}
+                    <FileText size={15} strokeWidth={1.75} className="relative z-10 text-orange-500 shrink-0" />
+                    <div className="relative z-10 flex flex-col">
                       <span className="font-semibold">Planos y Despiece (CAD)</span>
                       <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Láminas técnicas 2D y etiquetas</span>
                     </div>
                   </button>
                 )}
 
+                <div className={`my-0.5 border-t ${isLight ? 'border-slate-200/70' : 'border-white/10'}`} />
+
                 {/* Backoffice y Modo Cliente */}
                 <button
+                  onMouseEnter={() => setHoveredExportItemId('backoffice')}
                   onClick={() => {
                     setIsExportMenuOpen(false);
                     setIsBackofficeOpen(true);
                   }}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer border-t mt-0.5 pt-2 ${
-                    isLight ? 'border-slate-100 hover:bg-slate-100 hover:text-slate-900' : 'border-white/5 hover:bg-white/10 hover:text-orange-400'
+                  className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                    hoveredExportItemId === 'backoffice'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : ''
                   }`}
                 >
-                  <Sliders size={15} strokeWidth={1.75} className="text-slate-500 shrink-0" />
-                  <div className="flex flex-col">
+                  {hoveredExportItemId === 'backoffice' && (
+                    <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <Sliders size={15} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${hoveredExportItemId === 'backoffice' ? 'text-orange-500' : 'text-slate-500'}`} />
+                  <div className="relative z-10 flex flex-col">
                     <span className="font-semibold">Backoffice & Modo Cliente</span>
                     <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Ajustar margen de venta y proyectos</span>
                   </div>
@@ -1977,9 +2088,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs font-bold transition-all cursor-pointer overflow-hidden ${
                 isUserMenuOpen
                   ? 'border-orange-400 ring-2 ring-orange-500/20'
-                  : isLight
-                    ? 'bg-slate-100 hover:bg-slate-200/80 border-slate-200/90 text-slate-700'
-                    : 'bg-zinc-800 hover:bg-zinc-700 border-white/15 text-slate-200'
+                  : getLiquidGlassHoverSurfaceClass(isLight)
               }`}
               title="Opciones de vista, tema y cuenta"
               aria-label="Menú de usuario y utilidades"
@@ -2001,11 +2110,16 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </button>
 
             {isUserMenuOpen && (
-              <div className={`absolute right-0 mt-2 w-56 rounded-2xl border shadow-[0_12px_32px_rgba(15,23,42,0.12)] backdrop-blur-xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in duration-150 ${
-                isLight ? 'bg-white/95 border-slate-200/90 text-slate-700' : 'bg-zinc-900/95 border-white/15 text-slate-200'
-              }`}>
+              <div
+                onMouseLeave={() => setHoveredUserMenuItemId(null)}
+                className={`absolute right-0 mt-2 w-56 rounded-2xl border backdrop-blur-2xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in duration-150 ${
+                  isLight
+                    ? 'bg-white/86 border-white/90 text-slate-700 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.14)]'
+                    : 'bg-zinc-950/84 border-white/15 text-slate-200 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.58)]'
+                }`}
+              >
                 {(currentUser?.full_name || currentUser?.email || supabaseUser?.email) && (
-                  <div className={`px-3 py-2 border-b mb-0.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                  <div className={`px-3 py-2 border-b mb-0.5 ${isLight ? 'border-slate-200/70' : 'border-white/10'}`}>
                     <div className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                       {currentUser?.full_name || currentUser?.email || supabaseUser?.email}
                     </div>
@@ -2015,65 +2129,93 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('theme')}
                   onClick={() => { toggleTheme(); setIsUserMenuOpen(false); }}
-                  className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/10 text-slate-200'
+                  className={`relative flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    hoveredUserMenuItemId === 'theme'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : isLight ? 'text-slate-700' : 'text-slate-200'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    {theme === 'dark' ? <Sun size={14} strokeWidth={1.75} className="text-amber-500" /> : <Moon size={14} strokeWidth={1.75} className="text-slate-500" />}
+                  {hoveredUserMenuItemId === 'theme' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <span className="relative z-10 flex items-center gap-2">
+                    {theme === 'dark' ? <Sun size={14} strokeWidth={1.75} className="text-amber-500" /> : <Moon size={14} strokeWidth={1.75} className={`transition-colors ${hoveredUserMenuItemId === 'theme' ? 'text-orange-500' : 'text-slate-500'}`} />}
                     <span>{theme === 'dark' ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}</span>
                   </span>
                 </button>
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('left-panel')}
                   onClick={() => { setIsLeftSidebarCollapsed(!isLeftSidebarCollapsed); setIsUserMenuOpen(false); }}
-                  className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/10 text-slate-200'
+                  className={`relative flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    hoveredUserMenuItemId === 'left-panel'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : isLight ? 'text-slate-700' : 'text-slate-200'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    <PanelLeft size={14} strokeWidth={1.75} className="text-slate-400" />
+                  {hoveredUserMenuItemId === 'left-panel' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <span className="relative z-10 flex items-center gap-2">
+                    <PanelLeft size={14} strokeWidth={1.75} className={`transition-colors ${hoveredUserMenuItemId === 'left-panel' ? 'text-orange-500' : 'text-slate-400'}`} />
                     <span>{isLeftSidebarCollapsed ? 'Mostrar Catálogo' : 'Ocultar Catálogo'}</span>
                   </span>
                 </button>
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('right-panel')}
                   onClick={() => { setIsRightSidebarCollapsed(!isRightSidebarCollapsed); setIsUserMenuOpen(false); }}
-                  className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/10 text-slate-200'
+                  className={`relative flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    hoveredUserMenuItemId === 'right-panel'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : isLight ? 'text-slate-700' : 'text-slate-200'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    <PanelRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                  {hoveredUserMenuItemId === 'right-panel' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <span className="relative z-10 flex items-center gap-2">
+                    <PanelRight size={14} strokeWidth={1.75} className={`transition-colors ${hoveredUserMenuItemId === 'right-panel' ? 'text-orange-500' : 'text-slate-400'}`} />
                     <span>{isRightSidebarCollapsed ? 'Mostrar Inspector' : 'Ocultar Inspector'}</span>
                   </span>
                 </button>
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('backoffice')}
                   onClick={() => { setIsBackofficeOpen(true); setIsUserMenuOpen(false); }}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/10 text-slate-200'
+                  className={`relative flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    hoveredUserMenuItemId === 'backoffice'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : isLight ? 'text-slate-700' : 'text-slate-200'
                   }`}
                 >
-                  <Sliders size={14} strokeWidth={1.75} className="text-slate-400" />
-                  <span>Backoffice & Precios</span>
+                  {hoveredUserMenuItemId === 'backoffice' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <Sliders size={14} strokeWidth={1.75} className={`relative z-10 transition-colors ${hoveredUserMenuItemId === 'backoffice' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10">Backoffice & Precios</span>
                 </button>
 
-                <div className={`my-0.5 border-t ${isLight ? 'border-slate-100' : 'border-white/10'}`} />
+                <div className={`my-0.5 border-t ${isLight ? 'border-slate-200/70' : 'border-white/10'}`} />
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('reset')}
                   onClick={() => { setIsResetModalOpen(true); setIsUserMenuOpen(false); }}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'text-rose-600 hover:bg-rose-50' : 'text-rose-400 hover:bg-rose-500/15'
+                  className={`relative flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    isLight ? 'text-rose-600' : 'text-rose-400'
                   }`}
                 >
-                  <RotateCcw size={14} strokeWidth={1.75} />
-                  <span>Partir de Cero</span>
+                  {hoveredUserMenuItemId === 'reset' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} variant="danger" />
+                  )}
+                  <RotateCcw size={14} strokeWidth={1.75} className="relative z-10" />
+                  <span className="relative z-10">Partir de Cero</span>
                 </button>
               </div>
             )}
@@ -2547,16 +2689,17 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 ? 'bg-white/80 border-white/85 ring-1 ring-inset ring-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.08)]'
                 : 'bg-zinc-950/75 border-white/15 ring-1 ring-inset ring-white/10 shadow-[0_12px_34px_rgba(0,0,0,0.48)]'
             }`}>
-              <div className="grid grid-cols-2 flex-1 min-w-0 relative">
+              <div className="grid grid-cols-2 flex-1 min-w-0 relative" onMouseLeave={() => setHoveredLeftTabId(null)}>
                 <button
                   onClick={() => setLeftTab('modules')}
+                  onMouseEnter={() => setHoveredLeftTabId('modules')}
                   className={`relative flex items-center justify-center gap-1 2xl:gap-1.5 py-1.5 2xl:py-2 px-1.5 2xl:px-2 rounded-xl text-[11px] 2xl:text-xs font-medium transition-colors cursor-pointer ${
                     leftTab === 'modules'
                       ? isLight
                         ? 'text-slate-900 font-semibold'
                         : 'text-white font-semibold'
                       : isLight
-                        ? 'text-slate-500 hover:text-slate-800'
+                        ? 'text-slate-500 hover:text-slate-900'
                         : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -2571,18 +2714,22 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       }`}
                     />
                   )}
-                  <Box size={13} strokeWidth={1.75} className={`relative z-10 shrink-0 ${leftTab === 'modules' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  {hoveredLeftTabId === 'modules' && leftTab !== 'modules' && (
+                    <LiquidGlassPill layoutId="left-tab-hover-pill" isLight={isLight} variant="subtle" />
+                  )}
+                  <Box size={13} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${leftTab === 'modules' || hoveredLeftTabId === 'modules' ? 'text-orange-500' : 'text-slate-400'}`} />
                   <span className="relative z-10 truncate">Módulos</span>
                 </button>
                 <button
                   onClick={() => setLeftTab('placed')}
+                  onMouseEnter={() => setHoveredLeftTabId('placed')}
                   className={`relative flex items-center justify-center gap-1 2xl:gap-1.5 py-1.5 2xl:py-2 px-1.5 2xl:px-2 rounded-xl text-[11px] 2xl:text-xs font-medium transition-colors cursor-pointer ${
                     leftTab === 'placed'
                       ? isLight
                         ? 'text-slate-900 font-semibold'
                         : 'text-white font-semibold'
                       : isLight
-                        ? 'text-slate-500 hover:text-slate-800'
+                        ? 'text-slate-500 hover:text-slate-900'
                         : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -2597,7 +2744,10 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       }`}
                     />
                   )}
-                  <ListOrdered size={13} strokeWidth={1.75} className={`relative z-10 shrink-0 ${leftTab === 'placed' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  {hoveredLeftTabId === 'placed' && leftTab !== 'placed' && (
+                    <LiquidGlassPill layoutId="left-tab-hover-pill" isLight={isLight} variant="subtle" />
+                  )}
+                  <ListOrdered size={13} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${leftTab === 'placed' || hoveredLeftTabId === 'placed' ? 'text-orange-500' : 'text-slate-400'}`} />
                   <span className="relative z-10 truncate">Escena</span>
                   {cabinets.length > 0 && (
                     <span className={`relative z-10 min-w-[16px] 2xl:min-w-[18px] h-[16px] 2xl:h-[18px] px-1 inline-flex items-center justify-center rounded-full text-[9.5px] 2xl:text-[10px] font-semibold tabular-nums shrink-0 ${
@@ -3568,26 +3718,31 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                           className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
                           title="Criterio de Cotas Técnicas"
                         />
-                        <div className="grid grid-cols-3 gap-1 mt-2.5">
+                        <div className="grid grid-cols-3 gap-1 mt-2.5" onMouseLeave={() => setHoveredCotasLevel(null)}>
                           {([1, 2, 3, 4, 5, 6] as const).map((lvl) => {
                             const active = globalState.dimensionLevel === lvl;
+                            const isHoveredLvl = hoveredCotasLevel === lvl;
                             return (
                               <button
                                 key={lvl}
                                 type="button"
+                                onMouseEnter={() => setHoveredCotasLevel(lvl)}
                                 onClick={() => globalState.setDimensionLevel(lvl)}
-                                className={`px-1.5 py-1 rounded-xl text-[10px] font-medium transition-all cursor-pointer truncate ${
+                                className={`relative px-1.5 py-1 rounded-xl text-[10px] font-medium transition-colors cursor-pointer truncate border overflow-hidden ${
                                   active
                                     ? isLight
-                                      ? 'bg-orange-500/12 text-orange-700 border border-orange-300/80 font-semibold'
-                                      : 'bg-orange-500/25 text-orange-300 border border-orange-500/50 font-semibold'
+                                      ? 'bg-orange-500/12 text-orange-700 border-orange-300/80 font-semibold'
+                                      : 'bg-orange-500/25 text-orange-300 border-orange-500/50 font-semibold'
                                     : isLight
-                                      ? 'bg-white/70 text-slate-600 border border-slate-200/70 hover:bg-white hover:text-slate-900'
-                                      : 'bg-white/[0.04] text-slate-400 border border-white/10 hover:bg-white/10 hover:text-slate-200'
+                                      ? 'bg-white/60 text-slate-600 border-slate-200/70 hover:text-slate-950'
+                                      : 'bg-white/[0.03] text-slate-400 border-white/10 hover:text-white'
                                 }`}
                                 title={DIMENSION_LEVEL_DATA[lvl]?.title}
                               >
-                                {lvl}. {DIMENSION_LEVEL_DATA[lvl]?.shortLabel}
+                                {isHoveredLvl && !active && (
+                                  <LiquidGlassPill layoutId="cotas-level-glass-pill" isLight={isLight} />
+                                )}
+                                <span className="relative z-10">{lvl}. {DIMENSION_LEVEL_DATA[lvl]?.shortLabel}</span>
                               </button>
                             );
                           })}
@@ -4201,10 +4356,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           <ChevronRight size={13} strokeWidth={2.25} />
         </button>
         <nav className="flex-1 min-w-0 relative">
-          <div className={`grid ${hasSelectedModuleTarget ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5 relative`}>
+          <div className={`grid ${hasSelectedModuleTarget ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5 relative`} onMouseLeave={() => setHoveredRightTabId(null)}>
             {hasSelectedModuleTarget && (
               <button
                 type="button"
+                onMouseEnter={() => setHoveredRightTabId('module')}
                 onClick={() => setRightTab('module')}
                 className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 2xl:py-2 rounded-xl text-[10px] 2xl:text-[11px] font-medium transition-colors cursor-pointer ${
                   rightTab === 'module'
@@ -4212,7 +4368,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       ? 'text-slate-900 font-semibold'
                       : 'text-white font-semibold'
                     : isLight
-                      ? 'text-slate-500 hover:text-slate-800'
+                      ? 'text-slate-500 hover:text-slate-900'
                       : 'text-slate-400 hover:text-white'
                 }`}
                 title="Propiedades del elemento seleccionado"
@@ -4228,6 +4384,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     }`}
                   />
                 )}
+                {hoveredRightTabId === 'module' && rightTab !== 'module' && (
+                  <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+                )}
                 <span className="relative z-10 truncate">
                   {multiSelectMode && selectedCabinetIds.length > 0
                     ? `Grupo (${selectedCabinetIds.length})`
@@ -4242,6 +4401,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
             <button
               type="button"
+              onMouseEnter={() => setHoveredRightTabId('materials')}
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
@@ -4255,7 +4415,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     ? 'text-slate-900 font-semibold'
                     : 'text-white font-semibold'
                   : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
+                    ? 'text-slate-500 hover:text-slate-900'
                     : 'text-slate-400 hover:text-white'
               }`}
               title="Acabados Globales de Cocina y Estancia"
@@ -4271,6 +4431,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   }`}
                 />
               )}
+              {hoveredRightTabId === 'materials' && rightTab !== 'materials' && (
+                <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+              )}
               <span className="relative z-10 truncate">Acabados</span>
               {rightTab === 'materials' && (
                 <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500 z-10" />
@@ -4279,6 +4442,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
             <button
               type="button"
+              onMouseEnter={() => setHoveredRightTabId('engineering')}
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
@@ -4292,7 +4456,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     ? 'text-slate-900 font-semibold'
                     : 'text-white font-semibold'
                   : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
+                    ? 'text-slate-500 hover:text-slate-900'
                     : 'text-slate-400 hover:text-white'
               }`}
               title="Herrajes, Gola, Zócalos y Tapacantos"
@@ -4308,6 +4472,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   }`}
                 />
               )}
+              {hoveredRightTabId === 'engineering' && rightTab !== 'engineering' && (
+                <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+              )}
               <span className="relative z-10 truncate">Herrajes</span>
               {rightTab === 'engineering' && (
                 <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500 z-10" />
@@ -4316,6 +4483,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
             <button
               type="button"
+              onMouseEnter={() => setHoveredRightTabId('mep')}
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
@@ -4329,7 +4497,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     ? 'text-slate-900 font-semibold'
                     : 'text-white font-semibold'
                   : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
+                    ? 'text-slate-500 hover:text-slate-900'
                     : 'text-slate-400 hover:text-white'
               }`}
               title="Trazado MEP & Interferencias"
@@ -4345,6 +4513,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   }`}
                 />
               )}
+              {hoveredRightTabId === 'mep' && rightTab !== 'mep' && (
+                <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+              )}
               <span className="relative z-10 truncate">MEP</span>
               {mepClashes.length > 0 && (
                 <span className="relative z-10 px-1 py-[1px] bg-rose-500 text-white rounded-full text-[9px] font-bold leading-none">
@@ -4358,6 +4529,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
             <button
               type="button"
+              onMouseEnter={() => setHoveredRightTabId('decoration')}
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
@@ -4371,7 +4543,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     ? 'text-slate-900 font-semibold'
                     : 'text-white font-semibold'
                   : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
+                    ? 'text-slate-500 hover:text-slate-900'
                     : 'text-slate-400 hover:text-white'
               }`}
               title="Decoración & Remodelación Espacial"
@@ -4386,6 +4558,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
                   }`}
                 />
+              )}
+              {hoveredRightTabId === 'decoration' && rightTab !== 'decoration' && (
+                <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
               )}
               <span className="relative z-10 truncate">Deco</span>
               {rightTab === 'decoration' && (
@@ -5268,31 +5443,41 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               hoverLayoutId="right-engineering-acc-glass-pill"
             >
               <div className="flex flex-col gap-2">
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
                   {[
                     { id: 'none', label: 'Sin Gola', colorDot: null },
                     { id: 'aluminum', label: 'Gris Satinado', colorDot: 'bg-slate-300 border-slate-400' },
                     { id: 'black', label: 'Negro Mate', colorDot: 'bg-zinc-900 border-zinc-700' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      onClick={() => setGolaSystem(opt.id as any)}
-                      className={`py-2 px-1 rounded-xl text-[11px] font-medium transition-all cursor-pointer flex flex-col items-center justify-center gap-1 border ${
-                        golaSystem === opt.id
-                          ? isLight
-                            ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                            : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                          : isLight
-                            ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                            : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      {opt.colorDot && (
-                        <span className={`w-2.5 h-2.5 rounded-full border ${opt.colorDot}`} />
-                      )}
-                      <span>{opt.label}</span>
-                    </button>
-                  ))}
+                  ].map((opt) => {
+                    const isActive = golaSystem === opt.id;
+                    const optKey = `gola:${opt.id}`;
+                    const isHoveredOpt = hoveredEngOptionKey === optKey;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                        onClick={() => setGolaSystem(opt.id as any)}
+                        className={`relative py-2 px-1 rounded-xl text-[11px] font-medium transition-colors cursor-pointer flex flex-col items-center justify-center gap-1 border overflow-hidden ${
+                          isActive
+                            ? isLight
+                              ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                              : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                            : isLight
+                              ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                              : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        {isHoveredOpt && !isActive && (
+                          <LiquidGlassPill layoutId="eng-gola-glass-pill" isLight={isLight} />
+                        )}
+                        {opt.colorDot && (
+                          <span className={`relative z-10 w-2.5 h-2.5 rounded-full border ${opt.colorDot}`} />
+                        )}
+                        <span className="relative z-10">{opt.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
                 <p className={`text-[11px] leading-relaxed mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                   {golaSystem === 'none'
@@ -5336,39 +5521,37 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                       Altura de Zócalo / Patas
                     </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSocleHeight(10)}
-                        className={`py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 border ${
-                          (socleHeight ?? 10) === 10
-                            ? isLight
-                              ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                              : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                            : isLight
-                              ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                              : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                        }`}
-                      >
-                        <span>10 cm (100 mm)</span>
-                        <span className="text-[10px] font-normal opacity-75">Estándar Moderno</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSocleHeight(15)}
-                        className={`py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 border ${
-                          (socleHeight ?? 10) === 15
-                            ? isLight
-                              ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                              : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                            : isLight
-                              ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                              : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                        }`}
-                      >
-                        <span>15 cm (150 mm)</span>
-                        <span className="text-[10px] font-normal opacity-75">Estándar Europeo</span>
-                      </button>
+                    <div className="grid grid-cols-2 gap-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                      {([
+                        { h: 10 as const, title: '10 cm (100 mm)', sub: 'Estándar Moderno' },
+                        { h: 15 as const, title: '15 cm (150 mm)', sub: 'Estándar Europeo' },
+                      ]).map((opt) => {
+                        const isActive = (socleHeight ?? 10) === opt.h;
+                        const optKey = `socleH:${opt.h}`;
+                        return (
+                          <button
+                            key={opt.h}
+                            type="button"
+                            onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                            onClick={() => setSocleHeight(opt.h)}
+                            className={`relative py-2 px-2 rounded-xl text-xs font-medium transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5 border overflow-hidden ${
+                              isActive
+                                ? isLight
+                                  ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                                : isLight
+                                  ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                  : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {hoveredEngOptionKey === optKey && !isActive && (
+                              <LiquidGlassPill layoutId="eng-socle-h-glass-pill" isLight={isLight} />
+                            )}
+                            <span className="relative z-10">{opt.title}</span>
+                            <span className="relative z-10 text-[10px] font-normal opacity-75">{opt.sub}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -5378,39 +5561,37 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                       Acabado de Zócalo & Conectores
                     </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSocleFinish('aluminum')}
-                        className={`py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-2 border ${
-                          socleFinish === 'aluminum'
-                            ? isLight
-                              ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                              : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                            : isLight
-                              ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                              : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                        }`}
-                      >
-                        <span className="w-3 h-3 rounded-full bg-slate-300 border border-slate-400 shrink-0" />
-                        Gris Satinado
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSocleFinish('black')}
-                        className={`py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-2 border ${
-                          socleFinish === 'black'
-                            ? isLight
-                              ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                              : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                            : isLight
-                              ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                              : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                        }`}
-                      >
-                        <span className="w-3 h-3 rounded-full bg-zinc-900 border border-zinc-700 shrink-0" />
-                        Negro Mate
-                      </button>
+                    <div className="grid grid-cols-2 gap-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                      {([
+                        { id: 'aluminum' as const, label: 'Gris Satinado', dot: 'bg-slate-300 border-slate-400' },
+                        { id: 'black' as const, label: 'Negro Mate', dot: 'bg-zinc-900 border-zinc-700' },
+                      ]).map((opt) => {
+                        const isActive = socleFinish === opt.id;
+                        const optKey = `socleF:${opt.id}`;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                            onClick={() => setSocleFinish(opt.id)}
+                            className={`relative py-2 px-2 rounded-xl text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-2 border overflow-hidden ${
+                              isActive
+                                ? isLight
+                                  ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                                : isLight
+                                  ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                  : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {hoveredEngOptionKey === optKey && !isActive && (
+                              <LiquidGlassPill layoutId="eng-socle-f-glass-pill" isLight={isLight} />
+                            )}
+                            <span className={`relative z-10 w-3 h-3 rounded-full border shrink-0 ${opt.dot}`} />
+                            <span className="relative z-10">{opt.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                     <p className={`text-[11px] leading-relaxed mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                       Perfil continuo estándar de 3000mm (3m) con sello de agua inferior en acabado {socleFinish === 'black' ? 'Negro Mate' : 'Aluminio Satinado / Gris Claro'}. Los esquineros 90° y empalmes 180° se calibran automáticamente en el render y cotización.
@@ -5457,47 +5638,65 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               <div className="flex flex-col gap-3">
                 <div>
                   <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tapacanto Gabinetes (mm)</label>
-                  <div className="grid grid-cols-4 gap-1.5 mt-1.5">
-                    {[0.5, 1.0, 1.5, 2.0].map((t) => (
-                      <button 
-                        key={t}
-                        onClick={() => globalState.setEdgeBandingThicknessCabinets(t as any)}
-                        className={`py-1.5 rounded-xl text-xs font-medium tabular-nums transition-all cursor-pointer border ${
-                          globalState.edgeBandingThicknessCabinets === t 
-                            ? isLight
-                              ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                              : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                            : isLight
-                              ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                              : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                        }`}
-                      >
-                        {t.toFixed(1)}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-4 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {[0.5, 1.0, 1.5, 2.0].map((t) => {
+                      const isActive = globalState.edgeBandingThicknessCabinets === t;
+                      const optKey = `edgeCab:${t}`;
+                      return (
+                        <button 
+                          key={t}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setEdgeBandingThicknessCabinets(t as any)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium tabular-nums transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-edge-cab-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{t.toFixed(1)}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 
                 <div>
                   <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tapacanto Frentes (mm)</label>
-                  <div className="grid grid-cols-4 gap-1.5 mt-1.5">
-                    {[0.5, 1.0, 1.5, 2.0].map((t) => (
-                      <button 
-                        key={t}
-                        onClick={() => globalState.setEdgeBandingThicknessFronts(t as any)}
-                        className={`py-1.5 rounded-xl text-xs font-medium tabular-nums transition-all cursor-pointer border ${
-                          globalState.edgeBandingThicknessFronts === t 
-                            ? isLight
-                              ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                              : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                            : isLight
-                              ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                              : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                        }`}
-                      >
-                        {t.toFixed(1)}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-4 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {[0.5, 1.0, 1.5, 2.0].map((t) => {
+                      const isActive = globalState.edgeBandingThicknessFronts === t;
+                      const optKey = `edgeFront:${t}`;
+                      return (
+                        <button 
+                          key={t}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setEdgeBandingThicknessFronts(t as any)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium tabular-nums transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-edge-front-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{t.toFixed(1)}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -5519,103 +5718,106 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               <div className="flex flex-col gap-3">
                 <div>
                   <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tipo de Ensamblaje Estructura</label>
-                  <div className="grid grid-cols-2 gap-1.5 mt-1.5">
-                    <button 
-                      onClick={() => globalState.setAssemblyType('spax')}
-                      className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                        globalState.assemblyType === 'spax' 
-                          ? isLight
-                            ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                            : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                          : isLight
-                            ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                            : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      Soberbio / Spax
-                    </button>
-                    <button 
-                      onClick={() => globalState.setAssemblyType('minifix')}
-                      className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                        globalState.assemblyType === 'minifix' 
-                          ? isLight
-                            ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                            : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                          : isLight
-                            ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                            : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      Minifix
-                    </button>
+                  <div className="grid grid-cols-2 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {([
+                      { id: 'spax' as const, label: 'Soberbio / Spax' },
+                      { id: 'minifix' as const, label: 'Minifix' },
+                    ]).map((opt) => {
+                      const isActive = globalState.assemblyType === opt.id;
+                      const optKey = `asm:${opt.id}`;
+                      return (
+                        <button 
+                          key={opt.id}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setAssemblyType(opt.id)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-asm-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{opt.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
                 <div>
                   <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Herrajes de Cajón</label>
-                  <div className="grid grid-cols-2 gap-1.5 mt-1.5">
-                    <button 
-                      onClick={() => globalState.setDrawerHardware('Provelcar')}
-                      className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                        globalState.drawerHardware === 'Provelcar' 
-                          ? isLight
-                            ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                            : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                          : isLight
-                            ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                            : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      Provelcar
-                    </button>
-                    <button 
-                      onClick={() => globalState.setDrawerHardware('Hafele')}
-                      className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                        globalState.drawerHardware === 'Hafele' 
-                          ? isLight
-                            ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                            : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                          : isLight
-                            ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                            : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      Häfele
-                    </button>
+                  <div className="grid grid-cols-2 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {([
+                      { id: 'Provelcar' as const, label: 'Provelcar' },
+                      { id: 'Hafele' as const, label: 'Häfele' },
+                    ]).map((opt) => {
+                      const isActive = globalState.drawerHardware === opt.id;
+                      const optKey = `hw:${opt.id}`;
+                      return (
+                        <button 
+                          key={opt.id}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setDrawerHardware(opt.id)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-hw-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{opt.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 
                 <div>
                   <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Armado de Cajón</label>
-                  <div className="grid grid-cols-2 gap-1.5 mt-1.5">
-                    <button 
-                      onClick={() => globalState.setDrawerAssemblyType('spax')}
-                      className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                        globalState.drawerAssemblyType === 'spax' 
-                          ? isLight
-                            ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                            : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                          : isLight
-                            ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                            : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      Soberbio / Spax
-                    </button>
-                    <button 
-                      onClick={() => globalState.setDrawerAssemblyType('minifix')}
-                      className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                        globalState.drawerAssemblyType === 'minifix' 
-                          ? isLight
-                            ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                            : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                          : isLight
-                            ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                            : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      Minifix
-                    </button>
+                  <div className="grid grid-cols-2 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {([
+                      { id: 'spax' as const, label: 'Soberbio / Spax' },
+                      { id: 'minifix' as const, label: 'Minifix' },
+                    ]).map((opt) => {
+                      const isActive = globalState.drawerAssemblyType === opt.id;
+                      const optKey = `dasm:${opt.id}`;
+                      return (
+                        <button 
+                          key={opt.id}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setDrawerAssemblyType(opt.id)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-dasm-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{opt.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -7214,6 +7416,7 @@ function MultiSelectBatchPanel({
     finishes: true,
     extras: false,
   });
+  const [hoveredBatchSection, setHoveredBatchSection] = useState<'dimensions' | 'move' | 'finishes' | 'extras' | null>(null);
 
   const selectedEntries = useMemo(() => {
     const idSet = new Set(selectedCabinetIds);
@@ -7833,8 +8036,10 @@ function MultiSelectBatchPanel({
     return editableCabs.every((c) => getCabPartColor(c)?.toLowerCase() === first.toLowerCase()) ? first : null;
   })();
 
-  const sectionCardCls = `rounded-xl border overflow-hidden ${
-    isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+  const sectionCardCls = `relative rounded-2xl border overflow-hidden transition-all ${
+    isLight
+      ? 'bg-white/65 border-slate-200/75 hover:border-slate-300/90'
+      : 'bg-white/[0.04] border-white/10 hover:border-white/20'
   }`;
 
   const heightSliderVal = Math.max(
@@ -7847,7 +8052,7 @@ function MultiSelectBatchPanel({
   );
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2.5" onMouseLeave={() => setHoveredBatchSection(null)}>
       {/* Cabecera Selección Múltiple */}
       <div className={`p-3 rounded-xl border flex flex-col gap-2.5 ${
         isLight
@@ -7993,25 +8198,27 @@ function MultiSelectBatchPanel({
       <div className={sectionCardCls}>
         <button
           type="button"
+          onMouseEnter={() => setHoveredBatchSection('dimensions')}
           onClick={() => setOpenSections((s) => ({ ...s, dimensions: !s.dimensions }))}
-          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
-            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
-          }`}
+          className="relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          {hoveredBatchSection === 'dimensions' && (
+            <LiquidGlassPill layoutId="multi-select-acc-glass-pill" isLight={isLight} insetClass="inset-0.5" spring="accordion" />
+          )}
+          <div className="relative z-10 flex items-center gap-2 min-w-0">
             <Ruler size={14} className="text-orange-500 shrink-0" />
             <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
               Alto y Profundidad
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="relative z-10 flex items-center gap-1.5 shrink-0">
             <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold ${
               isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
             }`}>
               <Lock size={9} />
               Ancho fijo
             </span>
-            {openSections.dimensions ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+            {openSections.dimensions ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className={hoveredBatchSection === 'dimensions' ? 'text-orange-500' : 'text-slate-400'} />}
           </div>
         </button>
 
@@ -8215,18 +8422,20 @@ function MultiSelectBatchPanel({
       <div className={sectionCardCls}>
         <button
           type="button"
+          onMouseEnter={() => setHoveredBatchSection('move')}
           onClick={() => setOpenSections((s) => ({ ...s, move: !s.move }))}
-          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
-            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
-          }`}
+          className="relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          {hoveredBatchSection === 'move' && (
+            <LiquidGlassPill layoutId="multi-select-acc-glass-pill" isLight={isLight} insetClass="inset-0.5" spring="accordion" />
+          )}
+          <div className="relative z-10 flex items-center gap-2 min-w-0">
             <Move3D size={14} className="text-orange-500 shrink-0" />
             <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
               Mover en Bloque
             </span>
           </div>
-          {openSections.move ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+          {openSections.move ? <ChevronDown size={14} className="relative z-10 text-orange-500" /> : <ChevronRight size={14} className={`relative z-10 ${hoveredBatchSection === 'move' ? 'text-orange-500' : 'text-slate-400'}`} />}
         </button>
 
         {openSections.move && (
@@ -8389,18 +8598,20 @@ function MultiSelectBatchPanel({
       <div className={sectionCardCls}>
         <button
           type="button"
+          onMouseEnter={() => setHoveredBatchSection('finishes')}
           onClick={() => setOpenSections((s) => ({ ...s, finishes: !s.finishes }))}
-          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
-            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
-          }`}
+          className="relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          {hoveredBatchSection === 'finishes' && (
+            <LiquidGlassPill layoutId="multi-select-acc-glass-pill" isLight={isLight} insetClass="inset-0.5" spring="accordion" />
+          )}
+          <div className="relative z-10 flex items-center gap-2 min-w-0">
             <Palette size={14} className="text-orange-500 shrink-0" />
             <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
               Acabados en Bloque
             </span>
           </div>
-          {openSections.finishes ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+          {openSections.finishes ? <ChevronDown size={14} className="relative z-10 text-orange-500" /> : <ChevronRight size={14} className={`relative z-10 ${hoveredBatchSection === 'finishes' ? 'text-orange-500' : 'text-slate-400'}`} />}
         </button>
 
         {openSections.finishes && (
@@ -8446,18 +8657,20 @@ function MultiSelectBatchPanel({
       <div className={sectionCardCls}>
         <button
           type="button"
+          onMouseEnter={() => setHoveredBatchSection('extras')}
           onClick={() => setOpenSections((s) => ({ ...s, extras: !s.extras }))}
-          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
-            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
-          }`}
+          className="relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          {hoveredBatchSection === 'extras' && (
+            <LiquidGlassPill layoutId="multi-select-acc-glass-pill" isLight={isLight} insetClass="inset-0.5" spring="accordion" />
+          )}
+          <div className="relative z-10 flex items-center gap-2 min-w-0">
             <Sliders size={14} className="text-orange-500 shrink-0" />
             <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
               Veta, Tiradores y Apertura
             </span>
           </div>
-          {openSections.extras ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+          {openSections.extras ? <ChevronDown size={14} className="relative z-10 text-orange-500" /> : <ChevronRight size={14} className={`relative z-10 ${hoveredBatchSection === 'extras' ? 'text-orange-500' : 'text-slate-400'}`} />}
         </button>
 
         {openSections.extras && (
