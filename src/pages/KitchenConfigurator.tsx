@@ -50,6 +50,7 @@ import { ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Box, Square, Move3D, PenTool
 import { HandlesSection } from '../components/kitchen/HandlesSection';
 import { useAdminStore } from '../store/adminStore';
 import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
+import { resolveUserPlanAccess } from '../types/subscriptionPlans';
 import { AdminBackofficeModal } from '../components/admin/AdminBackofficeModal';
 import { exportKitchenCommercialPdf } from '../utils/kitchenCommercialPdfGenerator';
 import { calculateKitchenDualQuote } from '../utils/kitchenB2BPricing';
@@ -155,9 +156,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const manufacturingRates = useAdminStore((state) => state.manufacturingRates);
   const liveSupplies = useAdminStore((state) => state.supplies);
   const liveTextures = useAdminStore((state) => state.textures);
-  const liveCurrentUserRole = useAdminStore((state) => state.currentUser?.role);
-  const liveSupabaseRole = useSupabaseAuthStore((state) => state.user?.role);
-  const isLiveFreeUser = (liveCurrentUserRole || liveSupabaseRole || 'designer') === 'free_user';
+  const liveCurrentUser = useAdminStore((state) => state.currentUser);
+  const liveSupabaseUser = useSupabaseAuthStore((state) => state.user);
+  const livePlanAccess = resolveUserPlanAccess({
+    currentUser: liveCurrentUser,
+    supabaseUser: liveSupabaseUser,
+  });
+  const isLiveFreeUser = !livePlanAccess.canEditPriceMargins;
   const liveThickness = useStore((s) => s.thickness);
   const liveStructColor = useStore((s) => s.structureColor);
   const liveStructMat = useStore((s) => s.structureMaterial);
@@ -653,13 +658,17 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
   const { currentUser, isAuthenticated: isLocalAuth, logAccess } = useAdminStore();
   const supabaseUser = useSupabaseAuthStore((state) => state.user);
+  const supabaseTenant = useSupabaseAuthStore((state) => state.tenant);
   const isAuthenticated = Boolean(isLocalAuth || supabaseUser);
-  const effectiveRole = currentUser?.role || supabaseUser?.role || 'designer';
-  const isFreeUser = effectiveRole === 'free_user';
-  const isSuperAdmin = Boolean(effectiveRole === 'superadmin');
-  const canAccessIndustrialOutputs = Boolean(
-    effectiveRole === 'superadmin' || effectiveRole === 'tenant_admin' || effectiveRole === 'operator'
-  );
+  const planAccess = resolveUserPlanAccess({ currentUser, supabaseUser });
+  const effectiveRole = planAccess.effectiveRole;
+  const isFreeUser = planAccess.isFreePlan;
+  const isSuperAdmin = planAccess.isSuperAdmin;
+  const canAccessIndustrialOutputs = planAccess.canDownloadPlansAndQr;
+  const isWhiteLabelUltra = planAccess.isWhiteLabelUltra;
+  const whiteLabelLogoUrl = supabaseTenant?.logo_url?.trim() || '';
+  const whiteLabelBrandName =
+    supabaseTenant?.name?.trim() || currentUser?.tenant_name?.trim() || currentUser?.full_name?.trim() || 'Mi Estudio';
 
   const userAvatarKey = currentUser?.id
     ? `arquify_avatar_${currentUser.id}`
@@ -1559,7 +1568,21 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             <ArrowLeft size={14} strokeWidth={1.75} className="transition-colors group-hover:text-orange-500" />
           </button>
 
-          <span className="font-bellota text-lg 2xl:text-xl font-bold lowercase text-orange-500 tracking-tight select-none leading-none">arquify</span>
+          {isWhiteLabelUltra ? (
+            whiteLabelLogoUrl ? (
+              <img
+                src={whiteLabelLogoUrl}
+                alt={whiteLabelBrandName}
+                className="h-6 max-w-[120px] object-contain select-none"
+              />
+            ) : (
+              <span className="text-sm 2xl:text-base font-extrabold tracking-tight text-orange-500 select-none leading-none max-w-[140px] truncate">
+                {whiteLabelBrandName}
+              </span>
+            )
+          ) : (
+            <span className="font-bellota text-lg 2xl:text-xl font-bold lowercase text-orange-500 tracking-tight select-none leading-none">arquify</span>
+          )}
 
           <div className={`hidden md:block h-5 2xl:h-6 w-px ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
 

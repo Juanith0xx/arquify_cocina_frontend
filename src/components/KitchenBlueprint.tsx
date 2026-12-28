@@ -43,6 +43,7 @@ import { exportKitchenLabelsPDF } from '../utils/kitchenLabelsPdfGenerator';
 import { KitchenMepBlueprintSheet } from './kitchen/KitchenMepBlueprintSheet';
 import { useAdminStore } from '../store/adminStore';
 import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
+import { resolveUserPlanAccess } from '../types/subscriptionPlans';
 
 export interface KitchenBlueprintExternalCommand {
   id: number;
@@ -62,10 +63,8 @@ export function KitchenBlueprint({
   const kState = useKitchenStore();
   const { currentUser, textures: adminTextures } = useAdminStore();
   const supabaseUser = useSupabaseAuthStore((state) => state.user);
-  const effectiveRole = currentUser?.role || supabaseUser?.role || 'designer';
-  const canAccessIndustrialOutputs = Boolean(
-    effectiveRole === 'superadmin' || effectiveRole === 'tenant_admin' || effectiveRole === 'operator'
-  );
+  const planAccess = resolveUserPlanAccess({ currentUser, supabaseUser });
+  const canAccessIndustrialOutputs = planAccess.canDownloadPlansAndQr;
   const [isExportingA3, setIsExportingA3] = useState(false);
   const [isExportingLabels, setIsExportingLabels] = useState(false);
   const [isExportingDxf, setIsExportingDxf] = useState(false);

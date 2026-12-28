@@ -37,6 +37,7 @@ import {
   executePatchDesignAction,
 } from '../../utils/kitchenAiExecutor';
 import { recordEttoreUsageFallback } from '../../utils/ettoreUsageApiService';
+import { resolveUserPlanAccess } from '../../types/subscriptionPlans';
 
 interface ChatAttachment {
   id: string;
@@ -252,17 +253,33 @@ export function KitchenAiChatPanel({
   uiContext,
   onExecuteUiActions,
 }: KitchenAiChatPanelProps) {
-  const { currentUser, adminEmail } = useAdminStore();
+  const {
+    currentUser,
+    adminEmail,
+    nanoBananaCreditsMap,
+    getUserNanoBananaCredits,
+    deductAiActionToken,
+  } = useAdminStore();
   const supabaseUser = useSupabaseAuthStore((state) => state.user);
   const supabaseTenant = useSupabaseAuthStore((state) => state.tenant);
 
-  const effectiveRole = currentUser?.role || supabaseUser?.role || 'designer';
+  const planAccess = resolveUserPlanAccess({ currentUser, supabaseUser });
+  const effectiveRole = planAccess.effectiveRole;
   const effectiveUserId = supabaseUser?.id || currentUser?.id || undefined;
   const effectiveUserEmail = supabaseUser?.email || currentUser?.email || adminEmail || undefined;
   const effectiveUserName = supabaseUser?.full_name || currentUser?.full_name || effectiveUserEmail || undefined;
   const effectiveTenantId = supabaseUser?.tenant_id || currentUser?.tenant_id || undefined;
   const effectiveTenantName = supabaseTenant?.name || currentUser?.tenant_name || undefined;
-  const isFreeUser = effectiveRole === 'free_user';
+  const isFreeUser = !planAccess.canUseAiRenderAndEttore;
+  const isSuperAdmin = planAccess.isSuperAdmin;
+  const aiTokensRemaining = (() => {
+    void nanoBananaCreditsMap;
+    return getUserNanoBananaCredits(
+      effectiveUserEmail || effectiveUserId,
+      effectiveRole,
+      planAccess.effectivePlan
+    );
+  })();
 
   const setRoomPlannerOpen = useKitchenStore((s) => s.setRoomPlannerOpen);
   const setViewMode = useKitchenStore((s) => s.setViewMode);
@@ -696,6 +713,13 @@ export function KitchenAiChatPanel({
   const sendMessage = async (overrideText?: string) => {
     if (isFreeUser || isSending) return;
 
+    if (!isSuperAdmin && aiTokensRemaining <= 0) {
+      setErrorBanner(
+        `Sin tokens disponibles en tu Plan ${planAccess.planDef.name} (se descuenta 1 token por cada acción en AI Render o Ettore). Actualiza tu plan o solicita recarga al administrador.`
+      );
+      return;
+    }
+
     if (isListening) {
       stopVoiceCapture();
     }
@@ -837,6 +861,12 @@ export function KitchenAiChatPanel({
     const finalizeStructuredResponse = async (data: any) => {
       clearThinkingTimer();
       persistUsageFallbackIfNeeded(data?.usage, data?.actionType, data?.modelUsed);
+      deductAiActionToken({
+        userEmail: effectiveUserEmail,
+        userId: effectiveUserId,
+        actionType: 'ettore',
+        tokensCost: 1,
+      });
 
       const structured = data as AiAgentStructuredResponse;
       let report: AiExecutionReport | undefined;
@@ -1168,8 +1198,22 @@ export function KitchenAiChatPanel({
             <div className="flex items-center gap-1.5">
               <h3 className="text-sm font-extrabold tracking-tight truncate">Ettore</h3>
               <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-500 font-mono font-bold uppercase">
-                PRO
+                {planAccess.isSuperAdmin ? 'MASTER' : planAccess.planDef.name}
               </span>
+              {!isFreeUser && (
+                <span
+                  className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold border ${
+                    !isSuperAdmin && aiTokensRemaining <= 5
+                      ? 'bg-red-500/15 border-red-500/30 text-red-400'
+                      : isLight
+                      ? 'bg-slate-100 border-slate-200 text-slate-700'
+                      : 'bg-zinc-800 border-zinc-700 text-slate-200'
+                  }`}
+                  title="Tokens compartidos entre AI Render y Ettore IA (1 token por acción)"
+                >
+                  {isSuperAdmin ? '∞ tokens' : `${aiTokensRemaining} tokens`}
+                </span>
+              )}
             </div>
             <p className={`text-[10px] truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
               Diseñador IA · Planos y catálogo real
@@ -1255,14 +1299,14 @@ export function KitchenAiChatPanel({
             }`}
           >
             <div className="font-bold uppercase tracking-wider text-[11px] text-orange-500">
-              Qué desbloqueas con el Plan Pro / Empresa:
+              Qué desbloqueas con Pro ($29 USD · 14 días gratis) o Ultra ($59 USD):
             </div>
             <ul className="list-disc list-inside space-y-1.5 leading-relaxed">
-              <li>Interpretación automática de fotos y planos a mano al Configurador de Área</li>
-              <li>Diseño completo de cocinas a partir de fotos de inspiración</li>
-              <li>Modulación 100% ajustada a tu catálogo real, medidas y reglas técnicas</li>
-              <li>Edición conversacional en vivo combinada con ajuste manual 3D/2D</li>
-              <li>Acceso conjunto a Renders AI</li>
+              <li>100 tokens en Plan Pro o 200 tokens en Plan Ultra (1 por cada acción)</li>
+              <li>Interpretación automática de fotos y planos al Configurador de Área</li>
+              <li>Diseño completo de cocinas y edición conversacional en vivo</li>
+              <li>Planos + QR descargables y edición de márgenes de precios</li>
+              <li>Acceso conjunto a AI Render + Ettore IA</li>
             </ul>
           </div>
 

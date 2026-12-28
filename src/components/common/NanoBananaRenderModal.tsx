@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useAdminStore } from '../../store/adminStore';
 import { useSupabaseAuthStore } from '../../store/supabaseAuthStore';
+import { resolveUserPlanAccess } from '../../types/subscriptionPlans';
 import { useKitchenStore } from '../../store/kitchenStore';
 import { useStore } from '../../store';
 import {
@@ -129,14 +130,25 @@ export function NanoBananaRenderModal({
   isLight = false,
   projectId,
 }: NanoBananaRenderModalProps) {
-  const { currentUser, getUserNanoBananaCredits, deductNanoBananaCredit } = useAdminStore();
+  const {
+    currentUser,
+    nanoBananaCreditsMap,
+    getUserNanoBananaCredits,
+    deductNanoBananaCredit,
+  } = useAdminStore();
   const supabaseUser = useSupabaseAuthStore((state) => state.user);
 
-  const effectiveRole = currentUser?.role || supabaseUser?.role || 'designer';
-  const isSuperAdmin = effectiveRole === 'superadmin' || currentUser?.email?.includes('marcelo@robfu');
-  const isFreeUser = effectiveRole === 'free_user';
+  const planAccess = resolveUserPlanAccess({ currentUser, supabaseUser });
+  const effectiveRole = planAccess.effectiveRole;
+  const isSuperAdmin = planAccess.isSuperAdmin;
+  const isFreeUser = !planAccess.canUseAiRenderAndEttore;
 
-  const credits = getUserNanoBananaCredits(currentUser?.email || supabaseUser?.email, effectiveRole);
+  void nanoBananaCreditsMap;
+  const credits = getUserNanoBananaCredits(
+    currentUser?.email || supabaseUser?.email,
+    effectiveRole,
+    planAccess.effectivePlan
+  );
 
   const kitchenState = useKitchenStore();
   const closetModules = useStore((state) => state.modules);

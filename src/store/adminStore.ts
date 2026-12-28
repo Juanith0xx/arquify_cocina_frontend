@@ -18,6 +18,16 @@ import {
   QuoteServiceConfig,
   DEFAULT_QUOTE_SERVICE_CONFIG,
 } from '../types/purchaseQuote';
+import {
+  SubscriptionPlanId,
+  SubscriptionPlanStatus,
+  UltraTeamRole,
+  computeTrialEndDateIso,
+  getDefaultRoleForPlan,
+  getDefaultTokensForPlan,
+  inferPlanFromRole,
+  isValidSubscriptionPlanId,
+} from '../types/subscriptionPlans';
 
 export type ProjectType = 'closet' | 'kitchen' | 'special' | 'hpl-bathroom' | 'office' | 'chair';
 export type ProjectStatus = 'designed' | 'quoted' | 'sold' | 'in_production';
@@ -268,6 +278,10 @@ export interface AdminSessionUser {
   email: string;
   full_name: string;
   role: 'superadmin' | 'tenant_admin' | 'designer' | 'operator' | 'free_user';
+  plan?: SubscriptionPlanId;
+  planStatus?: SubscriptionPlanStatus;
+  trialEndsAt?: string;
+  ultraTeamRole?: UltraTeamRole;
   tenant_id?: string;
   tenant_name?: string;
   phone?: string;
@@ -291,6 +305,11 @@ export interface RegisteredFreeUser {
   commune: string;
   country: string;
   rubro: 'Diseñador' | 'Arquitecto' | 'Mueblista' | 'Inmobiliaria / Constructora' | 'Particular' | string;
+  role?: 'superadmin' | 'tenant_admin' | 'designer' | 'operator' | 'free_user';
+  plan?: SubscriptionPlanId;
+  planStatus?: SubscriptionPlanStatus;
+  trialEndsAt?: string;
+  ultraTeamRole?: UltraTeamRole;
   password?: string;
   createdAt: string;
 }
@@ -349,14 +368,33 @@ export interface AdminState {
     country: string;
     rubro: 'Diseñador' | 'Arquitecto' | 'Mueblista' | 'Inmobiliaria / Constructora' | 'Particular' | string;
     password?: string;
+    plan?: SubscriptionPlanId;
+    ultraTeamRole?: UltraTeamRole;
   }) => { success: boolean; user?: AdminSessionUser; error?: string };
+  updateUserPlanAndRole: (
+    email: string,
+    updates: {
+      plan: SubscriptionPlanId;
+      role: AdminSessionUser['role'];
+      planStatus?: SubscriptionPlanStatus;
+      trialEndsAt?: string | null;
+      ultraTeamRole?: UltraTeamRole | null;
+      tokens?: number;
+    }
+  ) => void;
   logAccess: (moduleOrData?: string | Partial<UserAccessLog>) => void;
   markProjectAsPurchased: (projectId: string, orderNumber?: string, finalPrice?: number) => void;
 
-  // NanoBanana Renders AI (Créditos y Auditoría)
+  // NanoBanana Renders AI & Ettore IA (Tokens / Créditos por acción y Auditoría)
   nanoBananaCreditsMap: Record<string, number>;
   nanoBananaUsageLogs: NanoBananaUsageLog[];
-  getUserNanoBananaCredits: (userEmailOrId?: string, role?: string) => number;
+  getUserNanoBananaCredits: (userEmailOrId?: string, role?: string, plan?: SubscriptionPlanId) => number;
+  deductAiActionToken: (params: {
+    userEmail?: string;
+    userId?: string;
+    actionType: 'ai_render' | 'ettore';
+    tokensCost?: number;
+  }) => { success: boolean; creditsRemaining: number; error?: string };
   deductNanoBananaCredit: (logData: {
     userId?: string;
     userEmail?: string;
@@ -3637,6 +3675,14 @@ export const useAdminStore = create<AdminState>((set, get) => {
 
     registerFreeUser: (data) => {
       const cleanEmail = data.email.trim().toLowerCase();
+      const selectedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(data.plan) ? data.plan : 'free';
+      const assignedRole = getDefaultRoleForPlan(selectedPlan);
+      const assignedStatus: SubscriptionPlanStatus = selectedPlan === 'pro' ? 'trial' : 'active';
+      const assignedTrialEnd = selectedPlan === 'pro' ? computeTrialEndDateIso(14) : undefined;
+      const assignedUltraRole: UltraTeamRole | undefined =
+        selectedPlan === 'ultra' ? (data.ultraTeamRole || 'superadmin_dueno') : undefined;
+      const initialTokens = getDefaultTokensForPlan(selectedPlan);
+
       const existing = get().registeredUsers.find(
         (u) => u && u.email && u.email.trim().toLowerCase() === cleanEmail
       );
@@ -3644,11 +3690,23 @@ export const useAdminStore = create<AdminState>((set, get) => {
       const fullName = `${data.firstName.trim()} ${data.lastName.trim()}`.trim() || data.email.trim();
 
       if (existing) {
+        const effectivePlan: SubscriptionPlanId = isValidSubscriptionPlanId(existing.plan)
+          ? existing.plan
+          : selectedPlan;
+        const effectiveRole = existing.role || getDefaultRoleForPlan(effectivePlan);
+        const effectiveStatus: SubscriptionPlanStatus = existing.planStatus || assignedStatus;
+        const effectiveTrialEnd = existing.trialEndsAt ?? (effectivePlan === 'pro' ? assignedTrialEnd : undefined);
+        const effectiveUltraRole = existing.ultraTeamRole ?? (effectivePlan === 'ultra' ? assignedUltraRole : undefined);
+
         const userSession: AdminSessionUser = {
           id: existing.id,
           email: existing.email,
           full_name: existing.fullName || fullName,
-          role: 'free_user',
+          role: effectiveRole,
+          plan: effectivePlan,
+          planStatus: effectiveStatus,
+          trialEndsAt: effectiveTrialEnd,
+          ultraTeamRole: effectiveUltraRole,
           phone: existing.phone || data.phone.trim(),
           address: existing.address || data.address.trim(),
           city: existing.city || data.city.trim(),
@@ -3663,7 +3721,11 @@ export const useAdminStore = create<AdminState>((set, get) => {
             id: existing.id,
             email: existing.email,
             full_name: userSession.full_name,
-            role: 'free_user',
+            role: effectiveRole,
+            plan: effectivePlan,
+            plan_status: effectiveStatus,
+            trial_ends_at: effectiveTrialEnd,
+            ultra_team_role: effectiveUltraRole,
             tenant_id: '',
           },
           tenant: null,
@@ -3673,7 +3735,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         return { success: true, user: userSession };
       }
 
-      const newId = `user-free-${Date.now()}`;
+      const newId = `user-${selectedPlan}-${Date.now()}`;
       const newUser: RegisteredFreeUser = {
         id: newId,
         firstName: data.firstName.trim(),
@@ -3686,6 +3748,11 @@ export const useAdminStore = create<AdminState>((set, get) => {
         commune: data.commune.trim(),
         country: data.country.trim() || 'Chile',
         rubro: data.rubro || 'Diseñador',
+        role: assignedRole,
+        plan: selectedPlan,
+        planStatus: assignedStatus,
+        trialEndsAt: assignedTrialEnd,
+        ultraTeamRole: assignedUltraRole,
         password: data.password ? data.password.trim() : '123456',
         createdAt: new Date().toISOString(),
       };
@@ -3697,11 +3764,22 @@ export const useAdminStore = create<AdminState>((set, get) => {
         console.warn('Error guardando arquify_registered_users:', err);
       }
 
+      const updatedCreditsMap = { ...get().nanoBananaCreditsMap, [cleanEmail]: initialTokens };
+      try {
+        localStorage.setItem('arquify_nanobanana_credits', JSON.stringify(updatedCreditsMap));
+      } catch (err) {
+        console.warn('Error guardando créditos iniciales por plan:', err);
+      }
+
       const userSession: AdminSessionUser = {
         id: newId,
         email: cleanEmail,
         full_name: fullName,
-        role: 'free_user',
+        role: assignedRole,
+        plan: selectedPlan,
+        planStatus: assignedStatus,
+        trialEndsAt: assignedTrialEnd,
+        ultraTeamRole: assignedUltraRole,
         phone: newUser.phone,
         address: newUser.address,
         city: newUser.city,
@@ -3711,13 +3789,17 @@ export const useAdminStore = create<AdminState>((set, get) => {
       };
 
       persist({ isAuthenticated: true, adminEmail: cleanEmail, currentUser: userSession });
-      set({ registeredUsers: updatedUsers });
+      set({ registeredUsers: updatedUsers, nanoBananaCreditsMap: updatedCreditsMap });
       useSupabaseAuthStore.setState({
         user: {
           id: newId,
           email: cleanEmail,
           full_name: fullName,
-          role: 'free_user',
+          role: assignedRole,
+          plan: selectedPlan,
+          plan_status: assignedStatus,
+          trial_ends_at: assignedTrialEnd,
+          ultra_team_role: assignedUltraRole,
           tenant_id: '',
         },
         tenant: null,
@@ -3725,6 +3807,117 @@ export const useAdminStore = create<AdminState>((set, get) => {
 
       get().logAccess('kitchen');
       return { success: true, user: userSession };
+    },
+
+    updateUserPlanAndRole: (email, updates) => {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail) return;
+
+      const resolvedTrialEndsAt =
+        updates.trialEndsAt === null ? undefined : updates.trialEndsAt;
+      const resolvedUltraRole =
+        updates.plan === 'ultra'
+          ? updates.ultraTeamRole === null
+            ? undefined
+            : updates.ultraTeamRole
+          : undefined;
+      const resolvedStatus: SubscriptionPlanStatus = updates.planStatus || 'active';
+
+      const prevRegistered = get().registeredUsers || [];
+      const hasRegistered = prevRegistered.some((u) => u && u.email.trim().toLowerCase() === cleanEmail);
+      const nextRegistered = hasRegistered
+        ? prevRegistered.map((u) =>
+            u && u.email.trim().toLowerCase() === cleanEmail
+              ? {
+                  ...u,
+                  plan: updates.plan,
+                  role: updates.role,
+                  planStatus: resolvedStatus,
+                  trialEndsAt: resolvedTrialEndsAt,
+                  ultraTeamRole: resolvedUltraRole,
+                }
+              : u
+          )
+        : prevRegistered;
+
+      if (hasRegistered) {
+        try {
+          localStorage.setItem('arquify_registered_users', JSON.stringify(nextRegistered));
+        } catch (err) {
+          console.warn('Error actualizando arquify_registered_users:', err);
+        }
+      }
+
+      try {
+        const rawAdmin = localStorage.getItem('arquify_admin_users');
+        if (rawAdmin) {
+          const parsedAdmin = JSON.parse(rawAdmin);
+          if (Array.isArray(parsedAdmin)) {
+            let changed = false;
+            const nextAdmin = parsedAdmin.map((u: any) => {
+              if (u && typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanEmail) {
+                changed = true;
+                return {
+                  ...u,
+                  plan: updates.plan,
+                  role: updates.role,
+                  planStatus: resolvedStatus,
+                  status: resolvedStatus === 'suspended' ? 'suspended' : 'active',
+                  trialEndsAt: resolvedTrialEndsAt,
+                  ultraTeamRole: resolvedUltraRole,
+                };
+              }
+              return u;
+            });
+            if (changed) {
+              localStorage.setItem('arquify_admin_users', JSON.stringify(nextAdmin));
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Error actualizando arquify_admin_users:', err);
+      }
+
+      let nextCreditsMap = get().nanoBananaCreditsMap;
+      if (typeof updates.tokens === 'number' && Number.isFinite(updates.tokens)) {
+        nextCreditsMap = { ...nextCreditsMap, [cleanEmail]: Math.max(0, Math.round(updates.tokens)) };
+        try {
+          localStorage.setItem('arquify_nanobanana_credits', JSON.stringify(nextCreditsMap));
+        } catch (err) {
+          console.warn('Error actualizando tokens del usuario:', err);
+        }
+      }
+
+      const curUser = get().currentUser;
+      if (curUser && curUser.email.trim().toLowerCase() === cleanEmail) {
+        const updatedSession: AdminSessionUser = {
+          ...curUser,
+          plan: updates.plan,
+          role: updates.role,
+          planStatus: resolvedStatus,
+          trialEndsAt: resolvedTrialEndsAt,
+          ultraTeamRole: resolvedUltraRole,
+        };
+        persist({ currentUser: updatedSession });
+        const curSupa = useSupabaseAuthStore.getState().user;
+        if (curSupa && curSupa.email.trim().toLowerCase() === cleanEmail) {
+          useSupabaseAuthStore.setState({
+            user: {
+              ...curSupa,
+              plan: updates.plan,
+              role: updates.role,
+              plan_status: resolvedStatus,
+              trial_ends_at: resolvedTrialEndsAt,
+              ultra_team_role: resolvedUltraRole,
+            },
+          });
+        }
+      }
+
+      set({
+        registeredUsers: nextRegistered,
+        nanoBananaCreditsMap: nextCreditsMap,
+      });
     },
 
     logAccess: (moduleOrData: string | Partial<UserAccessLog> = 'kitchen') => {
@@ -3793,27 +3986,61 @@ export const useAdminStore = create<AdminState>((set, get) => {
       }
     })(),
 
-    getUserNanoBananaCredits: (userEmailOrId?: string, role?: string) => {
+    getUserNanoBananaCredits: (userEmailOrId?: string, role?: string, plan?: SubscriptionPlanId) => {
       const curUser = get().currentUser;
       const effectiveRole = role || curUser?.role || 'designer';
+      const effectivePlan: SubscriptionPlanId = isValidSubscriptionPlanId(plan)
+        ? plan
+        : isValidSubscriptionPlanId(curUser?.plan)
+        ? curUser.plan
+        : inferPlanFromRole(effectiveRole);
 
       // Superadministrador tiene créditos ilimitados
       if (effectiveRole === 'superadmin' || curUser?.email?.includes('marcelo@robfu')) {
         return 999999;
       }
 
-      // Gratis
-      if (effectiveRole === 'free_user') {
-        const key = userEmailOrId || curUser?.email || curUser?.id || '';
-        if (!key) return 0;
-        const savedCredits = get().nanoBananaCreditsMap[key.toLowerCase()];
-        return typeof savedCredits === 'number' ? savedCredits : 0;
+      const key = (userEmailOrId || curUser?.email || curUser?.id || '').toLowerCase();
+      if (key) {
+        const savedCredits = get().nanoBananaCreditsMap[key];
+        if (typeof savedCredits === 'number') {
+          return savedCredits;
+        }
       }
 
-      // De Pago (diseñador, tenant_admin, operador)
-      const key = userEmailOrId || curUser?.email || curUser?.id || 'default_paid_user';
-      const savedCredits = get().nanoBananaCreditsMap[key.toLowerCase()];
-      return typeof savedCredits === 'number' ? savedCredits : 100;
+      // Saldo por defecto según plan (0 Gratis, 100 Pro, 200 Ultra/Build)
+      return getDefaultTokensForPlan(effectivePlan);
+    },
+
+    deductAiActionToken: ({ userEmail, userId, tokensCost = 1 }) => {
+      const curUser = get().currentUser;
+      const effectiveRole = curUser?.role || 'designer';
+      const effectivePlan: SubscriptionPlanId = isValidSubscriptionPlanId(curUser?.plan)
+        ? curUser.plan
+        : inferPlanFromRole(effectiveRole);
+
+      if (effectiveRole === 'superadmin' || curUser?.email?.includes('marcelo@robfu')) {
+        return { success: true, creditsRemaining: 999999 };
+      }
+
+      const cost = Math.max(1, Math.round(tokensCost));
+      const userKey = (userEmail || curUser?.email || userId || curUser?.id || 'default_user').toLowerCase();
+      const currentCredits = get().getUserNanoBananaCredits(userKey, effectiveRole, effectivePlan);
+
+      if (currentCredits < cost) {
+        return { success: false, creditsRemaining: currentCredits, error: 'Sin tokens suficientes para esta acción.' };
+      }
+
+      const newCredits = currentCredits - cost;
+      const updatedCreditsMap = { ...get().nanoBananaCreditsMap, [userKey]: newCredits };
+      set({ nanoBananaCreditsMap: updatedCreditsMap });
+      try {
+        localStorage.setItem('arquify_nanobanana_credits', JSON.stringify(updatedCreditsMap));
+      } catch (e) {
+        console.warn('Error guardando tokens tras acción IA:', e);
+      }
+
+      return { success: true, creditsRemaining: newCredits };
     },
 
     deductNanoBananaCredit: (logData) => {
@@ -3846,9 +4073,12 @@ export const useAdminStore = create<AdminState>((set, get) => {
         return { success: true, creditsRemaining: 999999 };
       }
 
-      const currentCredits = get().getUserNanoBananaCredits(userKey, effectiveRole);
+      const effectivePlan: SubscriptionPlanId = isValidSubscriptionPlanId(curUser?.plan)
+        ? curUser.plan
+        : inferPlanFromRole(effectiveRole);
+      const currentCredits = get().getUserNanoBananaCredits(userKey, effectiveRole, effectivePlan);
       if (currentCredits <= 0) {
-        return { success: false, creditsRemaining: 0, error: 'Sin créditos suficientes.' };
+        return { success: false, creditsRemaining: 0, error: 'Sin tokens suficientes.' };
       }
 
       const newCredits = currentCredits - 1;
@@ -3933,6 +4163,10 @@ export const useAdminStore = create<AdminState>((set, get) => {
       );
 
       if (matchedFree) {
+        if (matchedFree.planStatus === 'suspended') {
+          return { success: false, error: 'Esta cuenta se encuentra suspendida. Contacte al administrador.' };
+        }
+
         const expectedPass = matchedFree.password ? String(matchedFree.password).trim() : null;
         const isPassValid =
           !expectedPass ||
@@ -3942,11 +4176,21 @@ export const useAdminStore = create<AdminState>((set, get) => {
           cleanPass.length >= 4;
 
         if (isPassValid) {
+          const resolvedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(matchedFree.plan)
+            ? matchedFree.plan
+            : inferPlanFromRole(matchedFree.role || 'free_user');
+          const resolvedRole = matchedFree.role || getDefaultRoleForPlan(resolvedPlan);
+          const resolvedStatus: SubscriptionPlanStatus = matchedFree.planStatus || 'active';
+
           const sessionUser: AdminSessionUser = {
             id: matchedFree.id,
             email: matchedFree.email,
             full_name: matchedFree.fullName,
-            role: 'free_user',
+            role: resolvedRole,
+            plan: resolvedPlan,
+            planStatus: resolvedStatus,
+            trialEndsAt: matchedFree.trialEndsAt,
+            ultraTeamRole: matchedFree.ultraTeamRole,
             phone: matchedFree.phone,
             address: matchedFree.address,
             city: matchedFree.city,
@@ -3966,7 +4210,11 @@ export const useAdminStore = create<AdminState>((set, get) => {
               id: matchedFree.id,
               email: matchedFree.email,
               full_name: matchedFree.fullName,
-              role: 'free_user',
+              role: resolvedRole,
+              plan: resolvedPlan,
+              plan_status: resolvedStatus,
+              trial_ends_at: matchedFree.trialEndsAt,
+              ultra_team_role: matchedFree.ultraTeamRole,
               tenant_id: '',
             },
             tenant: null,
@@ -3990,7 +4238,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
             );
 
             if (matched) {
-              if (matched.status === 'suspended') {
+              if (matched.status === 'suspended' || matched.planStatus === 'suspended') {
                 return { success: false, error: 'Esta cuenta se encuentra suspendida. Contacte al administrador.' };
               }
 
@@ -4001,11 +4249,21 @@ export const useAdminStore = create<AdminState>((set, get) => {
                 cleanPass === 'Robfu2026@';
 
               if (isPassValid) {
+                const resolvedRole = matched.role || 'tenant_admin';
+                const resolvedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(matched.plan)
+                  ? matched.plan
+                  : inferPlanFromRole(resolvedRole);
+                const resolvedStatus: SubscriptionPlanStatus = matched.planStatus || 'active';
+
                 const sessionUser: AdminSessionUser = {
                   id: matched.id,
                   email: matched.email,
                   full_name: matched.full_name || matched.email.split('@')[0],
-                  role: matched.role || 'tenant_admin',
+                  role: resolvedRole,
+                  plan: resolvedPlan,
+                  planStatus: resolvedStatus,
+                  trialEndsAt: matched.trialEndsAt,
+                  ultraTeamRole: matched.ultraTeamRole,
                   tenant_id: matched.tenant_id,
                   tenant_name: matched.tenant_name,
                 };
@@ -4021,7 +4279,11 @@ export const useAdminStore = create<AdminState>((set, get) => {
                     id: matched.id,
                     email: matched.email,
                     full_name: matched.full_name || matched.email.split('@')[0],
-                    role: matched.role || 'tenant_admin',
+                    role: resolvedRole,
+                    plan: resolvedPlan,
+                    plan_status: resolvedStatus,
+                    trial_ends_at: matched.trialEndsAt,
+                    ultra_team_role: matched.ultraTeamRole,
                     tenant_id: matched.tenant_id || '',
                   },
                   tenant: matched.tenant_name

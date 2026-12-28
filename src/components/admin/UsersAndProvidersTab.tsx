@@ -27,18 +27,37 @@ import { getSupabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useSupabaseAuthStore, UserRole, TenantInfo } from '../../store/supabaseAuthStore';
 import { useAdminStore } from '../../store/adminStore';
 import { EttoreUsageSection } from './EttoreUsageSection';
+import {
+  SUBSCRIPTION_PLANS,
+  ULTRA_TEAM_ROLES,
+  SubscriptionPlanId,
+  SubscriptionPlanStatus,
+  UltraTeamRole,
+  computeTrialEndDateIso,
+  getDefaultRoleForPlan,
+  getDefaultTokensForPlan,
+  getSubscriptionPlan,
+  getUltraTeamRoleLabel,
+  inferPlanFromRole,
+  isValidSubscriptionPlanId,
+} from '../../types/subscriptionPlans';
 
 export interface UserAccountItem {
   id: string;
   email: string;
   full_name: string;
   role: UserRole;
+  plan?: SubscriptionPlanId;
+  planStatus?: SubscriptionPlanStatus;
+  trialEndsAt?: string;
+  ultraTeamRole?: UltraTeamRole;
   tenant_id: string;
   tenant_name?: string;
   avatar_url?: string;
   created_at: string;
   status: 'active' | 'pending' | 'suspended';
   password?: string;
+  source?: 'admin' | 'registered';
 }
 
 export interface ProviderTenantItem {
@@ -183,7 +202,13 @@ function getInitialTenants(): ProviderTenantItem[] {
 }
 
 export function UsersAndProvidersTab() {
-  const { themeMode } = useAdminStore();
+  const {
+    themeMode,
+    registeredUsers,
+    nanoBananaCreditsMap,
+    updateUserPlanAndRole,
+    setUserNanoBananaCredits,
+  } = useAdminStore();
   const isLight = themeMode === 'light';
   const isCloud = isSupabaseConfigured();
   const currentSupabaseUser = useSupabaseAuthStore((state) => state.user);
@@ -193,6 +218,7 @@ export function UsersAndProvidersTab() {
   const [creditAmountValue, setCreditAmountValue] = useState(100);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [planFilter, setPlanFilter] = useState<string>('all');
   const [isLoading, setIsLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -207,6 +233,8 @@ export function UsersAndProvidersTab() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map((u: any) => ({
             ...u,
+            plan: isValidSubscriptionPlanId(u.plan) ? u.plan : inferPlanFromRole(u.role),
+            planStatus: u.planStatus || (u.status === 'suspended' ? 'suspended' : 'active'),
             password: u.password || (u.email?.includes('robfu') ? 'Robfu2026@' : '123456')
           }));
         }
@@ -214,7 +242,11 @@ export function UsersAndProvidersTab() {
     } catch (e) {
       console.warn('Error cargando arquify_admin_users:', e);
     }
-    return DEMO_USERS;
+    return DEMO_USERS.map((u) => ({
+      ...u,
+      plan: inferPlanFromRole(u.role),
+      planStatus: 'active',
+    }));
   });
 
   // Modal States
@@ -224,6 +256,25 @@ export function UsersAndProvidersTab() {
   const [selectedUserForReset, setSelectedUserForReset] = useState<UserAccountItem | null>(null);
   const [newPasswordValue, setNewPasswordValue] = useState('');
   const [editingTenant, setEditingTenant] = useState<ProviderTenantItem | null>(null);
+
+  // Modal Editar Plan / Rol (Superadmin)
+  const [isEditPlanModalOpen, setIsEditPlanModalOpen] = useState(false);
+  const [selectedUserForPlanEdit, setSelectedUserForPlanEdit] = useState<UserAccountItem | null>(null);
+  const [editPlanForm, setEditPlanForm] = useState<{
+    plan: SubscriptionPlanId;
+    role: UserRole;
+    planStatus: SubscriptionPlanStatus;
+    trialEndsAt: string;
+    ultraTeamRole: UltraTeamRole;
+    tokens: number;
+  }>({
+    plan: 'pro',
+    role: 'designer',
+    planStatus: 'active',
+    trialEndsAt: '',
+    ultraTeamRole: 'superadmin_dueno',
+    tokens: 100,
+  });
 
   // Form states for Tenant
   const [tenantForm, setTenantForm] = useState({
@@ -242,6 +293,8 @@ export function UsersAndProvidersTab() {
     password: '',
     full_name: '',
     role: 'designer' as UserRole,
+    plan: 'pro' as SubscriptionPlanId,
+    ultraTeamRole: 'superadmin_dueno' as UltraTeamRole,
     tenant_id: ''
   });
 
@@ -509,21 +562,34 @@ export function UsersAndProvidersTab() {
 
     // Guardar SIEMPRE en el registro local autenticable y en `arquify_admin_users`
     const selectedT = tenants.find((t) => t.id === userForm.tenant_id);
+    const assignedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(userForm.plan)
+      ? userForm.plan
+      : inferPlanFromRole(userForm.role);
+    const assignedStatus: SubscriptionPlanStatus = assignedPlan === 'pro' ? 'trial' : 'active';
+    const assignedTrialEnd = assignedPlan === 'pro' ? computeTrialEndDateIso(14) : undefined;
+    const assignedUltraRole = assignedPlan === 'ultra' ? userForm.ultraTeamRole : undefined;
+
     const newUser: UserAccountItem = {
       id: `user-${Date.now()}`,
       email: userForm.email.trim().toLowerCase(),
       full_name: userForm.full_name.trim(),
       role: userForm.role,
+      plan: assignedPlan,
+      planStatus: assignedStatus,
+      trialEndsAt: assignedTrialEnd,
+      ultraTeamRole: assignedUltraRole,
       tenant_id: userForm.tenant_id,
       tenant_name: selectedT?.name || 'General / Sin Empresa',
       created_at: new Date().toISOString().split('T')[0],
       status: 'active',
-      password: userForm.password.trim()
+      password: userForm.password.trim(),
+      source: 'admin',
     };
 
     const updatedUsers = [newUser, ...users.filter((u) => u.email.toLowerCase() !== newUser.email)];
     setUsers(updatedUsers);
     localStorage.setItem('arquify_admin_users', JSON.stringify(updatedUsers));
+    setUserNanoBananaCredits(newUser.email, getDefaultTokensForPlan(assignedPlan));
 
     // Si tiene tenant proveedor asociado, asegurar que exista y esté activo en adminStore
     if (selectedT) {
@@ -545,7 +611,7 @@ export function UsersAndProvidersTab() {
 
     showFeedback(
       'success',
-      `Usuario "${newUser.email}" registrado y autorizado exitosamente${cloudSynced ? ' (en Supabase y Local)' : ' (Activo y Autorizado para Iniciar Sesión)'}.`
+      `Usuario "${newUser.email}" registrado con Plan ${getSubscriptionPlan(assignedPlan).name}${cloudSynced ? ' (en Supabase y Local)' : ' (Activo y Autorizado para Iniciar Sesión)'}.`
     );
 
     setUserForm({
@@ -553,9 +619,92 @@ export function UsersAndProvidersTab() {
       password: '',
       full_name: '',
       role: 'designer',
+      plan: 'pro',
+      ultraTeamRole: 'superadmin_dueno',
       tenant_id: ''
     });
     setIsNewUserModalOpen(false);
+  };
+
+  const handleOpenEditPlanModal = (user: UserAccountItem) => {
+    const resolvedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(user.plan)
+      ? user.plan
+      : inferPlanFromRole(user.role);
+    const emailKey = user.email.trim().toLowerCase();
+    const currentTokens =
+      user.role === 'superadmin'
+        ? 999999
+        : nanoBananaCreditsMap[emailKey] ?? getDefaultTokensForPlan(resolvedPlan);
+
+    setSelectedUserForPlanEdit(user);
+    setEditPlanForm({
+      plan: resolvedPlan,
+      role: user.role,
+      planStatus: user.planStatus || (user.status === 'suspended' ? 'suspended' : 'active'),
+      trialEndsAt: user.trialEndsAt || '',
+      ultraTeamRole: user.ultraTeamRole || 'superadmin_dueno',
+      tokens: currentTokens,
+    });
+    setIsEditPlanModalOpen(true);
+  };
+
+  const handleSaveUserPlanAndRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUserForPlanEdit) return;
+
+    const cleanEmail = selectedUserForPlanEdit.email.trim().toLowerCase();
+    const resolvedTrialEndsAt =
+      editPlanForm.planStatus === 'trial' && editPlanForm.trialEndsAt.trim()
+        ? editPlanForm.trialEndsAt.trim()
+        : null;
+    const resolvedUltraRole = editPlanForm.plan === 'ultra' ? editPlanForm.ultraTeamRole : null;
+
+    // 1. Sincronizar en adminStore (registeredUsers, arquify_admin_users, tokens y sesión activa)
+    updateUserPlanAndRole(cleanEmail, {
+      plan: editPlanForm.plan,
+      role: editPlanForm.role,
+      planStatus: editPlanForm.planStatus,
+      trialEndsAt: resolvedTrialEndsAt,
+      ultraTeamRole: resolvedUltraRole,
+      tokens: editPlanForm.role === 'superadmin' ? undefined : editPlanForm.tokens,
+    });
+
+    // 2. Actualizar estado React local para usuarios de arquify_admin_users
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.email.trim().toLowerCase() === cleanEmail
+          ? {
+              ...u,
+              plan: editPlanForm.plan,
+              role: editPlanForm.role,
+              planStatus: editPlanForm.planStatus,
+              status: editPlanForm.planStatus === 'suspended' ? 'suspended' : 'active',
+              trialEndsAt: resolvedTrialEndsAt || undefined,
+              ultraTeamRole: resolvedUltraRole || undefined,
+            }
+          : u
+      )
+    );
+
+    // 3. Intentar sincronizar rol en Supabase si está configurado (best-effort)
+    const supabase = getSupabase();
+    if (isCloud && supabase && editPlanForm.role !== 'free_user') {
+      try {
+        await supabase
+          .from('profiles')
+          .update({ role: editPlanForm.role })
+          .eq('email', cleanEmail);
+      } catch (err) {
+        console.warn('No se pudo actualizar rol en Supabase profiles:', err);
+      }
+    }
+
+    showFeedback(
+      'success',
+      `Plan (${getSubscriptionPlan(editPlanForm.plan).name}) y rol actualizados para "${selectedUserForPlanEdit.email}".`
+    );
+    setIsEditPlanModalOpen(false);
+    setSelectedUserForPlanEdit(null);
   };
 
   // Password Reset / Change Action
@@ -628,14 +777,67 @@ export function UsersAndProvidersTab() {
     }
   };
 
+  // Combinar usuarios de Backoffice (`users`) + usuarios registrados vía inscripción pública (`registeredUsers`)
+  const allUsers: UserAccountItem[] = (() => {
+    const map = new Map<string, UserAccountItem>();
+
+    // Primero los de inscripción pública (si existe el mismo correo en admin users, admin users aporta empresa/tenant)
+    (registeredUsers || []).forEach((ru) => {
+      if (!ru || !ru.email) return;
+      const emailKey = ru.email.trim().toLowerCase();
+      const resolvedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(ru.plan)
+        ? ru.plan
+        : inferPlanFromRole(ru.role || 'free_user');
+      const resolvedRole: UserRole = ru.role || getDefaultRoleForPlan(resolvedPlan);
+      const resolvedStatus: SubscriptionPlanStatus = ru.planStatus || 'active';
+
+      map.set(emailKey, {
+        id: ru.id,
+        email: ru.email,
+        full_name: ru.fullName || `${ru.firstName || ''} ${ru.lastName || ''}`.trim() || ru.email,
+        role: resolvedRole,
+        plan: resolvedPlan,
+        planStatus: resolvedStatus,
+        trialEndsAt: ru.trialEndsAt,
+        ultraTeamRole: ru.ultraTeamRole,
+        tenant_id: '',
+        tenant_name: ru.rubro ? `${ru.rubro} (Registro Web)` : 'Registro Web',
+        created_at: ru.createdAt ? ru.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
+        status: resolvedStatus === 'suspended' ? 'suspended' : resolvedStatus === 'pending' ? 'pending' : 'active',
+        password: ru.password,
+        source: 'registered',
+      });
+    });
+
+    users.forEach((u) => {
+      if (!u || !u.email) return;
+      const emailKey = u.email.trim().toLowerCase();
+      const resolvedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(u.plan)
+        ? u.plan
+        : inferPlanFromRole(u.role);
+      const resolvedStatus: SubscriptionPlanStatus =
+        u.planStatus || (u.status === 'suspended' ? 'suspended' : u.status === 'pending' ? 'pending' : 'active');
+      map.set(emailKey, {
+        ...u,
+        plan: resolvedPlan,
+        planStatus: resolvedStatus,
+        source: 'admin',
+      });
+    });
+
+    return Array.from(map.values());
+  })();
+
   // Filtered Users
-  const filteredUsers = users.filter((u) => {
+  const filteredUsers = allUsers.filter((u) => {
+    const effectivePlan = isValidSubscriptionPlanId(u.plan) ? u.plan : inferPlanFromRole(u.role);
     const matchesSearch =
       u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
       u.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (u.tenant_name && u.tenant_name.toLowerCase().includes(searchTerm.toLowerCase()));
     const matchesRole = roleFilter === 'all' || u.role === roleFilter;
-    return matchesSearch && matchesRole;
+    const matchesPlan = planFilter === 'all' || effectivePlan === planFilter;
+    return matchesSearch && matchesRole && matchesPlan;
   });
 
   // Filtered Providers
@@ -687,7 +889,7 @@ export function UsersAndProvidersTab() {
             }`}
           >
             <Users size={15} />
-            Usuarios del Sistema ({users.length})
+            Usuarios del Sistema ({allUsers.length})
           </button>
 
           <button
@@ -754,6 +956,8 @@ export function UsersAndProvidersTab() {
                   password: '',
                   full_name: '',
                   role: 'designer',
+                  plan: 'pro',
+                  ultraTeamRole: 'superadmin_dueno',
                   tenant_id: tenants[0]?.id || ''
                 });
                 setIsNewUserModalOpen(true);
@@ -808,8 +1012,22 @@ export function UsersAndProvidersTab() {
         </div>
 
         {subTab === 'users' && (
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <Filter size={14} className="text-zinc-500" />
+            <span className={isLight ? 'text-zinc-600' : 'text-zinc-400'}>Plan:</span>
+            <select
+              value={planFilter}
+              onChange={(e) => setPlanFilter(e.target.value)}
+              className={`border rounded-lg px-3 py-1.5 focus:outline-none focus:border-orange-500 ${
+                isLight ? 'bg-zinc-50 border-zinc-300 text-zinc-900' : 'bg-zinc-900 border-zinc-700 text-slate-200'
+              }`}
+            >
+              <option value="all">Todos los Planes</option>
+              <option value="free">Gratis ($0)</option>
+              <option value="pro">Pro ($29)</option>
+              <option value="ultra">Ultra ($59)</option>
+              <option value="build">Build (A medida)</option>
+            </select>
             <span className={isLight ? 'text-zinc-600' : 'text-zinc-400'}>Rol:</span>
             <select
               value={roleFilter}
@@ -819,10 +1037,11 @@ export function UsersAndProvidersTab() {
               }`}
             >
               <option value="all">Todos los Roles</option>
-              <option value="superadmin">Superadmin</option>
-              <option value="tenant_admin">Admin Proveedor</option>
+              <option value="free_user">Usuario Gratis</option>
               <option value="designer">Diseñador CAD</option>
+              <option value="tenant_admin">Admin Proveedor</option>
               <option value="operator">Operador CNC</option>
+              <option value="superadmin">Superadmin</option>
             </select>
           </div>
         )}
@@ -840,6 +1059,7 @@ export function UsersAndProvidersTab() {
                 <tr>
                   <th className="py-3.5 px-4">Usuario / Nombre</th>
                   <th className="py-3.5 px-4">Empresa / Proveedor</th>
+                  <th className="py-3.5 px-4">Plan / Tokens</th>
                   <th className="py-3.5 px-4">Rol en Sistema</th>
                   <th className="py-3.5 px-4">Fecha Registro</th>
                   <th className="py-3.5 px-4 text-center">Estado</th>
@@ -849,12 +1069,25 @@ export function UsersAndProvidersTab() {
               <tbody className="divide-y divide-zinc-800/80">
                 {filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-zinc-500">
+                    <td colSpan={7} className="py-12 text-center text-zinc-500">
                       No se encontraron usuarios que coincidan con la búsqueda.
                     </td>
                   </tr>
                 ) : (
-                  filteredUsers.map((user) => (
+                  filteredUsers.map((user) => {
+                    const effectivePlan: SubscriptionPlanId = isValidSubscriptionPlanId(user.plan)
+                      ? user.plan
+                      : inferPlanFromRole(user.role);
+                    const planDef = getSubscriptionPlan(effectivePlan);
+                    const emailKey = user.email.trim().toLowerCase();
+                    const tokenBalance =
+                      user.role === 'superadmin'
+                        ? '∞'
+                        : nanoBananaCreditsMap[emailKey] ?? getDefaultTokensForPlan(effectivePlan);
+                    const effectiveStatus: SubscriptionPlanStatus =
+                      user.planStatus || (user.status === 'suspended' ? 'suspended' : 'active');
+
+                    return (
                     <tr key={user.id} className="hover:bg-zinc-800/40 transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
@@ -878,26 +1111,59 @@ export function UsersAndProvidersTab() {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
-                            user.role === 'superadmin'
-                              ? 'bg-purple-500/15 border-purple-500/30 text-purple-700 dark:text-purple-300'
+                        <div className="flex flex-col gap-1 items-start">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                              effectivePlan === 'ultra'
+                                ? 'bg-violet-500/15 border-violet-500/30 text-violet-700 dark:text-violet-300'
+                                : effectivePlan === 'pro'
+                                ? 'bg-orange-500/15 border-orange-500/30 text-orange-700 dark:text-orange-300'
+                                : effectivePlan === 'build'
+                                ? 'bg-sky-500/15 border-sky-500/30 text-sky-700 dark:text-sky-300'
+                                : 'bg-zinc-500/15 border-zinc-500/30 text-zinc-700 dark:text-zinc-300'
+                            }`}
+                          >
+                            {planDef.name} · {planDef.priceLabel}
+                          </span>
+                          <span className={`text-[10px] font-mono ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                            {tokenBalance} tokens AI
+                            {effectiveStatus === 'trial' && user.trialEndsAt ? ` · Trial hasta ${user.trialEndsAt}` : ''}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4">
+                        <div className="flex flex-col gap-1 items-start">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                              user.role === 'superadmin'
+                                ? 'bg-purple-500/15 border-purple-500/30 text-purple-700 dark:text-purple-300'
+                                : user.role === 'tenant_admin'
+                                ? 'bg-orange-500/15 border-orange-500/30 text-orange-700 dark:text-orange-400'
+                                : user.role === 'designer'
+                                ? 'bg-blue-500/15 border-blue-500/30 text-blue-700 dark:text-blue-300'
+                                : user.role === 'free_user'
+                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                                : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                            }`}
+                          >
+                            <Shield size={10} />
+                            {user.role === 'superadmin'
+                              ? 'Superadmin'
                               : user.role === 'tenant_admin'
-                              ? 'bg-orange-500/15 border-orange-500/30 text-orange-700 dark:text-orange-400'
+                              ? 'Admin Proveedor'
                               : user.role === 'designer'
-                              ? 'bg-blue-500/15 border-blue-500/30 text-blue-700 dark:text-blue-300'
-                              : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                          }`}
-                        >
-                          <Shield size={10} />
-                          {user.role === 'superadmin'
-                            ? 'Superadmin'
-                            : user.role === 'tenant_admin'
-                            ? 'Admin Proveedor'
-                            : user.role === 'designer'
-                            ? 'Diseñador CAD'
-                            : 'Operador CNC'}
-                        </span>
+                              ? 'Diseñador CAD'
+                              : user.role === 'free_user'
+                              ? 'Usuario Gratis'
+                              : 'Operador CNC'}
+                          </span>
+                          {effectivePlan === 'ultra' && user.ultraTeamRole && (
+                            <span className={`text-[10px] ${isLight ? 'text-violet-700' : 'text-violet-300'}`}>
+                              {getUltraTeamRoleLabel(user.ultraTeamRole)}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className={`py-3.5 px-4 font-mono text-xs ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
@@ -908,13 +1174,53 @@ export function UsersAndProvidersTab() {
                       </td>
 
                       <td className="py-3.5 px-4 text-center">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 rounded-full text-[10px] font-bold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Activo
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            effectiveStatus === 'suspended'
+                              ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
+                              : effectiveStatus === 'trial'
+                              ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                              : effectiveStatus === 'pending'
+                              ? 'bg-zinc-500/10 border-zinc-500/30 text-zinc-600 dark:text-zinc-300'
+                              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              effectiveStatus === 'suspended'
+                                ? 'bg-red-500'
+                                : effectiveStatus === 'trial'
+                                ? 'bg-amber-500 animate-pulse'
+                                : effectiveStatus === 'pending'
+                                ? 'bg-zinc-400'
+                                : 'bg-emerald-500 animate-pulse'
+                            }`}
+                          />
+                          {effectiveStatus === 'suspended'
+                            ? 'Suspendido'
+                            : effectiveStatus === 'trial'
+                            ? 'Prueba 14d'
+                            : effectiveStatus === 'pending'
+                            ? 'Pendiente'
+                            : 'Activo'}
                         </span>
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => handleOpenEditPlanModal(user)}
+                            className={`px-2.5 py-1.5 border rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              isLight
+                                ? 'bg-orange-50 hover:bg-orange-100 border-orange-300 text-orange-700'
+                                : 'bg-orange-500/10 hover:bg-orange-500/20 border-orange-500/30 text-orange-300'
+                            }`}
+                            title="Editar plan, rol, estado de prueba y tokens"
+                          >
+                            <Edit2 size={13} />
+                            <span>Editar Plan / Rol</span>
+                          </button>
+
                           <button
                             onClick={() => {
                               setSelectedUserForReset(user);
@@ -934,7 +1240,8 @@ export function UsersAndProvidersTab() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                  );
+                  })
                 )}
               </tbody>
             </table>
@@ -1162,9 +1469,14 @@ export function UsersAndProvidersTab() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800/50">
-                    {users.map((u) => {
+                    {allUsers.map((u) => {
                       const emailKey = u.email.toLowerCase();
-                      const currentCredits = u.role === 'superadmin' ? 'Ilimitados' : (nanoBananaCreditsMap[emailKey] ?? (u.role === 'free_user' ? 0 : 100));
+                      const effectivePlan = isValidSubscriptionPlanId(u.plan) ? u.plan : inferPlanFromRole(u.role);
+                      const planDef = getSubscriptionPlan(effectivePlan);
+                      const currentCredits =
+                        u.role === 'superadmin'
+                          ? 'Ilimitados'
+                          : nanoBananaCreditsMap[emailKey] ?? getDefaultTokensForPlan(effectivePlan);
 
                       return (
                         <tr key={u.id} className="hover:bg-orange-500/5 transition-colors">
@@ -1176,11 +1488,15 @@ export function UsersAndProvidersTab() {
                             <span className={`px-2 py-0.5 rounded-full border ${
                               u.role === 'superadmin'
                                 ? 'bg-purple-500/20 text-purple-400 border-purple-500/30'
-                                : u.role === 'free_user'
-                                ? 'bg-amber-500/20 text-amber-400 border-amber-500/30'
-                                : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                                : effectivePlan === 'ultra'
+                                ? 'bg-violet-500/20 text-violet-400 border-violet-500/30'
+                                : effectivePlan === 'pro'
+                                ? 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+                                : effectivePlan === 'build'
+                                ? 'bg-sky-500/20 text-sky-400 border-sky-500/30'
+                                : 'bg-amber-500/20 text-amber-400 border-amber-500/30'
                             }`}>
-                              {u.role === 'superadmin' ? 'SuperAdmin' : u.role === 'free_user' ? 'Gratis' : 'De Pago'}
+                              {u.role === 'superadmin' ? 'SuperAdmin' : planDef.name}
                             </span>
                           </td>
                           <td className="py-3 px-3 font-mono font-bold text-orange-400">
@@ -1502,34 +1818,74 @@ export function UsersAndProvidersTab() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
+                  <label className="block text-zinc-400 font-semibold mb-1">Plan de Suscripción *</label>
+                  <select
+                    value={userForm.plan}
+                    onChange={(e) => {
+                      const nextPlan = e.target.value as SubscriptionPlanId;
+                      setUserForm({
+                        ...userForm,
+                        plan: nextPlan,
+                        role: getDefaultRoleForPlan(nextPlan),
+                      });
+                    }}
+                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-white focus:outline-none focus:border-orange-500"
+                  >
+                    {SUBSCRIPTION_PLANS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.priceLabel} · {p.aiTokensIncluded} tokens)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
                   <label className="block text-zinc-400 font-semibold mb-1">Rol de Acceso *</label>
                   <select
                     value={userForm.role}
                     onChange={(e) => setUserForm({ ...userForm, role: e.target.value as UserRole })}
                     className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-white focus:outline-none focus:border-orange-500"
                   >
+                    <option value="free_user">Usuario Gratis</option>
                     <option value="designer">Diseñador CAD / Ventas</option>
                     <option value="tenant_admin">Administrador de Empresa</option>
                     <option value="operator">Operador / Taller CNC</option>
                     <option value="superadmin">Superadministrador Maestro</option>
                   </select>
                 </div>
+              </div>
 
+              {userForm.plan === 'ultra' && (
                 <div>
-                  <label className="block text-zinc-400 font-semibold mb-1">Empresa Proveedora</label>
+                  <label className="block text-violet-300 font-semibold mb-1">Perfil interno de equipo (Plan Ultra)</label>
                   <select
-                    value={userForm.tenant_id}
-                    onChange={(e) => setUserForm({ ...userForm, tenant_id: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-white focus:outline-none focus:border-orange-500"
+                    value={userForm.ultraTeamRole}
+                    onChange={(e) => setUserForm({ ...userForm, ultraTeamRole: e.target.value as UltraTeamRole })}
+                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-violet-500/40 rounded-xl text-white focus:outline-none focus:border-violet-400"
                   >
-                    <option value="">-- Sin Asignar / Global --</option>
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
+                    {ULTRA_TEAM_ROLES.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label} — {r.functions.join(', ')}
                       </option>
                     ))}
                   </select>
                 </div>
+              )}
+
+              <div>
+                <label className="block text-zinc-400 font-semibold mb-1">Empresa Proveedora</label>
+                <select
+                  value={userForm.tenant_id}
+                  onChange={(e) => setUserForm({ ...userForm, tenant_id: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-white focus:outline-none focus:border-orange-500"
+                >
+                  <option value="">-- Sin Asignar / Global --</option>
+                  {tenants.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="pt-4 border-t border-zinc-800 flex items-center justify-end gap-3">
@@ -1613,6 +1969,201 @@ export function UsersAndProvidersTab() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 4: EDITAR PLAN, ROL Y TOKENS (SUPERADMIN) */}
+      {/* ========================================================================= */}
+      {isEditPlanModalOpen && selectedUserForPlanEdit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-5 relative max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-orange-500/15 border border-orange-500/30 rounded-xl text-orange-400">
+                  <Edit2 size={20} />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-white">Editar Plan, Rol y Tokens</h2>
+                  <p className="text-[11px] text-zinc-400 font-mono">{selectedUserForPlanEdit.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEditPlanModalOpen(false)}
+                className="text-zinc-500 hover:text-white text-sm cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveUserPlanAndRole} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-zinc-400 font-semibold mb-1">Plan de Suscripción *</label>
+                  <select
+                    value={editPlanForm.plan}
+                    onChange={(e) => {
+                      const nextPlan = e.target.value as SubscriptionPlanId;
+                      setEditPlanForm((prev) => ({
+                        ...prev,
+                        plan: nextPlan,
+                        role: prev.role === 'superadmin' ? 'superadmin' : getDefaultRoleForPlan(nextPlan),
+                        tokens: getDefaultTokensForPlan(nextPlan),
+                        planStatus: nextPlan === 'pro' && prev.planStatus === 'active' ? 'trial' : prev.planStatus,
+                        trialEndsAt:
+                          nextPlan === 'pro' && !prev.trialEndsAt
+                            ? computeTrialEndDateIso(14)
+                            : prev.trialEndsAt,
+                      }));
+                    }}
+                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-white focus:outline-none focus:border-orange-500"
+                  >
+                    {SUBSCRIPTION_PLANS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — {p.priceLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-zinc-400 font-semibold mb-1">Rol en Sistema *</label>
+                  <select
+                    value={editPlanForm.role}
+                    onChange={(e) => setEditPlanForm({ ...editPlanForm, role: e.target.value as UserRole })}
+                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-white focus:outline-none focus:border-orange-500"
+                  >
+                    <option value="free_user">Usuario Gratis</option>
+                    <option value="designer">Diseñador CAD / Ventas</option>
+                    <option value="tenant_admin">Administrador de Empresa</option>
+                    <option value="operator">Operador / Taller CNC</option>
+                    <option value="superadmin">Superadministrador Maestro</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-zinc-400 font-semibold mb-1">Estado de la Cuenta *</label>
+                  <select
+                    value={editPlanForm.planStatus}
+                    onChange={(e) =>
+                      setEditPlanForm({
+                        ...editPlanForm,
+                        planStatus: e.target.value as SubscriptionPlanStatus,
+                        trialEndsAt:
+                          e.target.value === 'trial' && !editPlanForm.trialEndsAt
+                            ? computeTrialEndDateIso(14)
+                            : editPlanForm.trialEndsAt,
+                      })
+                    }
+                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-white focus:outline-none focus:border-orange-500"
+                  >
+                    <option value="active">Activo (Habilitado)</option>
+                    <option value="trial">En Prueba (14 días gratis)</option>
+                    <option value="pending">Pendiente de activación</option>
+                    <option value="suspended">Suspendido</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-zinc-400 font-semibold">Fin de Prueba (Trial)</label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditPlanForm((prev) => ({
+                          ...prev,
+                          planStatus: 'trial',
+                          trialEndsAt: computeTrialEndDateIso(14),
+                        }))
+                      }
+                      className="text-[10px] text-orange-400 hover:text-orange-300 font-bold cursor-pointer"
+                    >
+                      +14 días desde hoy
+                    </button>
+                  </div>
+                  <input
+                    type="date"
+                    value={editPlanForm.trialEndsAt}
+                    onChange={(e) => setEditPlanForm({ ...editPlanForm, trialEndsAt: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-white font-mono focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+              </div>
+
+              {editPlanForm.plan === 'ultra' && (
+                <div>
+                  <label className="block text-violet-300 font-semibold mb-1">Perfil de equipo (Plan Ultra)</label>
+                  <select
+                    value={editPlanForm.ultraTeamRole}
+                    onChange={(e) =>
+                      setEditPlanForm({ ...editPlanForm, ultraTeamRole: e.target.value as UltraTeamRole })
+                    }
+                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-violet-500/40 rounded-xl text-white focus:outline-none focus:border-violet-400"
+                  >
+                    {ULTRA_TEAM_ROLES.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label} — {r.functions.join(', ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {editPlanForm.role !== 'superadmin' && (
+                <div className="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-zinc-300 font-semibold">Tokens AI disponibles (AI Render + Ettore)</label>
+                    <div className="flex items-center gap-1">
+                      {[0, 100, 200].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setEditPlanForm((prev) => ({ ...prev, tokens: preset }))}
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer ${
+                            editPlanForm.tokens === preset
+                              ? 'bg-orange-500 text-black border-orange-400'
+                              : 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:border-orange-500/40'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    value={editPlanForm.tokens}
+                    onChange={(e) => setEditPlanForm({ ...editPlanForm, tokens: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full px-3.5 py-2 bg-zinc-950 border border-zinc-700 rounded-xl text-white font-mono focus:outline-none focus:border-orange-500"
+                  />
+                  <p className="text-[10px] text-zinc-400">
+                    Se descuenta 1 token por cada acción ejecutada en AI Render o Ettore IA.
+                  </p>
+                </div>
+              )}
+
+              <div className="pt-4 border-t border-zinc-800 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsEditPlanModalOpen(false)}
+                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-slate-300 rounded-xl font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-400 hover:to-amber-500 text-white rounded-xl font-bold uppercase tracking-wider transition-all shadow-lg shadow-orange-500/20 cursor-pointer"
+                >
+                  Guardar Plan y Rol
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
