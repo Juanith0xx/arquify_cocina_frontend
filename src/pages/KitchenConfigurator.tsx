@@ -1591,22 +1591,20 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
           {/* Badge de Precio / Costo en Vivo (Editable desde Backoffice: none | cost | sale) */}
           {livePriceQuote && (
-            <button
-              type="button"
-              onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
-              className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-full border text-[10.5px] 2xl:text-[11px] font-semibold transition-all cursor-pointer select-none animate-in fade-in duration-150 ${
+            <div
+              className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-full border text-[10.5px] 2xl:text-[11px] font-semibold select-none animate-in fade-in duration-150 ${
                 livePriceQuote.mode === 'cost'
                   ? isLight
-                    ? 'bg-amber-50/90 hover:bg-amber-100/80 border-amber-200/90 text-amber-800'
-                    : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-300'
+                    ? 'bg-amber-50/90 border-amber-200/90 text-amber-800'
+                    : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
                   : isLight
-                  ? 'bg-emerald-50/95 hover:bg-emerald-100/80 border-emerald-200/90 text-emerald-700'
-                  : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-300'
+                  ? 'bg-emerald-50/95 border-emerald-200/90 text-emerald-700'
+                  : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
               }`}
               title={
                 livePriceQuote.mode === 'cost'
-                  ? 'Costo industrial en vivo (Click para abrir Backoffice)'
-                  : `Valor de venta al cliente en vivo (+${liveSaleMarginPercent}% margen • Click para abrir Backoffice)`
+                  ? 'Costo industrial en vivo (Configurable desde Backoffice)'
+                  : 'Valor de venta al cliente en vivo (Configurable desde Backoffice)'
               }
             >
               {livePriceQuote.mode === 'cost' ? (
@@ -1626,7 +1624,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   <span className="font-semibold tabular-nums">{livePriceQuote.formatted}</span>
                 </>
               )}
-            </button>
+            </div>
           )}
         </div>
 
