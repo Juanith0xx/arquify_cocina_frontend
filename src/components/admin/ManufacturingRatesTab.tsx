@@ -442,7 +442,7 @@ export function ManufacturingRatesTab() {
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Recargo Edificio · Escalera (CLP/mód)
+                  Recargo Edificio · Escalera (CLP/mód/piso)
                 </label>
                 <input
                   type="number"

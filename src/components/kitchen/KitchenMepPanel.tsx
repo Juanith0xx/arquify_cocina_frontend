@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import { LiquidGlassPill } from '../common/LiquidGlassHover';
 import { 
   useKitchenStore, 
   WallType 
@@ -66,6 +68,8 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
 
   const [selectedWallId, setSelectedWallId] = useState<string>(walls[0]?.id || '');
   const [activeTab, setActiveTab] = useState<'clashes' | 'points' | 'add'>('clashes');
+  const [hoveredVisId, setHoveredVisId] = useState<'mep' | 'dims' | 'clashes' | null>(null);
+  const [hoveredTabId, setHoveredTabId] = useState<'clashes' | 'points' | 'add' | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'water' | 'electric' | 'gas'>('all');
 
   // Muros descriptivos (Muro A · Fondo / Norte · 500 cm)
@@ -186,87 +190,120 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
         </div>
 
         {/* Controles de visualización y visibilidad */}
-        <div className={`mt-3 pt-2.5 border-t grid grid-cols-3 gap-1.5 ${
-          isLight ? 'border-slate-100' : 'border-white/10'
-        }`}>
+        <div
+          onMouseLeave={() => setHoveredVisId(null)}
+          className={`mt-3 pt-2.5 border-t grid grid-cols-3 gap-1.5 ${
+            isLight ? 'border-slate-100' : 'border-white/10'
+          }`}
+        >
           <button
             type="button"
+            onMouseEnter={() => setHoveredVisId('mep')}
             onClick={() => setShowMep(!showMep)}
-            className={`py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-all cursor-pointer ${
+            className={`relative py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer overflow-hidden ${
               showMep
                 ? isLight
-                  ? 'bg-orange-500/10 border-orange-400/80 text-orange-700 font-semibold'
+                  ? 'bg-orange-500/12 border-orange-400/80 text-orange-700 font-semibold'
                   : 'bg-orange-500/20 border-orange-500/60 text-orange-300 font-semibold'
                 : isLight
-                  ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:bg-white/[0.07]'
+                  ? 'bg-white/60 border-slate-200/75 text-slate-600 hover:text-slate-950'
+                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
             }`}
             title="Mostrar / Ocultar capas MEP en 3D"
           >
-            {showMep ? <Eye className="w-3.5 h-3.5 text-orange-500 shrink-0" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
-            <span className="truncate">Ver MEP</span>
+            {hoveredVisId === 'mep' && !showMep && (
+              <LiquidGlassPill layoutId="mep-visibility-glass-pill" isLight={isLight} />
+            )}
+            {showMep ? <Eye className="relative z-10 w-3.5 h-3.5 text-orange-500 shrink-0" /> : <EyeOff className={`relative z-10 w-3.5 h-3.5 shrink-0 transition-colors ${hoveredVisId === 'mep' ? 'text-orange-500' : 'text-slate-400'}`} />}
+            <span className="relative z-10 truncate">Ver MEP</span>
           </button>
 
           <button
             type="button"
+            onMouseEnter={() => setHoveredVisId('dims')}
             onClick={() => setShowMepDimensions(!showMepDimensions)}
-            className={`py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-all cursor-pointer ${
+            className={`relative py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer overflow-hidden ${
               showMepDimensions
                 ? isLight
-                  ? 'bg-orange-500/10 border-orange-400/80 text-orange-700 font-semibold'
+                  ? 'bg-orange-500/12 border-orange-400/80 text-orange-700 font-semibold'
                   : 'bg-orange-500/20 border-orange-500/60 text-orange-300 font-semibold'
                 : isLight
-                  ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:bg-white/[0.07]'
+                  ? 'bg-white/60 border-slate-200/75 text-slate-600 hover:text-slate-950'
+                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
             }`}
             title="Cotas exclusivas para MEP: Offset a esquinas, elevación NPT e inter-distancia (no se mezclan con muebles)"
           >
-            <Ruler className={`w-3.5 h-3.5 ${showMepDimensions ? 'text-orange-500' : 'text-slate-400'} shrink-0`} />
-            <span className="truncate">Cotas MEP</span>
+            {hoveredVisId === 'dims' && !showMepDimensions && (
+              <LiquidGlassPill layoutId="mep-visibility-glass-pill" isLight={isLight} />
+            )}
+            <Ruler className={`relative z-10 w-3.5 h-3.5 shrink-0 transition-colors ${showMepDimensions || hoveredVisId === 'dims' ? 'text-orange-500' : 'text-slate-400'}`} />
+            <span className="relative z-10 truncate">Cotas MEP</span>
           </button>
 
           <button
             type="button"
+            onMouseEnter={() => setHoveredVisId('clashes')}
             onClick={() => setShowMepClashes(!showMepClashes)}
-            className={`py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-all cursor-pointer ${
+            className={`relative py-1.5 px-2 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer overflow-hidden ${
               showMepClashes
                 ? isLight
                   ? 'bg-rose-50 border-rose-300 text-rose-700 font-semibold'
                   : 'bg-rose-950/80 border-rose-500 text-rose-300 font-semibold'
                 : isLight
-                  ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:bg-white/[0.07]'
+                  ? 'bg-white/60 border-slate-200/75 text-slate-600 hover:text-slate-950'
+                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
             }`}
             title="Detección de interferencias con cajones y fondos"
           >
-            <ShieldAlert className={`w-3.5 h-3.5 ${showMepClashes ? 'text-rose-500' : 'text-slate-400'} shrink-0`} />
-            <span className="truncate">Alertas</span>
+            {hoveredVisId === 'clashes' && !showMepClashes && (
+              <LiquidGlassPill layoutId="mep-visibility-glass-pill" isLight={isLight} />
+            )}
+            <ShieldAlert className={`relative z-10 w-3.5 h-3.5 shrink-0 transition-colors ${showMepClashes ? 'text-rose-500' : hoveredVisId === 'clashes' ? 'text-orange-500' : 'text-slate-400'}`} />
+            <span className="relative z-10 truncate">Alertas</span>
           </button>
         </div>
       </div>
 
       {/* 2. Selector Segmentado de Pestañas MEP */}
-      <div className={`p-1 rounded-xl border grid grid-cols-3 gap-0.5 transition-all ${
-        isLight 
-          ? 'bg-slate-100/90 border-slate-200/70' 
-          : 'bg-white/[0.04] border-white/10'
-      }`}>
+      <div
+        onMouseLeave={() => setHoveredTabId(null)}
+        className={`p-1 rounded-xl border grid grid-cols-3 gap-0.5 transition-all ${
+          isLight 
+            ? 'bg-slate-100/80 border-slate-200/75' 
+            : 'bg-white/[0.04] border-white/10'
+        }`}
+      >
         <button
           type="button"
+          onMouseEnter={() => setHoveredTabId('clashes')}
           onClick={() => setActiveTab('clashes')}
-          className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
+          className={`relative py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors flex items-center justify-center gap-1 cursor-pointer ${
             activeTab === 'clashes'
               ? isLight
-                ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                ? 'text-orange-600 font-semibold'
+                : 'text-orange-400 font-semibold'
               : isLight
-                ? 'text-slate-500 hover:text-slate-800'
+                ? 'text-slate-500 hover:text-slate-900'
                 : 'text-slate-400 hover:text-white'
           }`}
         >
-          <span className="truncate">Conflictos</span>
+          {activeTab === 'clashes' && (
+            <motion.span
+              layoutId="mep-tab-active-pill"
+              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+              className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                isLight
+                  ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                  : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+              }`}
+            />
+          )}
+          {hoveredTabId === 'clashes' && activeTab !== 'clashes' && (
+            <LiquidGlassPill layoutId="mep-tab-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+          )}
+          <span className="relative z-10 truncate">Conflictos</span>
           {clashes.length > 0 && (
-            <span className="px-1 py-[1px] rounded-full text-[9px] font-bold bg-rose-500 text-white leading-none">
+            <span className="relative z-10 px-1 py-[1px] rounded-full text-[9px] font-bold bg-rose-500 text-white leading-none">
               {clashes.length}
             </span>
           )}
@@ -274,20 +311,35 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
 
         <button
           type="button"
+          onMouseEnter={() => setHoveredTabId('points')}
           onClick={() => setActiveTab('points')}
-          className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
+          className={`relative py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors flex items-center justify-center gap-1 cursor-pointer ${
             activeTab === 'points'
               ? isLight
-                ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                ? 'text-orange-600 font-semibold'
+                : 'text-orange-400 font-semibold'
               : isLight
-                ? 'text-slate-500 hover:text-slate-800'
+                ? 'text-slate-500 hover:text-slate-900'
                 : 'text-slate-400 hover:text-white'
           }`}
         >
-          <span className="truncate">Puntos</span>
-          <span className={`px-1.5 py-[1px] rounded-full text-[10px] font-medium leading-tight tabular-nums ${
-            isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300'
+          {activeTab === 'points' && (
+            <motion.span
+              layoutId="mep-tab-active-pill"
+              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+              className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                isLight
+                  ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                  : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+              }`}
+            />
+          )}
+          {hoveredTabId === 'points' && activeTab !== 'points' && (
+            <LiquidGlassPill layoutId="mep-tab-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+          )}
+          <span className="relative z-10 truncate">Puntos</span>
+          <span className={`relative z-10 px-1.5 py-[1px] rounded-full text-[10px] font-medium leading-tight tabular-nums ${
+            isLight ? 'bg-slate-200/75 text-slate-600' : 'bg-white/10 text-slate-300'
           }`}>
             {mepPoints.length}
           </span>
@@ -295,19 +347,34 @@ export const KitchenMepPanel: React.FC<KitchenMepPanelProps> = ({ onClose, isLig
 
         <button
           type="button"
+          onMouseEnter={() => setHoveredTabId('add')}
           onClick={() => setActiveTab('add')}
-          className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
+          className={`relative py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors flex items-center justify-center gap-1 cursor-pointer ${
             activeTab === 'add'
               ? isLight
-                ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                ? 'text-orange-600 font-semibold'
+                : 'text-orange-400 font-semibold'
               : isLight
-                ? 'text-slate-500 hover:text-slate-800'
+                ? 'text-slate-500 hover:text-slate-900'
                 : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Plus className="w-3 h-3" />
-          <span>Añadir</span>
+          {activeTab === 'add' && (
+            <motion.span
+              layoutId="mep-tab-active-pill"
+              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+              className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                isLight
+                  ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                  : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+              }`}
+            />
+          )}
+          {hoveredTabId === 'add' && activeTab !== 'add' && (
+            <LiquidGlassPill layoutId="mep-tab-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+          )}
+          <Plus className={`relative z-10 w-3 h-3 transition-colors ${activeTab === 'add' || hoveredTabId === 'add' ? 'text-orange-500' : ''}`} />
+          <span className="relative z-10">Añadir</span>
         </button>
       </div>
 

@@ -1,6 +1,12 @@
 import { useAdminStore } from '../store/adminStore';
 import { useKitchenStore, CabinetType, GolaSystem, getCabinetLabel, WallDecorationItem } from '../store/kitchenStore';
-import { getCabinetSpecsFromTool, detectPeninsulaWings } from './kitchenCollision';
+import {
+  getCabinetSpecsFromTool,
+  detectPeninsulaWings,
+  getWallInwardNormal,
+  isCornerBlindVariant,
+  getCornerFillerDims,
+} from './kitchenCollision';
 import { WALL_COLOR_OPTIONS, FLOOR_TYPE_OPTIONS } from './kitchenMaterials';
 import {
   isCabinetWithDoors,
@@ -142,6 +148,7 @@ export const AI_ALLOWED_MODULES: AiModuleCatalogEntry[] = [
   { tool: 'place_wall_wine_rack', category: 'wall', name: 'Aéreo Botellero', variant: 'wall_wine_rack', defaultWidth: 20, minWidth: 15, maxWidth: 40, defaultHeight: 70, minHeight: 40, maxHeight: 100, defaultDepth: 35, minDepth: 25, maxDepth: 40 },
   { tool: 'place_wall_hood_new_flow', category: 'wall', name: 'Aéreo Campana New Flow 60', variant: 'wall_hood_new_flow', defaultWidth: 60, minWidth: 60, maxWidth: 60, defaultHeight: 70, minHeight: 55, maxHeight: 95, defaultDepth: 35, minDepth: 32, maxDepth: 40, fixedWidth: true, notes: 'ANCHO ESTRICTAMENTE FIJO 60cm (NO modificable, aloja campana Kubli Neu Flow 60). Fondo 32-40cm. Centrar sobre encimera.' },
   { tool: 'place_wall_door_shelf', category: 'wall', name: 'Aéreo Puerta + Repisa Inferior', variant: 'wall_door_shelf', defaultWidth: 60, minWidth: 40, maxWidth: 80, defaultHeight: 80, minHeight: 60, maxHeight: 110, defaultDepth: 35, minDepth: 25, maxDepth: 45 },
+  { tool: 'place_wall_over_fridge', category: 'wall', name: 'Aéreo Sobre Refrigerador', variant: 'wall_over_fridge', defaultWidth: 95, minWidth: 65, maxWidth: 120, defaultHeight: 35, minHeight: 30, maxHeight: 70, defaultDepth: 65, minDepth: 55, maxDepth: 75, notes: 'Módulo puente aéreo sobre refrigerador (elevación default 180cm, coronación 215cm). Admite overFridgeFrontType ("2_doors" o "lift_up") y tapas laterales vistas hasta el piso (leftCoverPanel / rightCoverPanel con extendToFloor: true; nace con ambos laterales al piso, configurable a uno o ninguno).' },
 
   // Torres / Despensas
   { tool: 'place_tall_1_door', category: 'tall', name: 'Torre Despensa 1 Puerta', variant: 'tall_1_door', defaultWidth: 60, minWidth: 40, maxWidth: 60, defaultHeight: 215, minHeight: 180, maxHeight: 240, defaultDepth: 60, minDepth: 45, maxDepth: 80, notes: 'Máximo 60cm' },
@@ -535,6 +542,7 @@ export function getCabinetInteractiveElements(cab: CabinetType): AiInteractiveEl
     variant === 'tall_2_doors' ||
     variant === 'base_sink_2_doors' ||
     variant === 'sink_2_doors' ||
+    (variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up') ||
     (!variant && cab.width > 60);
   const is1Door =
     variant === '1_door' ||
@@ -570,7 +578,7 @@ export function getCabinetInteractiveElements(cab: CabinetType): AiInteractiveEl
     elements.push({ key: 'door-top', label: 'Pta. Superior Elevable', type: 'door' });
   } else if (variant === 'wall_door_shelf') {
     elements.push({ key: 'door-top', label: 'Puerta Superior', type: 'door' });
-  } else if (variant === 'wall_lift_up') {
+  } else if (variant === 'wall_lift_up' || (variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up')) {
     elements.push({ key: 'door-lift', label: 'Puerta Elevable', type: 'door' });
   } else if (variant === 'corner_l' || variant === 'base_corner_l') {
     elements.push({ key: 'door-0', label: 'Puerta Escuadra 1', type: 'door' });
@@ -744,6 +752,78 @@ export function buildCurrentKitchenStateSummary() {
   const wallLabelById = new Map<string, string>();
   walls.forEach((w) => wallLabelById.set(w.id, w.label));
 
+  const roomPoly: [number, number][] = vertices.map((v) => [v.x, v.y]);
+  const interiorCorners: Array<{
+    walls: [string, string];
+    wallA: string;
+    wallAEnd: 'start' | 'end';
+    wallB: string;
+    wallBEnd: 'start' | 'end';
+    vertex: [number, number];
+  }> = [];
+  const seenCornerKeys = new Set<string>();
+  for (let i = 0; i < walls.length; i++) {
+    const w1 = walls[i];
+    if (w1.lengthCm < 15) continue;
+    const mid1: [number, number] = [(w1.start[0] + w1.end[0]) / 2, (w1.start[1] + w1.end[1]) / 2];
+    const [n1xBase, n1zBase] = getWallInwardNormal(w1.start[0], w1.start[1], w1.end[0], w1.end[1], roomPoly);
+    const dirs1 = w1.isInterior ? [1, -1] : [1];
+    for (let j = i + 1; j < walls.length; j++) {
+      const w2 = walls[j];
+      if (w2.lengthCm < 15) continue;
+      const mid2: [number, number] = [(w2.start[0] + w2.end[0]) / 2, (w2.start[1] + w2.end[1]) / 2];
+      const [n2xBase, n2zBase] = getWallInwardNormal(w2.start[0], w2.start[1], w2.end[0], w2.end[1], roomPoly);
+      const dirs2 = w2.isInterior ? [1, -1] : [1];
+
+      const endPairs: Array<{ p1: [number, number]; e1: 'start' | 'end'; p2: [number, number]; e2: 'start' | 'end' }> = [
+        { p1: w1.start, e1: 'start', p2: w2.start, e2: 'start' },
+        { p1: w1.start, e1: 'start', p2: w2.end, e2: 'end' },
+        { p1: w1.end, e1: 'end', p2: w2.start, e2: 'start' },
+        { p1: w1.end, e1: 'end', p2: w2.end, e2: 'end' },
+      ];
+      let shared: { vertex: [number, number]; e1: 'start' | 'end'; e2: 'start' | 'end' } | null = null;
+      let minVDist = 40;
+      for (const ep of endPairs) {
+        const d = Math.hypot(ep.p1[0] - ep.p2[0], ep.p1[1] - ep.p2[1]);
+        if (d < minVDist) {
+          minVDist = d;
+          shared = {
+            vertex: [(ep.p1[0] + ep.p2[0]) / 2, (ep.p1[1] + ep.p2[1]) / 2],
+            e1: ep.e1,
+            e2: ep.e2,
+          };
+        }
+      }
+      if (!shared) continue;
+
+      for (const d1 of dirs1) {
+        const n1x = n1xBase * d1;
+        const n1z = n1zBase * d1;
+        for (const d2 of dirs2) {
+          const n2x = n2xBase * d2;
+          const n2z = n2zBase * d2;
+          if (Math.abs(n1x * n2x + n1z * n2z) >= 0.45) continue;
+          const proj2On1 = (mid2[0] - shared.vertex[0]) * n1x + (mid2[1] - shared.vertex[1]) * n1z;
+          const proj1On2 = (mid1[0] - shared.vertex[0]) * n2x + (mid1[1] - shared.vertex[1]) * n2z;
+          if (proj2On1 <= 5 || proj1On2 <= 5) continue;
+
+          const cornerKey = `${w1.label}_${shared.e1}_${w2.label}_${shared.e2}`;
+          if (!seenCornerKeys.has(cornerKey)) {
+            seenCornerKeys.add(cornerKey);
+            interiorCorners.push({
+              walls: [w1.label, w2.label],
+              wallA: w1.label,
+              wallAEnd: shared.e1,
+              wallB: w2.label,
+              wallBEnd: shared.e2,
+              vertex: [Math.round(shared.vertex[0]), Math.round(shared.vertex[1])],
+            });
+          }
+        }
+      }
+    }
+  }
+
   // Mantener zonas solo si todavía hay muros interiores o coinciden con el recinto actual
   const activeZones = sessionDetectedZones.length > 0 ? sessionDetectedZones : [];
 
@@ -840,6 +920,7 @@ export function buildCurrentKitchenStateSummary() {
       wallThicknessCm: s.roomConfig.wallThickness,
       vertices,
       walls,
+      ...(interiorCorners.length > 0 ? { interiorCorners } : {}),
       ...(courtyards.length > 0 ? { courtyards } : {}),
       ...(activeZones.length > 0 ? { zones: activeZones } : {}),
     },
@@ -879,6 +960,31 @@ export function buildCurrentKitchenStateSummary() {
       const isSplit = isCabinetWithSplitDoors(c);
       const splitCounts = isSplit ? getSplitCabinetShelvesCounts(c) : null;
       const interactiveElements = getCabinetInteractiveElements(c);
+      const isBlindCorner = isCornerBlindVariant(c.variant);
+      const isCornerL = c.variant === 'corner_l' || c.variant === 'base_corner_l';
+      const cornerFiller = isBlindCorner ? getCornerFillerDims(c) : null;
+
+      let hostWallLabel: string | undefined;
+      if (c.type !== 'island' && c.variant !== 'deco_barstool' && c.variant !== 'deco_plant' && walls.length > 0) {
+        const fX = Math.sin(c.rotation || 0);
+        const fZ = Math.cos(c.rotation || 0);
+        let bestWallScore = Infinity;
+        for (const w of walls) {
+          if (w.lengthCm < 1) continue;
+          const uX = (w.end[0] - w.start[0]) / w.lengthCm;
+          const uZ = (w.end[1] - w.start[1]) / w.lengthCm;
+          const [nX, nZ] = getWallInwardNormal(w.start[0], w.start[1], w.end[0], w.end[1], roomPoly);
+          const sProj = Math.max(0, Math.min(w.lengthCm, (c.position[0] - w.start[0]) * uX + (c.position[2] - w.start[1]) * uZ));
+          const dist = Math.hypot(c.position[0] - (w.start[0] + sProj * uX), c.position[2] - (w.start[1] + sProj * uZ));
+          const dot = w.isInterior ? Math.abs(nX * fX + nZ * fZ) : nX * fX + nZ * fZ;
+          const score = dist + (dot > 0.5 ? 0 : 140);
+          if (score < bestWallScore) {
+            bestWallScore = score;
+            hostWallLabel = w.label;
+          }
+        }
+        if (bestWallScore >= 130) hostWallLabel = undefined;
+      }
 
       return {
         id: c.id,
@@ -886,6 +992,7 @@ export function buildCurrentKitchenStateSummary() {
         label: getCabinetLabel(c, idx),
         type: c.type,
         variant: c.variant,
+        ...(hostWallLabel ? { wallLabel: hostWallLabel } : {}),
         widthCm: c.width,
         heightCm: c.height,
         depthCm: c.depth,
@@ -893,6 +1000,20 @@ export function buildCurrentKitchenStateSummary() {
         bottomElevationCm,
         topElevationCm,
         rotationDeg: Math.round(((c.rotation || 0) * 180) / Math.PI),
+        ...(isBlindCorner
+          ? {
+              blindSide: c.variant?.endsWith('_left') ? ('left' as const) : ('right' as const),
+              blindWidthCm: c.blindWidth ?? (c.type === 'wall' ? c.depth : 60),
+              cornerFillerFrontCm: cornerFiller?.frontCm ?? 5,
+              cornerFillerReturnCm: cornerFiller?.returnCm ?? 5,
+            }
+          : {}),
+        ...(isCornerL
+          ? {
+              cornerLeftDepthCm: c.cornerLeftDepth ?? 60,
+              cornerRightDepthCm: c.cornerRightDepth ?? 60,
+            }
+          : {}),
         ...(c.isPeninsulaConnector
           ? {
               isPeninsulaConnector: true,

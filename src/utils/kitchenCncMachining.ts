@@ -407,7 +407,7 @@ export function calculateCncMachiningForPart(
           ? [(pl / 10) * 0.33, (pl / 10) * 0.66]
           : cab.variant === 'tall_inner_drawers'
             ? [115, 150, 180].filter((h) => h < pl / 10 - 5)
-            : (cab.variant === 'wall_lift_up' && pl / 10 > 50)
+            : ((cab.variant === 'wall_lift_up' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up')) && pl / 10 > 50)
               ? [(pl / 10) / 2]
               : (cab.variant === 'wall_microwave_niche' && (pl / 10 - 38) > 45)
                 ? [38 + (pl / 10 - 38) / 2]

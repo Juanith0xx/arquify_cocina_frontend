@@ -206,6 +206,7 @@ export function exportKitchenPDF(cabinets: CabinetType[], state: any, filename =
   const melDoorSheets = melDoorM2 > 0 ? Math.max(1, Math.ceil((melDoorM2 * 1.15) / sheetMelM2)) : 0;
   const backSheets = backM2 > 0 ? Math.max(1, Math.ceil((backM2 * 1.12) / sheetDurolacM2)) : 0;
 
+  const useSameHplEdge = Boolean(state.hplSameMaterialEdgeBanding);
   let hplDoorM2 = 0;
   let hplBalancerM2 = 0;
   hplDoorParts.forEach((p) => {
@@ -213,6 +214,19 @@ export function exportKitchenPDF(cabinets: CabinetType[], state: any, filename =
     const useBalancer = cab?.hplBalancer ?? state.hplBalancer ?? true;
     const singleFaceM2 = (((p.length + 10) * (p.width + 10)) * p.qty) / 1000000;
     hplDoorM2 += useBalancer ? singleFaceM2 : (singleFaceM2 * 2);
+    if (useSameHplEdge) {
+      const edgeMm =
+        (p.edgeL1 ? p.length : 0) +
+        (p.edgeL2 ? p.length : 0) +
+        (p.edgeW1 ? p.width : 0) +
+        (p.edgeW2 ? p.width : 0);
+      const totalEdgeMm = (edgeMm * p.qty) + ((p.extraEdgeMeters || 0) * p.qty * 1000);
+      if (totalEdgeMm > 0) {
+        const partThickMm = Math.round(p.thickness || thicknessMm);
+        const stripWidthMm = Math.max(21, partThickMm + 6);
+        hplDoorM2 += ((stripWidthMm + 3.2) * (totalEdgeMm * 1.10)) / 1_000_000;
+      }
+    }
     if (useBalancer) hplBalancerM2 += singleFaceM2;
   });
   const hplSheets = hplDoorM2 > 0 ? Math.max(1, Math.ceil((hplDoorM2 * 1.15) / sheetHplM2)) : 0;

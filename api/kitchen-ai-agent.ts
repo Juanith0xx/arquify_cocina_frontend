@@ -286,10 +286,17 @@ REGLAS INQUEBRANTABLES (OBLIGATORIAS EN TODO MOMENTO)
      * Especiero (place_base_spice_rack): ancho entre 15 y 30 cm.
      * Lavaplatos: SOLO en place_base_sink_2_doors (Base Lavaplatos 2 Puertas) o place_island_sink_2_doors (Isla Lavaplatos 2 Puertas). Ancho >= 80 cm para "alfa_onec_3018" (1 tina) y >= 90 cm para "alfa_twoc_f5858a" (2 tinas). Marca hasSink: true en ese módulo y sinkModel en finishes. Para **quitar** un lavaplatos existente usa finishes.sinkModel = "none"; para **reasignarlo** a otro módulo compatible usa finishes.sinkCabinetId (lee el ID actual en currentState.finishes.countertop.sinkCabinetId).
      * Encimera: SOLO en place_base_cooktop_3_drawers (Base Encimera) o place_island_cooktop_3_drawers (Isla Encimera, 3 Cajones 1° Fijo) (ancho mínimo 80 cm; >= 90 cm para "fdv_design_90" de 5 platos). Marca hasCooktop: true en ese módulo y cooktopModel en finishes. Para **quitar** una encimera existente usa finishes.cooktopModel = "none"; para **reasignarla** a otro módulo compatible usa finishes.cooktopCabinetId (lee el ID actual en currentState.finishes.countertop.cooktopCabinetId).
-   - **ESQUINAS, TORRES Y ZONAS DE APERTURA (CRÍTICO — CERO PUERTAS BLOQUEADAS):**
+   - **ESQUINAS, COCINAS EN L / U, AÉREOS ESQUINEROS Y TORRES (CRÍTICO — CERO PUERTAS BLOQUEADAS Y CERO HUECOS):**
+     * Revisa siempre \`currentState.room.interiorCorners\` (lista de vértices interiores donde se encuentran pares de muros, indicando qué extremo \`start\`/\`end\` toca cada muro).
+     * **Regla de Oro en Cocinas en L (1 esquina interior) y en U (2 esquinas interiores):**
+       1. **EXACTAMENTE 1 esquinero base por cada vértice interior compartido** (usa \`place_base_corner_blind\` de \`100-120 cm\` o \`place_base_corner_l\` fijo \`90×90 cm\` — NUNCA pongas dos esquineros distintos para la misma esquina en ambos muros). Declara siempre \`"cornerWithWall": "<etiqueta muro perpendicular>"\` (ej. en Muro A encontrando Muro B -> \`{ "tool": "place_base_corner_blind", "widthCm": 110, "cornerWithWall": "B" }\`).
+       2. **Muebles aéreos en L o en U (OBLIGATORIO):** Cuando ambos muros del rincón lleven muebles aéreos y NO haya ventana ni torre en esa esquina, coloca **EXACTAMENTE 1 \`place_wall_corner_blind\`** (\`70-85 cm\`, prof. \`35 cm\`) con \`"cornerWithWall": "<muro perpendicular>"\` en uno de los dos muros de la esquina. El ejecutor ancla primero el esquinero al vértice exacto, calcula automáticamente si es \`left\` o \`right\`, sincroniza su \`blindWidth\` con la profundidad del aéreo perpendicular y acopla la corrida perpendicular respetando los \`5 cm\` de escuadra separadora.
+       3. **NO sumes \`startOffsetCm\` manual en el muro secundario cuando ya incluiste un esquinero en esa esquina:** el ejecutor reserva automáticamente \`0 cm\` extra para \`place_base_corner_l\` (90×90 exactos) y \`profundidad + 5 cm\` de escuadra separadora para \`place_base_corner_blind\` / \`place_wall_corner_blind\`, y empaca los módulos rectos a tope contra el esquinero sin huecos.
+       4. **Desacople de bases vs aéreos:** \`startOffsetCm\` aplica SOLO a \`baseAndTallModules\`. Si necesitas desplazar el inicio de los aéreos independientemente (ej. por una torre o ventana), usa \`wallStartOffsetCm\` en \`wallRuns[]\`.
+       5. **Cocinas en U (ej. Muro D + Muro A + Muro B):** Pon ambos esquineros base en el muro central (Muro A: uno con \`"cornerWithWall": "D"\` y otro con \`"cornerWithWall": "B"\`), más los módulos centrales entre ellos (ej. lavaplatos/cajonera), y haz lo mismo en \`wallModules\` con \`place_wall_corner_blind\` si no hay ventana bloqueando las esquinas. El ejecutor sella automáticamente el tramo intermedio de esquina a esquina y empaca los muros laterales D y B a tope contra cada esquina.
      * JAMÁS coloques un mueble base normal (ej. place_base_1_door, cajoneras) ni un mueble aéreo encerrado en una esquina donde en el muro perpendicular hay una Torre Despensa, Torre Horno o Refrigerador: esa torre ocupa los primeros 65-75 cm del muro adyacente en TODA su altura (bases y aéreos) e impediría abrir la puerta.
-     * Ubica las Torres (despensa, horno) y el Refrigerador preferentemente en los EXTREMOS LIBRES de la cocina (alejados de esquinas interiores con otras corridas) o, si una torre termina en una esquina, deja un startOffsetCm >= 72 cm en la corrida perpendicular (tanto para bases como para aéreos).
-     * Cuando dos corridas de muebles base se encuentren en L o en U, usa un módulo esquinero (place_base_corner_l o place_base_corner_blind en bases y place_wall_corner_blind en aéreos) o deja despeje >= 68 cm en bases y >= 42 cm en aéreos en el muro secundario para que todas las puertas y cajones abran 100% libremente.
+     * Ubica las Torres (despensa, horno) y el Refrigerador preferentemente en los EXTREMOS LIBRES de la cocina (alejados de esquinas interiores con otras corridas) o, si una torre termina en una esquina, deja un \`startOffsetCm >= 72\` y \`wallStartOffsetCm >= 72\` en la corrida perpendicular.
+     * Para ajustar un esquinero ya instalado en \`patchDesign.updateCabinets\`, puedes usar \`blindSide: "left" | "right"\`, \`cornerWithWall\`, \`snapToCorner: true\`, \`cornerFillerFrontCm\` y \`cornerFillerReturnCm\`.
      * Nunca tapes puertas ni pilares. Nunca coloques muebles aéreos ni torres frente a ventanas (sí puedes poner bases/lavaplatos bajo ventanas con elevación >= 90 cm).
    - **ERGONOMÍA DE ISLAS (CRÍTICO):**
      * Solo propone isla (island.enabled = true) si el recinto tiene espacio interior real para mantener pasillos mínimos de **105 cm** frente a todas las corridas de muebles/electrodomésticos (115 cm frente a refrigerador/horno/lavavajillas) y **90 cm** frente a muros libres o puertas.
@@ -417,14 +424,15 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "faceTowardZone": "<obligatorio en tabiques T1..Tn: nombre exacto de la zona hacia donde miran los muebles>",
         "facingDirection": "<opcional: north | south | east | west>",
         "startOffsetCm": 15,
+        "wallStartOffsetCm": 15,
         "baseAndTallModules": [
           { "tool": "place_deco_fridge", "widthCm": 91 },
           { "tool": "place_base_sink_2_doors", "widthCm": 80, "hasSink": true },
-          { "tool": "place_base_cooktop_3_drawers", "widthCm": 80, "hasCooktop": true }
+          { "tool": "place_base_corner_blind", "widthCm": 110, "cornerWithWall": "B" }
         ],
         "wallModules": [
           { "tool": "place_wall_2_doors", "widthCm": 80 },
-          { "tool": "place_wall_hood_new_flow", "widthCm": 60 }
+          { "tool": "place_wall_corner_blind", "widthCm": 75, "cornerWithWall": "B" }
         ]
       }
     ],
@@ -605,6 +613,8 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "rotationDeg": 0,
         "wallLabel": "<opcional: A, B, C, D, T1>",
         "offsetFromStartCm": 100,
+        "cornerWithWall": "<opcional en esquineros: etiqueta muro perpendicular ej. B>",
+        "blindSide": "<opcional en esquineros ciegos: left | right>",
         "dockToPeninsula": false,
         "peninsulaConnectorMode": "exterior_door | exterior_open | corner_blind",
         "peninsulaBackSide": "right | left"
@@ -645,8 +655,13 @@ Responde SIEMPRE un objeto JSON válido con esta estructura exacta:
         "xCm": 0,
         "zCm": 0,
         "placementTarget": "island_back | island_front | island_left | island_right | room_center | wall",
-        "wallLabel": "<opcional para reubicar decoración>",
+        "wallLabel": "<opcional para reubicar decoración o esquinero>",
         "offsetFromStartCm": 100,
+        "cornerWithWall": "<opcional para anclar esquinero contra muro perpendicular>",
+        "blindSide": "<opcional en esquineros ciegos: left | right>",
+        "snapToCorner": false,
+        "cornerFillerFrontCm": 5,
+        "cornerFillerReturnCm": 5,
         "peninsulaConnectorMode": "exterior_door | exterior_open | corner_blind",
         "peninsulaBackSide": "right | left"
       }

@@ -4,7 +4,11 @@ import { Edges } from '@react-three/drei';
 import { useKitchenStore, CabinetType } from '../../store/kitchenStore';
 import { useStore } from '../../store';
 import { QSTONE_SINKS, FDV_COOKTOPS, SinkSpec } from '../../types/countertop';
-import { detectContinuousCabinetRuns, ContinuousRunInfo } from '../../utils/countertopNesting';
+import {
+  detectContinuousCabinetRuns,
+  ContinuousRunInfo,
+  computeFullHeightBacksplashLayout,
+} from '../../utils/countertopNesting';
 
 // =========================================================================
 // =========================================================================
@@ -1819,26 +1823,57 @@ export function KitchenCountertop3D() {
 
               const bsLenCm = Math.max(0.1, totalRunLengthCm + effectiveExtLeftCm + effectiveExtRightCm);
               const bsCenterShiftX = (effectiveExtRightCm - effectiveExtLeftCm) / 2;
+              const bsBottomY = cabTopY + stoneThicknessCm;
+              const bsBackZ = -run.cabinets[0].depth / 2;
+
+              if (backsplashMode === 'standard_5cm') {
+                return (
+                  <ScaledCountertopBoxMesh
+                    position={[
+                      bsCenterShiftX,
+                      bsBottomY + backsplashHeightCm / 2,
+                      bsBackZ + stoneThicknessCm / 2,
+                    ]}
+                    args={[bsLenCm, backsplashHeightCm, stoneThicknessCm]}
+                    metrics={textureMetrics}
+                    isTransparent={isTransparent}
+                    matProps={getCountertopMatProps()}
+                    matKey={countertopMatKey}
+                  />
+                );
+              }
+
+              // Respaldo alto en paños rectangulares sincronizados 1:1 con el despiece y nesting
+              const bsLayout = computeFullHeightBacksplashLayout({
+                run,
+                cabinets,
+                config: countertopConfig,
+                product: selectedProduct,
+                roomConfig,
+              });
 
               return (
-                <ScaledCountertopBoxMesh
-                  position={[
-                    bsCenterShiftX,
-                    cabTopY +
-                      stoneThicknessCm +
-                      (backsplashMode === 'standard_5cm' ? backsplashHeightCm / 2 : 27.5),
-                    -run.cabinets[0].depth / 2 + stoneThicknessCm / 2,
-                  ]}
-                  args={[
-                    bsLenCm,
-                    backsplashMode === 'standard_5cm' ? backsplashHeightCm : 55,
-                    stoneThicknessCm,
-                  ]}
-                  metrics={textureMetrics}
-                  isTransparent={isTransparent}
-                  matProps={getCountertopMatProps()}
-                  matKey={countertopMatKey}
-                />
+                <group>
+                  {bsLayout.panels.map((panel, panelIdx) => {
+                    const panelCenterX = (panel.x0 + panel.x1) / 2;
+                    return (
+                      <ScaledCountertopBoxMesh
+                        key={`bs-panel-${panelIdx}`}
+                        position={[
+                          panelCenterX,
+                          bsLayout.bsBottomY + panel.heightCm / 2,
+                          bsLayout.bsBackZ + stoneThicknessCm / 2,
+                        ]}
+                        args={[panel.lengthCm, panel.heightCm, stoneThicknessCm]}
+                        metrics={textureMetrics}
+                        xOffsetCm={Math.max(0, panel.x0 - bsLayout.bsMinX)}
+                        isTransparent={isTransparent}
+                        matProps={getCountertopMatProps()}
+                        matKey={countertopMatKey}
+                      />
+                    );
+                  })}
+                </group>
               );
             })()}
 

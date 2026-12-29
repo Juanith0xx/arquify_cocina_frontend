@@ -97,6 +97,8 @@ export function Blueprint() {
   };
 
   const hplOversize = 20;
+  const useSameHplEdge = Boolean(state.hplSameMaterialEdgeBanding);
+  const hplEdgeMmByGroup: Record<string, { edgeMm: number; maxSubThickMm: number; color: string }> = {};
 
   allParts.forEach((p, index) => {
     // Excluir tubos metálicos del nesting de tableros de madera/melamina
@@ -127,7 +129,8 @@ export function Blueprint() {
     }
 
     if (isHplPart && !isBack) {
-      addPartToBoard(`HPL_CARA_${color}`, `PLANCHA HPL - COLOR: ${getColorName(color)}`, color, 3050, 1300, {
+      const hplBoardKey = `HPL_CARA_${color}`;
+      addPartToBoard(hplBoardKey, `PLANCHA HPL - COLOR: ${getColorName(color)}`, color, 3050, 1300, {
         id: "part-hpl-cara-" + index,
         name: p.name + (useBalancer ? " (Cara)" : " (2 Caras)"),
         width: finalW + hplOversize,
@@ -137,6 +140,18 @@ export function Blueprint() {
         edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2,
         allowRotation
       });
+      if (useSameHplEdge) {
+        const cantosL = (p.edgeL1 ? 1 : 0) + (p.edgeL2 ? 1 : 0);
+        const cantosW = (p.edgeW1 ? 1 : 0) + (p.edgeW2 ? 1 : 0);
+        const pieceEdgeMm = (((cantosL * p.length) + (cantosW * p.width)) * p.qty);
+        if (pieceEdgeMm > 0) {
+          if (!hplEdgeMmByGroup[hplBoardKey]) {
+            hplEdgeMmByGroup[hplBoardKey] = { edgeMm: 0, maxSubThickMm: partThickMm, color };
+          }
+          hplEdgeMmByGroup[hplBoardKey].edgeMm += pieceEdgeMm;
+          hplEdgeMmByGroup[hplBoardKey].maxSubThickMm = Math.max(hplEdgeMmByGroup[hplBoardKey].maxSubThickMm, partThickMm);
+        }
+      }
       addPartToBoard(`MDF_SUSTRATO_${partThickMm}MM`, `PLANCHA MDF DESNUDO ${partThickMm}MM (SUSTRATO HPL)`, "#e5e5e5", 2500, 1830, {
         id: "part-mdf-" + index, name: p.name + ` (Sustrato ${partThickMm}mm)`, width: finalW, length: finalL, qty: p.qty, color: "#e5e5e5", edgeL1: p.edgeL1, edgeL2: p.edgeL2, edgeW1: p.edgeW1, edgeW2: p.edgeW2, allowRotation: true
       });
@@ -155,6 +170,45 @@ export function Blueprint() {
       });
     }
   });
+
+  // Inyectar tiras continuas de canto HPL en la optimización de corte de cada plancha HPL Abet (Clóset)
+  if (useSameHplEdge) {
+    Object.entries(hplEdgeMmByGroup).forEach(([gKey, edgeInfo]) => {
+      const targetGroup = partsByBoard[gKey];
+      if (!targetGroup || edgeInfo.edgeMm <= 0) return;
+
+      const requiredEdgeMm = Math.ceil(edgeInfo.edgeMm * 1.10);
+      const stripWidthMm = Math.max(21, Math.round(edgeInfo.maxSubThickMm + 6));
+      const usableStripLenMm = Math.max(500, (targetGroup.w || 3050) - 30);
+      const fullStrips = Math.floor(requiredEdgeMm / usableStripLenMm);
+      const remainderMm = requiredEdgeMm % usableStripLenMm;
+
+      if (fullStrips > 0) {
+        targetGroup.parts.push({
+          id: `part-hpl-edge-full-${gKey}`,
+          name: `Tira Canto HPL (${stripWidthMm}mm · faja continua)`,
+          width: stripWidthMm,
+          length: usableStripLenMm,
+          qty: fullStrips,
+          color: edgeInfo.color,
+          edgeL1: false, edgeL2: false, edgeW1: false, edgeW2: false,
+          allowRotation: false
+        });
+      }
+      if (remainderMm > 0) {
+        targetGroup.parts.push({
+          id: `part-hpl-edge-rem-${gKey}`,
+          name: `Tira Canto HPL (${stripWidthMm}mm · tramo cierre)`,
+          width: stripWidthMm,
+          length: Math.max(300, Math.round(remainderMm)),
+          qty: 1,
+          color: edgeInfo.color,
+          edgeL1: false, edgeL2: false, edgeW1: false, edgeW2: false,
+          allowRotation: true
+        });
+      }
+    });
+  }
 
   const allBoards: (BoardResult & { label?: string })[] = [];
   Object.keys(partsByBoard).forEach(key => {

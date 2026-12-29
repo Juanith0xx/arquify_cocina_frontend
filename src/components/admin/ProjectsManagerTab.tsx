@@ -33,10 +33,14 @@ import {
   Eye,
   ChevronDown,
   Camera,
+  MessageSquare,
 } from 'lucide-react';
 import { useAdminStore, ProjectItem, ProjectType } from '../../store/adminStore';
 import { useSupabaseAuthStore } from '../../store/supabaseAuthStore';
 import { useTenantDataStore } from '../../store/tenantDataStore';
+import { useUltraTeamStore } from '../../store/ultraTeamStore';
+import { UltraTeamRole, getUltraRolePermissions } from '../../types/subscriptionPlans';
+import { ProjectInternalChat } from './ProjectInternalChat';
 import { exportProjectToPdf } from '../../utils/pdfGenerator';
 import { exportKitchenCommercialPdf } from '../../utils/kitchenCommercialPdfGenerator';
 import { exportKitchenB2BPricingPdf } from '../../utils/kitchenB2BPricingPdf';
@@ -60,13 +64,31 @@ import { LivePricingBackofficeCard } from './LivePricingBackofficeCard';
 interface ProjectsManagerTabProps {
   onLoadProjectToModule: (route: 'kitchen' | 'closet' | 'special' | 'hpl-bathroom' | 'office' | 'chair') => void;
   isFreeUserMode?: boolean;
+  ultraRole?: UltraTeamRole | null;
+  isUltraCompanyMode?: boolean;
+  companyTenantId?: string;
+  companyMemberEmails?: string[];
+  companyName?: string;
 }
 
-export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = false }: ProjectsManagerTabProps) {
+export function ProjectsManagerTab({
+  onLoadProjectToModule,
+  isFreeUserMode = false,
+  ultraRole = null,
+  isUltraCompanyMode = false,
+  companyTenantId,
+  companyMemberEmails,
+  companyName,
+}: ProjectsManagerTabProps) {
   const { projects, saveProject, updateProject, renameProject, duplicateProject, deleteProject, clearAllProjects, syncCloudProjects, currentUser, accessLogs, themeMode } = useAdminStore();
   const isLight = themeMode === 'light';
   const { user: supabaseUser, tenant: supabaseTenant } = useSupabaseAuthStore();
   const { saveProjectToCloud, deleteProjectFromCloud } = useTenantDataStore();
+  const chatMessagesByProject = useUltraTeamStore((s) => s.chatMessagesByProject);
+  const ultraRolePerms = ultraRole ? getUltraRolePermissions(ultraRole) : null;
+  const canShowPricesInProjects = !ultraRolePerms || ultraRolePerms.canViewClientSalePrices || ultraRolePerms.canViewCostAndMargins;
+  const canShowCostMargins = !ultraRolePerms || ultraRolePerms.canViewCostAndMargins;
+  const canClearAllProjects = !isUltraCompanyMode && (!ultraRolePerms || ultraRolePerms.canManageTeam);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedType, setSelectedType] = useState<'all' | ProjectType>('all');
@@ -106,6 +128,7 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
   const [galleryProject, setGalleryProject] = useState<ProjectItem | null>(null);
   const [lightboxRender, setLightboxRender] = useState<{ url: string; title: string; date?: string } | null>(null);
   const [openExportMenuId, setOpenExportMenuId] = useState<string | null>(null);
+  const [chatModalProject, setChatModalProject] = useState<ProjectItem | null>(null);
 
   // Sincronizar al montar si hay supabase
   useEffect(() => {
@@ -180,9 +203,19 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
     return true;
   };
 
-  // Filtered projects (para usuario gratuito se filtra estrictamente por su usuario/email)
+  // Filtered projects (para usuario gratuito por usuario/email; para empresa Ultra estrictamente por su empresa)
+  const cleanCompanyTenantId = (companyTenantId || '').trim().toLowerCase();
+  const normalizedCompanyEmails = (companyMemberEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean);
   const scopedProjects = isFreeUserMode
     ? projects.filter((p) => p.userId === currentUser?.id || p.userEmail === currentUser?.email)
+    : isUltraCompanyMode
+    ? projects.filter((p) => {
+        const pt = (p.tenantId || '').trim().toLowerCase();
+        if (pt && cleanCompanyTenantId) return pt === cleanCompanyTenantId;
+        if (pt && cleanCompanyTenantId && pt !== cleanCompanyTenantId) return false;
+        const pe = (p.userEmail || '').trim().toLowerCase();
+        return Boolean(pe && normalizedCompanyEmails.includes(pe));
+      })
     : projects;
 
   const filteredProjects = scopedProjects.filter((p) => {
@@ -697,21 +730,27 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
               }`}
             >
               <FolderKanban size={14} />
-              <span>Gestión de Proyectos & Pipeline ({projects.length})</span>
+              <span>
+                {isUltraCompanyMode
+                  ? `Proyectos de ${companyName || 'mi Empresa'} (${scopedProjects.length})`
+                  : `Gestión de Proyectos & Pipeline (${scopedProjects.length})`}
+              </span>
             </button>
-            <button
-              onClick={() => setAdminSubTab('access_logs')}
-              className={`px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-xl transition-all flex items-center gap-2 cursor-pointer ${
-                adminSubTab === 'access_logs'
-                  ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
-                  : isLight
-                  ? 'bg-zinc-200/80 text-zinc-700 hover:text-zinc-900'
-                  : 'bg-zinc-900 text-slate-400 hover:text-white'
-              }`}
-            >
-              <Activity size={14} />
-              <span>Registro de Ingresos al Configurador ({accessLogs.length})</span>
-            </button>
+            {!isUltraCompanyMode && (
+              <button
+                onClick={() => setAdminSubTab('access_logs')}
+                className={`px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-xl transition-all flex items-center gap-2 cursor-pointer ${
+                  adminSubTab === 'access_logs'
+                    ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
+                    : isLight
+                    ? 'bg-zinc-200/80 text-zinc-700 hover:text-zinc-900'
+                    : 'bg-zinc-900 text-slate-400 hover:text-white'
+                }`}
+              >
+                <Activity size={14} />
+                <span>Registro de Ingresos al Configurador ({accessLogs.length})</span>
+              </button>
+            )}
           </div>
 
           {adminSubTab === 'projects' && (
@@ -782,7 +821,7 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
         </div>
       )}
 
-      {!isFreeUserMode && adminSubTab === 'access_logs' ? (
+      {!isFreeUserMode && !isUltraCompanyMode && adminSubTab === 'access_logs' ? (
         /* Superadmin: Tabla de Registro de Accesos al Configurador */
         <div className="space-y-4">
           <div
@@ -996,7 +1035,7 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
 
               {/* Actions Buttons */}
               <div className="flex items-center gap-2 shrink-0">
-                {!isFreeUserMode && projects.length > 0 && (
+                {!isFreeUserMode && canClearAllProjects && projects.length > 0 && (
                   <button
                     onClick={() => {
                       if (window.confirm('¿Confirmas eliminar TODOS los proyectos guardados y reiniciar desde cero?')) {
@@ -1403,7 +1442,7 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
                         )}
 
                         {/* Detalle si fue vendido */}
-                        {proj.status === 'sold' && (
+                        {proj.status === 'sold' && canShowPricesInProjects && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-mono font-bold">
                             Venta: ${(proj.finalSalePriceClp || proj.totalCostEstimateClp || 0).toLocaleString('es-CL')} CLP
                             {proj.orderNumber && ` • OT: ${proj.orderNumber}`}
@@ -1491,7 +1530,7 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
                         </select>
 
                         {/* Quick Register Sale Button if not sold */}
-                        {proj.status !== 'sold' && proj.status !== 'in_production' && (
+                        {canShowPricesInProjects && proj.status !== 'sold' && proj.status !== 'in_production' && (
                           <button
                             onClick={() => handleOpenSaleModal(proj)}
                             className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-sm shadow-emerald-600/30"
@@ -1514,6 +1553,16 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
 
                       {/* Tier 2: Documents Dropdown, AI Renders & Tools */}
                       <div className="flex items-center gap-1.5 justify-end relative">
+                        {/* Botón Chat Interno de Equipo por Proyecto */}
+                        <button
+                          onClick={() => setChatModalProject(proj)}
+                          className="px-2.5 py-1.5 bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-violet-300 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                          title="Abrir chat interno del equipo para este proyecto"
+                        >
+                          <MessageSquare size={13} className="text-violet-400" />
+                          <span>Chat ({(chatMessagesByProject[proj.id] || []).length})</span>
+                        </button>
+
                         {/* Botón Ver Renders IA (si tiene) */}
                         {proj.aiRenders && proj.aiRenders.length > 0 && (
                           <button
@@ -1560,16 +1609,18 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
                                   <div className="text-[10px] text-zinc-400">Cotización con vistas 3D</div>
                                 </div>
                               </button>
-                              <button
-                                onClick={() => { setOpenExportMenuId(null); handleDownloadB2BDetailedPdf(proj); }}
-                                className="w-full px-3 py-2 text-left hover:bg-indigo-500/10 hover:text-indigo-400 flex items-center gap-2.5 cursor-pointer transition-colors"
-                              >
-                                <FileSpreadsheet size={14} className="text-indigo-400 shrink-0" />
-                                <div>
-                                  <div className="font-bold">Detalle B2B (Margen)</div>
-                                  <div className="text-[10px] text-zinc-400">Placas, herrajes y costos</div>
-                                </div>
-                              </button>
+                              {canShowCostMargins && (
+                                <button
+                                  onClick={() => { setOpenExportMenuId(null); handleDownloadB2BDetailedPdf(proj); }}
+                                  className="w-full px-3 py-2 text-left hover:bg-indigo-500/10 hover:text-indigo-400 flex items-center gap-2.5 cursor-pointer transition-colors"
+                                >
+                                  <FileSpreadsheet size={14} className="text-indigo-400 shrink-0" />
+                                  <div>
+                                    <div className="font-bold">Detalle B2B (Margen)</div>
+                                    <div className="text-[10px] text-zinc-400">Placas, herrajes y costos</div>
+                                  </div>
+                                </button>
+                              )}
                               <button
                                 onClick={() => { setOpenExportMenuId(null); handleDownloadPdf(proj); }}
                                 className="w-full px-3 py-2 text-left hover:bg-zinc-500/10 hover:text-zinc-200 flex items-center gap-2.5 cursor-pointer transition-colors"
@@ -1846,6 +1897,22 @@ export function ProjectsManagerTab({ onLoadProjectToModule, isFreeUserMode = fal
             </div>
           </div>
         </div>
+      )}
+
+      {/* Chat Interno por Proyecto */}
+      {chatModalProject && (
+        <ProjectInternalChat
+          projectId={chatModalProject.id}
+          projectName={chatModalProject.name}
+          projectClient={chatModalProject.client}
+          actor={{
+            name: currentUser?.full_name || supabaseUser?.full_name || 'Equipo Arquify',
+            email: currentUser?.email || supabaseUser?.email || '',
+            role: ultraRole || (currentUser?.ultraTeamRole as UltraTeamRole) || 'superadmin_dueno',
+          }}
+          isLight={isLight}
+          onClose={() => setChatModalProject(null)}
+        />
       )}
 
       {/* Modal Lightbox a Pantalla Completa */}

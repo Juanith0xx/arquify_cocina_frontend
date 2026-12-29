@@ -19,6 +19,27 @@ export interface CountertopPiece {
   cutoutOffsetMm?: number;
 }
 
+export interface FullBacksplashPanel {
+  x0: number; // cm en eje local X de la corrida
+  x1: number; // cm en eje local X de la corrida
+  lengthCm: number;
+  heightCm: number;
+  lengthMm: number;
+  heightMm: number;
+  underWallCabinet: boolean;
+  isTransportSplit: boolean;
+}
+
+export interface FullBacksplashLayout {
+  bsMinX: number;
+  bsMaxX: number;
+  bsLenCm: number;
+  bsBottomY: number;
+  bsBackZ: number;
+  targetHeightCm: number;
+  panels: FullBacksplashPanel[];
+}
+
 export interface NestedPiecePlacement {
   pieceId: string;
   pieceName: string;
@@ -1734,6 +1755,300 @@ export function packPiecesIntoSlabs(
 }
 
 /**
+ * Calcula los paños rectangulares reales del respaldo alto ('full_height') para una corrida base,
+ * actuando como Fuente Única de Verdad compartida entre el render 3D (normal / Rayos X) y el
+ * despiece / nesting de marmolería:
+ * - Respeta la altura regulable `fullBacksplashHeightCm` limitada por formato de placa y altura de muro.
+ * - Detecta muebles aéreos y cierra micro-holguras de colocación (<= 0.5 cm) para evitar cortes falsos
+ *   o líneas divisorias entre muebles aéreos contiguos a la misma altura.
+ * - Divide limpiamente en paños rectangulares ante cambios reales de altura y subdivide cualquier
+ *   paño que supere el límite de transporte (Casa 2500mm / Edificio 2000mm) o el largo útil de plancha.
+ */
+export function computeFullHeightBacksplashLayout({
+  run,
+  cabinets,
+  config,
+  product,
+  roomConfig,
+}: {
+  run: ContinuousRunInfo;
+  cabinets: CabinetType[];
+  config: CountertopConfig;
+  product: QstoneProductItem;
+  roomConfig?: any;
+}): FullBacksplashLayout {
+  const override = config.runOverrides?.[run.id];
+  const stoneThicknessCm = (product?.thicknessMm || 20) / 10;
+  const totalRunLengthCm = run.totalLengthMm / 10;
+
+  const isWaterLeft =
+    override?.waterfallLeft !== undefined
+      ? override.waterfallLeft
+      : (config.baseWaterfallLeft ?? config.waterfallLeft);
+  const isWaterRight =
+    override?.waterfallRight !== undefined
+      ? override.waterfallRight
+      : (config.baseWaterfallRight ?? config.waterfallRight);
+
+  const waterLeftExtCm = isWaterLeft && run.canWaterfallLeft ? stoneThicknessCm : 0;
+  const waterRightExtCm = isWaterRight && run.canWaterfallRight ? stoneThicknessCm : 0;
+
+  const bsExtLeftCm =
+    ((run.backsplashExtLeftMm || 0) +
+      (run.extensionToWallLeftMm || 0) +
+      (run.overhangLeftMm || 0)) /
+      10 +
+    waterLeftExtCm;
+  const bsExtRightCm =
+    ((run.backsplashExtRightMm || 0) +
+      (run.extensionToWallRightMm || 0) +
+      (run.overhangRightMm || 0)) /
+      10 +
+    waterRightExtCm;
+
+  const bsMinX = -totalRunLengthCm / 2 - bsExtLeftCm;
+  const bsMaxX = totalRunLengthCm / 2 + bsExtRightCm;
+  const bsLenCm = Math.max(0.1, bsMaxX - bsMinX);
+  const bsBottomY = run.heightMm / 10 + stoneThicknessCm;
+  const bsBackZ = -(run.cabinets[0]?.depth || 60) / 2;
+
+  const slabHeightCm = Math.round((product?.sheetHeightMm || 1600) / 10);
+  const maxBySlabCm = Math.max(55, slabHeightCm - 2);
+  const roomWallHeightCm = roomConfig?.wallHeight || 240;
+  const maxByWallCm = Math.max(10, roomWallHeightCm - bsBottomY);
+  const maxAllowedFullBsCm = Math.max(10, Math.min(maxBySlabCm, maxByWallCm));
+  const rawFullBsHeightCm =
+    override?.fullBacksplashHeightCm !== undefined
+      ? override.fullBacksplashHeightCm
+      : (config.fullBacksplashHeightCm ?? 55);
+  const targetHeightCm = Math.min(maxAllowedFullBsCm, Math.max(10, rawFullBsHeightCm));
+
+  if (bsMaxX - bsMinX <= 0.1 || targetHeightCm <= 0.1) {
+    return {
+      bsMinX,
+      bsMaxX,
+      bsLenCm,
+      bsBottomY,
+      bsBackZ,
+      targetHeightCm,
+      panels: [],
+    };
+  }
+
+  const MICRO_GAP_CM = 0.5; // Cierra holguras de colocación (ej. 0.1 cm) entre aéreos adyacentes
+  const HEIGHT_TOL_CM = 0.2; // Fusiona paños contiguos con igual altura (tolerancia 2 mm)
+
+  const cosRun = Math.cos(run.rotation);
+  const sinRun = Math.sin(run.rotation);
+  const bsFrontZ = bsBackZ + stoneThicknessCm;
+  const zTol = 4.0;
+
+  const obstacles: Array<{ minX: number; maxX: number; maxH: number }> = [];
+
+  for (const cab of cabinets) {
+    if (cab.type !== 'wall' || !cab.position) continue;
+    const cabBottomY = cab.position[1] - cab.height / 2;
+    const cabTopY = cab.position[1] + cab.height / 2;
+
+    if (cabTopY <= bsBottomY + 0.1) continue;
+    if (cabBottomY >= bsBottomY + targetHeightCm - 0.05) continue;
+
+    const hw = (cab.width || 60) / 2;
+    const hd = (cab.depth || 35) / 2;
+    const cRot = cab.rotation || 0;
+    const cosC = Math.cos(cRot);
+    const sinC = Math.sin(cRot);
+
+    let obsMinX = Infinity;
+    let obsMaxX = -Infinity;
+    let obsMinZ = Infinity;
+    let obsMaxZ = -Infinity;
+
+    const corners: Array<[number, number]> = [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd],
+      [-hw, hd],
+    ];
+
+    for (const [sx, sz] of corners) {
+      const wx = cab.position[0] + sx * cosC + sz * sinC;
+      const wz = cab.position[2] - sx * sinC + sz * cosC;
+      const dx = wx - run.centerWorld[0];
+      const dz = wz - run.centerWorld[2];
+      const lx = dx * cosRun - dz * sinRun;
+      const lz = dx * sinRun + dz * cosRun;
+
+      if (lx < obsMinX) obsMinX = lx;
+      if (lx > obsMaxX) obsMaxX = lx;
+      if (lz < obsMinZ) obsMinZ = lz;
+      if (lz > obsMaxZ) obsMaxZ = lz;
+    }
+
+    if (obsMinZ > bsFrontZ + zTol || obsMaxZ < bsBackZ - zTol) continue;
+
+    let clampedMinX = Math.max(bsMinX, obsMinX);
+    let clampedMaxX = Math.min(bsMaxX, obsMaxX);
+    if (clampedMaxX - clampedMinX <= 0.2) continue;
+
+    // Ajustar bordes de aéreos muy próximos a los extremos del respaldo para evitar astillas verticales
+    if (clampedMinX - bsMinX <= MICRO_GAP_CM) clampedMinX = bsMinX;
+    if (bsMaxX - clampedMaxX <= MICRO_GAP_CM) clampedMaxX = bsMaxX;
+
+    const maxAllowedH = Math.max(0, cabBottomY - bsBottomY);
+    obstacles.push({ minX: clampedMinX, maxX: clampedMaxX, maxH: maxAllowedH });
+  }
+
+  // Ordenar obstáculos en X y cerrar micro-holguras (<= 0.5 cm) entre aéreos contiguos
+  obstacles.sort((a, b) => a.minX - b.minX || a.maxX - b.maxX);
+  if (obstacles.length > 1) {
+    let bestPrev = obstacles[0];
+    for (let i = 1; i < obstacles.length; i++) {
+      const curr = obstacles[i];
+      const gap = curr.minX - bestPrev.maxX;
+      if (gap > 0 && gap <= MICRO_GAP_CM) {
+        const mid = (bestPrev.maxX + curr.minX) / 2;
+        bestPrev.maxX = mid;
+        curr.minX = mid;
+      }
+      if (curr.maxX > bestPrev.maxX) {
+        bestPrev = curr;
+      }
+    }
+  }
+
+  // Sweep-line 1D en el eje X local del respaldo
+  const rawXs = [bsMinX, bsMaxX];
+  for (const obs of obstacles) {
+    rawXs.push(obs.minX, obs.maxX);
+  }
+  rawXs.sort((a, b) => a - b);
+
+  const uniqueXs: number[] = [];
+  for (const x of rawXs) {
+    if (uniqueXs.length === 0 || x - uniqueXs[uniqueXs.length - 1] > 0.02) {
+      uniqueXs.push(x);
+    }
+  }
+
+  interface RawSpan {
+    x0: number;
+    x1: number;
+    h: number;
+  }
+
+  const mergeSameHeightSpans = (list: RawSpan[]): RawSpan[] => {
+    const out: RawSpan[] = [];
+    for (const s of list) {
+      if (s.x1 - s.x0 <= 0.02 || s.h <= 0.5) continue;
+      const prev = out[out.length - 1];
+      if (prev && Math.abs(prev.x1 - s.x0) <= 0.1 && Math.abs(prev.h - s.h) <= HEIGHT_TOL_CM) {
+        prev.x1 = s.x1;
+        prev.h = Math.min(prev.h, s.h);
+      } else {
+        out.push({ x0: s.x0, x1: s.x1, h: s.h });
+      }
+    }
+    return out;
+  };
+
+  const initialSpans: RawSpan[] = [];
+  for (let i = 0; i < uniqueXs.length - 1; i++) {
+    const x0 = uniqueXs[i];
+    const x1 = uniqueXs[i + 1];
+    if (x1 - x0 <= 0.02) continue;
+    const xm = (x0 + x1) / 2;
+    let h = targetHeightCm;
+    for (const obs of obstacles) {
+      if (xm >= obs.minX && xm <= obs.maxX) {
+        if (obs.maxH < h) h = obs.maxH;
+      }
+    }
+    if (h <= 0.5) continue;
+    initialSpans.push({ x0, x1, h });
+  }
+
+  let spans = mergeSameHeightSpans(initialSpans);
+
+  // Absorber eventuales micro-tramos residuales (<= 0.5 cm por traslapes mínimos) sin abrir ranuras
+  if (spans.length > 1) {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < spans.length; i++) {
+        const s = spans[i];
+        if (s.x1 - s.x0 > MICRO_GAP_CM) continue;
+        const left = i > 0 && Math.abs(spans[i - 1].x1 - s.x0) <= 0.1 ? spans[i - 1] : null;
+        const right = i < spans.length - 1 && Math.abs(s.x1 - spans[i + 1].x0) <= 0.1 ? spans[i + 1] : null;
+        if (left && right) {
+          if (left.h <= right.h) {
+            left.x1 = s.x1;
+          } else {
+            right.x0 = s.x0;
+          }
+          spans.splice(i, 1);
+          changed = true;
+          break;
+        } else if (left) {
+          left.x1 = s.x1;
+          spans.splice(i, 1);
+          changed = true;
+          break;
+        } else if (right) {
+          right.x0 = s.x0;
+          spans.splice(i, 1);
+          changed = true;
+          break;
+        }
+      }
+    }
+    spans = mergeSameHeightSpans(spans);
+  }
+
+  // Subdividir paños que excedan el límite de transporte (2500mm Casa / 2000mm Edificio) o el largo útil de plancha
+  const maxTransportCm =
+    (run.maxTransportLengthMm || (config.buildingType === 'edificio' ? 2000 : 2500)) / 10;
+  const slabUsableMaxCm = Math.max(100, ((product?.sheetWidthMm || 3200) - 20) / 10);
+  const maxPanelLenCm = Math.min(maxTransportCm, slabUsableMaxCm);
+
+  const panels: FullBacksplashPanel[] = [];
+  for (const s of spans) {
+    const spanLenCm = s.x1 - s.x0;
+    if (spanLenCm <= 0.1 || s.h <= 0.5) continue;
+    const underWallCabinet = s.h < targetHeightCm - HEIGHT_TOL_CM;
+    const numParts = Math.max(1, Math.ceil(spanLenCm / maxPanelLenCm));
+    const partLenCm = spanLenCm / numParts;
+    const heightMm = Math.round(s.h * 10);
+
+    for (let k = 0; k < numParts; k++) {
+      const px0 = s.x0 + k * partLenCm;
+      const px1 = k === numParts - 1 ? s.x1 : s.x0 + (k + 1) * partLenCm;
+      const lenCm = px1 - px0;
+      panels.push({
+        x0: px0,
+        x1: px1,
+        lengthCm: lenCm,
+        heightCm: s.h,
+        lengthMm: Math.max(10, Math.round(lenCm * 10)),
+        heightMm: Math.max(10, heightMm),
+        underWallCabinet,
+        isTransportSplit: numParts > 1,
+      });
+    }
+  }
+
+  return {
+    bsMinX,
+    bsMaxX,
+    bsLenCm,
+    bsBottomY,
+    bsBackZ,
+    targetHeightCm,
+    panels,
+  };
+}
+
+/**
  * Genera el BOM completo de marmolería Qstone considerando:
  * - Corridas continuas de gabinetes (en lugar de partir la cubierta por cada gabinete individual)
  * - Restricciones de transporte reales (Casa: máx 2500mm, Edificio/Depto: máx 2000mm)
@@ -1760,6 +2075,7 @@ export function generateCountertopPieces(
   if (continuousRuns.length === 0) return null;
 
   let pieceCounter = 1;
+  let fullBacksplashCounter = 1;
 
   for (const run of continuousRuns) {
     const isIsland = run.type === 'island';
@@ -1916,12 +2232,9 @@ export function generateCountertopPieces(
         });
       }
 
-      // 3. Respaldo / Zócalo Posterior (solo en muros pegados a pared, abarca TODO el largo de la cubierta y patas)
-      if (!isIsland && runBacksplashMode !== 'none') {
-        const bsHeightMm =
-          runBacksplashMode === 'standard_5cm'
-            ? Math.round(runBacksplashHeightCm * 10)
-            : 550; // 55cm revestimiento completo
+      // 3. Zócalo Posterior 5cm (solo en muros pegados a pared, abarca TODO el largo de la cubierta y patas)
+      if (!isIsland && runBacksplashMode === 'standard_5cm') {
+        const bsHeightMm = Math.round(runBacksplashHeightCm * 10);
         const waterLeftExtMm = isWaterLeft && run.canWaterfallLeft ? product.thicknessMm : 0;
         const waterRightExtMm = isWaterRight && run.canWaterfallRight ? product.thicknessMm : 0;
         const bsLeft =
@@ -1936,26 +2249,60 @@ export function generateCountertopPieces(
 
         pieces.push({
           id: `${pieceId}-RESPALDO`,
-          name: `${
-            runBacksplashMode === 'standard_5cm'
-              ? 'Zócalo / Respaldo 5cm'
-              : 'Revestimiento Muro Completo'
-          } ${pieceId} (${totalBsLengthMm}x${bsHeightMm}mm)`,
+          name: `Zócalo / Respaldo 5cm ${pieceId} (${totalBsLengthMm}x${bsHeightMm}mm)`,
           type: 'backsplash',
           lengthMm: totalBsLengthMm,
           widthMm: bsHeightMm,
           thicknessMm: product.thicknessMm,
           areaM2: (totalBsLengthMm * bsHeightMm) / 1000000,
           edgePolishingM: totalBsLengthMm / 1000,
-          notes:
-            runBacksplashMode === 'standard_5cm'
-              ? `Zócalo de protección perimetral 50mm con canto superior pulido${bsLeft || bsRight ? ' (incluye extensión continua a cubierta y cascadas)' : ''}`
-              : `Revestimiento de muro completo hasta muebles aéreos${bsLeft || bsRight ? ' (incluye extensión continua a cubierta y cascadas)' : ''}`,
+          notes: `Zócalo de protección perimetral 50mm con canto superior pulido${bsLeft || bsRight ? ' (incluye extensión continua a cubierta y cascadas)' : ''}`,
           runId: run.id,
         });
       }
 
       pieceCounter++;
+    }
+
+    // 3b. Revestimiento Muro Completo / Respaldo Alto (calculado con la geometría real compartida con el 3D)
+    if (!isIsland && runBacksplashMode === 'full_height') {
+      const bsLayout = computeFullHeightBacksplashLayout({
+        run,
+        cabinets,
+        config,
+        product,
+        roomConfig,
+      });
+
+      for (let panelIdx = 0; panelIdx < bsLayout.panels.length; panelIdx++) {
+        const panel = bsLayout.panels[panelIdx];
+        const bsPieceId = `${prefix}-RESPALDO-${fullBacksplashCounter}`;
+        const panelScopeLabel = panel.underWallCabinet
+          ? 'Revestimiento Bajo Aéreo'
+          : 'Revestimiento Muro Alto';
+
+        pieces.push({
+          id: bsPieceId,
+          name: `${panelScopeLabel} ${bsPieceId} (${panel.lengthMm}x${panel.heightMm}mm)`,
+          type: 'backsplash',
+          lengthMm: panel.lengthMm,
+          widthMm: panel.heightMm,
+          thicknessMm: product.thicknessMm,
+          areaM2: (panel.lengthMm * panel.heightMm) / 1000000,
+          edgePolishingM: panel.lengthMm / 1000,
+          notes: `${
+            panel.underWallCabinet
+              ? 'Paño rectangular ajustado a la base de muebles aéreos'
+              : `Paño rectangular de altura libre configurada (${Math.round(bsLayout.targetHeightCm)} cm)`
+          }${
+            panel.isTransportSplit
+              ? ` · Junta vertical 90° por transporte (${config.buildingType === 'edificio' ? 'Edificio máx. 2000mm' : 'Casa máx. 2500mm'})`
+              : ''
+          }`,
+          runId: run.id,
+        });
+        fullBacksplashCounter++;
+      }
     }
 
     // 4. Faldones Laterales y Traseros en Extremos Libres con Regrueso (si no hay pata cascada)

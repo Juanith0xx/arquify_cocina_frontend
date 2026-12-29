@@ -20,14 +20,82 @@ import {
   Info,
   Pencil
 } from 'lucide-react';
-import { useAdminStore, CustomTextureItem, ProviderItem } from '../../store/adminStore';
+import { useAdminStore, CustomTextureItem, ProviderItem, SupplyItem } from '../../store/adminStore';
+import { useUltraTeamStore } from '../../store/ultraTeamStore';
 import { useStore as useClosetStore } from '../../store';
 import { useKitchenStore } from '../../store/kitchenStore';
+
+type EdgeBandingKey = '0.5' | '1.0' | '1.5' | '2.0';
+type TapacantoTagKey = EdgeBandingKey | 'HPL_SAME';
+
+interface EdgeBandingDraftRow {
+  enabled: boolean;
+  salePriceClp: number;
+  commissionPct: number;
+  existingSupplyId?: string;
+}
+
+type EdgeBandingDraftMap = Record<EdgeBandingKey, EdgeBandingDraftRow>;
+
+const EDGE_BANDING_THICKNESS_OPTIONS: Array<{
+  key: EdgeBandingKey;
+  label: string;
+  codeSuffix: string;
+  defaultPriceClp: number;
+  subtitle: string;
+}> = [
+  { key: '0.5', label: '0.5 mm', codeSuffix: '05', defaultPriceClp: 220, subtitle: 'Delgado · interiores y cantos no expuestos' },
+  { key: '1.0', label: '1.0 mm', codeSuffix: '10', defaultPriceClp: 380, subtitle: 'Semi-grueso · uso general' },
+  { key: '1.5', label: '1.5 mm', codeSuffix: '15', defaultPriceClp: 520, subtitle: 'Intermedio reforzado' },
+  { key: '2.0', label: '2.0 mm', codeSuffix: '20', defaultPriceClp: 680, subtitle: 'Anti-impacto · puertas y frentes' },
+];
+
+const buildTapacantoTag = (textureId: string, key: TapacantoTagKey) => `[TEX:${textureId}|TC:${key}]`;
+
+const buildTapacantoCode = (suffix: string, rawCode: string, textureId: string) => {
+  const base = (rawCode || textureId)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return `TC-${suffix}-${base || 'DEC'}`;
+};
+
+const isHplAbetDecorative = (cat: string, brandOrProvider?: string, texName?: string) => {
+  const p = (brandOrProvider || '').toLowerCase();
+  const n = (texName || '').toLowerCase();
+  return cat === 'hpl_autor' || p.includes('abet') || n.includes('abet') || n.includes('hpl');
+};
+
+const findLinkedTapacantoSupply = (
+  suppliesList: SupplyItem[],
+  textureId: string,
+  key: TapacantoTagKey,
+  fallbackCode?: string
+): SupplyItem | undefined => {
+  const tag = buildTapacantoTag(textureId, key);
+  const byTag = suppliesList.find((s) => Boolean(s.notes && s.notes.includes(tag)));
+  if (byTag) return byTag;
+  if (fallbackCode) {
+    const upperCode = fallbackCode.toUpperCase();
+    return suppliesList.find((s) => (s.code || '').toUpperCase() === upperCode);
+  }
+  return undefined;
+};
+
+const createDefaultEdgeBandingDraft = (defaultCommPct: number): EdgeBandingDraftMap => ({
+  '0.5': { enabled: false, salePriceClp: 220, commissionPct: defaultCommPct },
+  '1.0': { enabled: false, salePriceClp: 380, commissionPct: defaultCommPct },
+  '1.5': { enabled: false, salePriceClp: 520, commissionPct: defaultCommPct },
+  '2.0': { enabled: false, salePriceClp: 680, commissionPct: defaultCommPct },
+});
 
 interface TexturesManagerTabProps {
   currentProviderId?: string; // Si se encuentra en sesión de proveedor
   currentProviderName?: string;
   isSuperAdmin?: boolean;
+  ultraTenantKey?: string;
+  ultraCompanyName?: string;
 }
 
 function compressImageFile(file: File, maxDim = 800, quality = 0.82): Promise<string> {
@@ -72,10 +140,17 @@ function compressImageFile(file: File, maxDim = 800, quality = 0.82): Promise<st
   });
 }
 
-export function TexturesManagerTab({ currentProviderId, currentProviderName, isSuperAdmin = true }: TexturesManagerTabProps) {
+export function TexturesManagerTab({
+  currentProviderId,
+  currentProviderName,
+  isSuperAdmin = true,
+  ultraTenantKey,
+  ultraCompanyName,
+}: TexturesManagerTabProps) {
   const {
     textures,
     providers,
+    supplies,
     addTexture,
     updateTexture,
     toggleTextureActive,
@@ -85,13 +160,40 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
     resetTexturesToDefault,
     syncCloudTextures,
     saveTextureToCloud,
+    addSupply,
+    updateSupply,
+    deleteSupply,
+    syncCloudSupplies,
+    saveSupplyToCloud,
     themeMode
   } = useAdminStore();
+  const {
+    companyTexturesByTenant,
+    companyCustomSuppliesByTenant,
+    addCompanyTexture,
+    updateCompanyTexture,
+    toggleCompanyTextureActive,
+    deleteCompanyTexture,
+    addCompanyCustomSupply,
+    updateCompanyCustomSupply,
+    deleteCompanyCustomSupply,
+  } = useUltraTeamStore();
   const isLight = themeMode === 'light';
+  const cleanUltraKey = (ultraTenantKey || '').trim().toLowerCase();
+  const isUltraCompanyMode = !isSuperAdmin && Boolean(cleanUltraKey);
+  const sourceTextures: CustomTextureItem[] = isUltraCompanyMode
+    ? companyTexturesByTenant[cleanUltraKey] || []
+    : textures;
+  const activeSupplies: SupplyItem[] = isUltraCompanyMode
+    ? companyCustomSuppliesByTenant[cleanUltraKey] || []
+    : supplies;
 
   useEffect(() => {
-    void syncCloudTextures();
-  }, [syncCloudTextures]);
+    if (!isUltraCompanyMode) {
+      void syncCloudTextures();
+      void syncCloudSupplies();
+    }
+  }, [syncCloudTextures, syncCloudSupplies, isUltraCompanyMode]);
 
   const matchedProvider = useMemo(() => {
     if (!currentProviderId && !currentProviderName) return undefined;
@@ -130,20 +232,73 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   const [priceSheetClp, setPriceSheetClp] = useState(48000); // Valor de venta final
   const [stock, setStock] = useState<number>(30); // Stock disponible en planchas
   const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [edgeBandingDraft, setEdgeBandingDraft] = useState<EdgeBandingDraftMap>(() =>
+    createDefaultEdgeBandingDraft(isUltraCompanyMode ? 0 : 15)
+  );
+  const [allowSameHplEdgeBanding, setAllowSameHplEdgeBanding] = useState<boolean>(false);
+  const [existingSameHplSupplyId, setExistingSameHplSupplyId] = useState<string | undefined>(undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Obtener proveedor activo del formulario
   const currentSelectedProvider = useMemo(() => {
+    if (isUltraCompanyMode) {
+      return {
+        id: cleanUltraKey,
+        name: ultraCompanyName || currentProviderName || 'Mi Empresa Ultra',
+        commissionPercentage: 0,
+      };
+    }
     return providers.find((p) => p.id === selectedProviderId) || matchedProvider || providers[0] || {
       id: currentProviderId || 'prov-default',
       name: currentProviderName || 'Proveedor General',
       commissionPercentage: 15
     };
-  }, [providers, selectedProviderId, matchedProvider, currentProviderId, currentProviderName]);
+  }, [isUltraCompanyMode, cleanUltraKey, ultraCompanyName, providers, selectedProviderId, matchedProvider, currentProviderId, currentProviderName]);
 
   const commissionPct = currentSelectedProvider.commissionPercentage ?? 15;
   const arquifyRetainedClp = Math.round((priceSheetClp * commissionPct) / 100);
   const providerNetPayoutClp = priceSheetClp - arquifyRetainedClp;
+  const isCurrentFormHplAbet = useMemo(
+    () => isHplAbetDecorative(category, currentSelectedProvider.name, name),
+    [category, currentSelectedProvider.name, name]
+  );
+
+  // Actualizar % comisión por defecto en filas de tapacanto aún no activadas al cambiar proveedor
+  useEffect(() => {
+    setEdgeBandingDraft((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      EDGE_BANDING_THICKNESS_OPTIONS.forEach((opt) => {
+        if (!next[opt.key].enabled && next[opt.key].commissionPct !== commissionPct) {
+          next[opt.key] = { ...next[opt.key], commissionPct };
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [commissionPct]);
+
+  // Mapa de tapacantos vinculados por decorativo para mostrar badges en las tarjetas del catálogo
+  const tapacantosByTextureId = useMemo(() => {
+    const map: Record<string, { thicknesses: EdgeBandingKey[]; sameHpl: boolean }> = {};
+    const tagRegex = /\[TEX:([^|\]]+)\|TC:(0\.5|1\.0|1\.5|2\.0|HPL_SAME)\]/;
+    activeSupplies.forEach((sup) => {
+      if (!sup.notes) return;
+      const match = sup.notes.match(tagRegex);
+      if (!match) return;
+      const texId = match[1];
+      const tcKey = match[2] as TapacantoTagKey;
+      if (!map[texId]) {
+        map[texId] = { thicknesses: [], sameHpl: false };
+      }
+      if (tcKey === 'HPL_SAME') {
+        map[texId].sameHpl = true;
+      } else if (!map[texId].thicknesses.includes(tcKey)) {
+        map[texId].thicknesses.push(tcKey);
+      }
+    });
+    return map;
+  }, [activeSupplies]);
 
   // Formato m² según ancho y largo métricos
   const calculatedM2 = useMemo(() => {
@@ -155,7 +310,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   const priceM2Clp = Math.round(priceSheetClp / calculatedM2);
 
   const isMyTexture = (t: CustomTextureItem) => {
-    if (isSuperAdmin) return true;
+    if (isSuperAdmin || isUltraCompanyMode) return true;
     const targetId = matchedProvider?.id || currentProviderId;
     const targetName = matchedProvider?.name || currentProviderName;
     if (targetId && t.providerId === targetId) return true;
@@ -170,20 +325,20 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
   // Conteo de pendientes de VB
   const pendingCount = useMemo(() => {
-    return textures.filter((t) => isMyTexture(t) && t.approvalStatus === 'pending').length;
-  }, [textures, isSuperAdmin, matchedProvider, currentProviderId, currentProviderName]);
+    return sourceTextures.filter((t) => isMyTexture(t) && t.approvalStatus === 'pending').length;
+  }, [sourceTextures, isSuperAdmin, isUltraCompanyMode, matchedProvider, currentProviderId, currentProviderName]);
 
   const approvedCount = useMemo(() => {
-    return textures.filter((t) => isMyTexture(t) && (t.approvalStatus === 'approved' || !t.approvalStatus)).length;
-  }, [textures, isSuperAdmin, matchedProvider, currentProviderId, currentProviderName]);
+    return sourceTextures.filter((t) => isMyTexture(t) && (t.approvalStatus === 'approved' || !t.approvalStatus)).length;
+  }, [sourceTextures, isSuperAdmin, isUltraCompanyMode, matchedProvider, currentProviderId, currentProviderName]);
 
   // Filtrado de texturas
-  const filteredTextures = textures.filter((t) => {
+  const filteredTextures = sourceTextures.filter((t) => {
     // Aislamiento RBAC estricto si es sesión de proveedor
     if (!isMyTexture(t)) return false;
 
     // Filtro por proveedor si aplica (Superadmin)
-    if (selectedProviderFilter !== 'all') {
+    if (!isUltraCompanyMode && selectedProviderFilter !== 'all') {
       const p = providers.find((pr) => pr.id === selectedProviderFilter);
       const matchesProvider =
         t.providerId === selectedProviderFilter ||
@@ -250,6 +405,9 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
     setPriceSheetClp(48000);
     setStock(30);
     setPreviewUrl('');
+    setEdgeBandingDraft(createDefaultEdgeBandingDraft(commissionPct));
+    setAllowSameHplEdgeBanding(false);
+    setExistingSameHplSupplyId(undefined);
     setIsFormOpen(true);
   };
 
@@ -268,7 +426,177 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
     setPriceSheetClp(tex.priceSheetClp || 48000);
     setStock(tex.stock ?? 30);
     setPreviewUrl(tex.previewUrl || tex.url || '');
+
+    const provMatch = providers.find(
+      (p) => p.id === tex.providerId || p.name === tex.providerName || p.name === tex.brand
+    );
+    const defaultComm = isUltraCompanyMode
+      ? 0
+      : tex.commissionPercentage ?? provMatch?.commissionPercentage ?? commissionPct;
+    const loadedDraft = createDefaultEdgeBandingDraft(defaultComm);
+
+    EDGE_BANDING_THICKNESS_OPTIONS.forEach((opt) => {
+      const expectedCode = buildTapacantoCode(opt.codeSuffix, tex.code || '', tex.id);
+      const linked = findLinkedTapacantoSupply(activeSupplies, tex.id, opt.key, expectedCode);
+      if (linked) {
+        loadedDraft[opt.key] = {
+          enabled: true,
+          salePriceClp: Number(linked.priceClp) || opt.defaultPriceClp,
+          commissionPct:
+            linked.commissionPercentage !== undefined && linked.commissionPercentage !== null
+              ? Number(linked.commissionPercentage)
+              : defaultComm,
+          existingSupplyId: linked.id,
+        };
+      }
+    });
+    setEdgeBandingDraft(loadedDraft);
+
+    const sameHplCode = buildTapacantoCode('HPL', tex.code || '', tex.id);
+    const linkedSameHpl = findLinkedTapacantoSupply(activeSupplies, tex.id, 'HPL_SAME', sameHplCode);
+    setAllowSameHplEdgeBanding(Boolean(linkedSameHpl));
+    setExistingSameHplSupplyId(linkedSameHpl?.id);
+
     setIsFormOpen(true);
+  };
+
+  const syncTapacantoSuppliesForTexture = async (params: {
+    textureId: string;
+    textureName: string;
+    textureCode: string;
+    textureFinish: string;
+    textureThicknessMm: number;
+    resolvedImageUrl: string;
+    providerId: string;
+    providerName: string;
+    isHplAbet: boolean;
+  }): Promise<{ savedCount: number; sameHplSaved: boolean }> => {
+    const {
+      textureId,
+      textureName,
+      textureCode,
+      textureFinish,
+      textureThicknessMm,
+      resolvedImageUrl,
+      providerId,
+      providerName,
+      isHplAbet,
+    } = params;
+
+    const latestSupplies: SupplyItem[] = isUltraCompanyMode
+      ? useUltraTeamStore.getState().companyCustomSuppliesByTenant[cleanUltraKey] || []
+      : useAdminStore.getState().supplies || [];
+
+    const edgeWidthMm = textureThicknessMm > 19 ? Math.round(textureThicknessMm + 4) : 22;
+    let savedCount = 0;
+
+    for (const opt of EDGE_BANDING_THICKNESS_OPTIONS) {
+      const row = edgeBandingDraft[opt.key];
+      const expectedCode = buildTapacantoCode(opt.codeSuffix, textureCode, textureId);
+      const existing =
+        (row.existingSupplyId ? latestSupplies.find((s) => s.id === row.existingSupplyId) : undefined) ||
+        findLinkedTapacantoSupply(latestSupplies, textureId, opt.key, expectedCode);
+
+      if (row.enabled) {
+        const salePrice = Math.max(0, Math.round(Number(row.salePriceClp) || 0));
+        const commRowPct = isUltraCompanyMode
+          ? 0
+          : Math.max(0, Math.min(100, Number(row.commissionPct) || 0));
+        const arquifyFee = Math.round((salePrice * commRowPct) / 100);
+        const netProviderPrice = Math.max(0, salePrice - arquifyFee);
+
+        const supplyPayload: Omit<SupplyItem, 'id'> = {
+          category: 'herrajes',
+          name: `Tapacanto ${opt.label} — ${textureName}`,
+          code: expectedCode,
+          spec: `Tapacanto PVC/ABS ${opt.label} x ${edgeWidthMm} mm coordinado con ${textureName}${
+            textureFinish ? ` (${textureFinish})` : ''
+          }`,
+          unit: 'Metro lineal',
+          priceClp: salePrice,
+          providerNetPriceClp: netProviderPrice,
+          commissionPercentage: commRowPct,
+          unitFormat: 'metro_lineal',
+          coveragePerUnitM2: 1,
+          imageUrl: resolvedImageUrl,
+          supplier: providerName,
+          stockRef: existing?.stockRef ?? 500,
+          providerId,
+          notes: `Tapacanto ${opt.label} coordinado para ${textureName} ${buildTapacantoTag(textureId, opt.key)}`,
+        };
+
+        if (isUltraCompanyMode) {
+          if (existing) {
+            updateCompanyCustomSupply(cleanUltraKey, existing.id, supplyPayload);
+          } else {
+            addCompanyCustomSupply(cleanUltraKey, supplyPayload);
+          }
+        } else if (existing) {
+          updateSupply(existing.id, supplyPayload);
+        } else {
+          const createdSupplyId = addSupply(supplyPayload, { skipCloudSync: true });
+          await saveSupplyToCloud(createdSupplyId, true);
+        }
+        savedCount += 1;
+      } else if (existing) {
+        if (isUltraCompanyMode) {
+          deleteCompanyCustomSupply(cleanUltraKey, existing.id);
+        } else {
+          deleteSupply(existing.id);
+        }
+      }
+    }
+
+    // Opción especial HPL Abet: Mismo Laminado HPL (tiras continuas en optimización de corte)
+    const sameHplCode = buildTapacantoCode('HPL', textureCode, textureId);
+    const existingSameHpl =
+      (existingSameHplSupplyId
+        ? latestSupplies.find((s) => s.id === existingSameHplSupplyId)
+        : undefined) || findLinkedTapacantoSupply(latestSupplies, textureId, 'HPL_SAME', sameHplCode);
+
+    let sameHplSaved = false;
+    if (isHplAbet && allowSameHplEdgeBanding) {
+      const sameHplWidthMm = Math.max(21, Math.round((textureThicknessMm <= 2 ? 18 : textureThicknessMm) + 6));
+      const sameHplPayload: Omit<SupplyItem, 'id'> = {
+        category: 'herrajes',
+        name: `Canto Mismo Laminado HPL (0.9 mm) — ${textureName}`,
+        code: sameHplCode,
+        spec: `Tiras continuas de la misma plancha HPL 0.9 mm x ${sameHplWidthMm} mm (incluidas en optimización de corte 3050x1300 mm)`,
+        unit: 'Metro lineal',
+        priceClp: 0,
+        providerNetPriceClp: 0,
+        commissionPercentage: 0,
+        unitFormat: 'metro_lineal',
+        coveragePerUnitM2: 1,
+        imageUrl: resolvedImageUrl,
+        supplier: providerName,
+        stockRef: existingSameHpl?.stockRef ?? 999,
+        providerId,
+        notes: `Canto con el mismo laminado HPL Abet (cortado en tiras desde la plancha) ${buildTapacantoTag(textureId, 'HPL_SAME')}`,
+      };
+
+      if (isUltraCompanyMode) {
+        if (existingSameHpl) {
+          updateCompanyCustomSupply(cleanUltraKey, existingSameHpl.id, sameHplPayload);
+        } else {
+          addCompanyCustomSupply(cleanUltraKey, sameHplPayload);
+        }
+      } else if (existingSameHpl) {
+        updateSupply(existingSameHpl.id, sameHplPayload);
+      } else {
+        const createdHplSupId = addSupply(sameHplPayload, { skipCloudSync: true });
+        await saveSupplyToCloud(createdHplSupId, true);
+      }
+      sameHplSaved = true;
+    } else if (existingSameHpl) {
+      if (isUltraCompanyMode) {
+        deleteCompanyCustomSupply(cleanUltraKey, existingSameHpl.id);
+      } else {
+        deleteSupply(existingSameHpl.id);
+      }
+    }
+
+    return { savedCount, sameHplSaved };
   };
 
   const handleCreateTexture = async (e: React.FormEvent) => {
@@ -283,8 +611,87 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
     setIsSaving(true);
 
     try {
+      if (isUltraCompanyMode) {
+        const companyBrand = ultraCompanyName || currentProviderName || 'Mi Empresa';
+        const payload = {
+          name: name.trim(),
+          code: code.trim() || `EMP-${Math.floor(Math.random() * 9000 + 1000)}`,
+          brand: companyBrand,
+          category,
+          finish,
+          sheetFormat: formattedFormat,
+          thicknessMm: Number(thicknessMm) || 18,
+          sheetWidthM: Number(sheetWidthM),
+          sheetHeightM: Number(sheetHeightM),
+          priceSheetClp: Number(priceSheetClp),
+          priceM2Clp,
+          url: previewUrl,
+          previewUrl: previewUrl,
+          active: true,
+          providerId: cleanUltraKey,
+          providerName: companyBrand,
+          commissionPercentage: 0,
+          providerNetPriceClp: Number(priceSheetClp),
+          approvalStatus: 'approved' as const,
+          stock: Math.max(0, Number(stock) || 0),
+        };
+        if (editingTextureId) {
+          updateCompanyTexture(cleanUltraKey, editingTextureId, payload);
+          const tcSync = await syncTapacantoSuppliesForTexture({
+            textureId: editingTextureId,
+            textureName: payload.name,
+            textureCode: payload.code,
+            textureFinish: payload.finish,
+            textureThicknessMm: payload.thicknessMm,
+            resolvedImageUrl: payload.url,
+            providerId: cleanUltraKey,
+            providerName: companyBrand,
+            isHplAbet: isCurrentFormHplAbet,
+          });
+          const tcSuffix =
+            tcSync.savedCount > 0 || tcSync.sameHplSaved
+              ? ` · ${tcSync.savedCount} tapacanto(s)${tcSync.sameHplSaved ? ' + Mismo HPL' : ''} sincronizados en insumos.`
+              : '';
+          showToast(
+            `Terminación privada "${name.trim()}" actualizada para ${companyBrand}${tcSuffix}`,
+            'success'
+          );
+        } else {
+          const createdCompanyTex = addCompanyTexture(cleanUltraKey, payload);
+          const tcSync = await syncTapacantoSuppliesForTexture({
+            textureId: createdCompanyTex.id,
+            textureName: payload.name,
+            textureCode: payload.code,
+            textureFinish: payload.finish,
+            textureThicknessMm: payload.thicknessMm,
+            resolvedImageUrl: payload.url,
+            providerId: cleanUltraKey,
+            providerName: companyBrand,
+            isHplAbet: isCurrentFormHplAbet,
+          });
+          const tcSuffix =
+            tcSync.savedCount > 0 || tcSync.sameHplSaved
+              ? ` · ${tcSync.savedCount} tapacanto(s)${tcSync.sameHplSaved ? ' + Mismo HPL' : ''} cargados en insumos.`
+              : '';
+          showToast(
+            `Terminación privada "${name.trim()}" cargada para ${companyBrand}${tcSuffix}`,
+            'success'
+          );
+        }
+        setIsFormOpen(false);
+        setEditingTextureId(null);
+        setName('');
+        setCode('');
+        setPreviewUrl('');
+        setEdgeBandingDraft(createDefaultEdgeBandingDraft(0));
+        setAllowSameHplEdgeBanding(false);
+        setExistingSameHplSupplyId(undefined);
+        return;
+      }
+
       if (editingTextureId) {
         const existingTex = textures.find((t) => t.id === editingTextureId);
+        const resolvedCode = code.trim() || existingTex?.code || `PRV-${Math.floor(Math.random() * 9000 + 1000)}`;
         const isStone =
           category === 'piedras_marmoles' ||
           currentSelectedProvider.name.toLowerCase().includes('qstone') ||
@@ -295,7 +702,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
           editingTextureId,
           {
             name: name.trim(),
-            code: code.trim() || existingTex?.code || `PRV-${Math.floor(Math.random() * 9000 + 1000)}`,
+            code: resolvedCode,
             brand: currentSelectedProvider.name,
             category,
             finish,
@@ -318,6 +725,18 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
         const cloudRes = await saveTextureToCloud(editingTextureId, false);
         const resolvedUrl = cloudRes.texture?.url || previewUrl;
+
+        const tcSync = await syncTapacantoSuppliesForTexture({
+          textureId: editingTextureId,
+          textureName: name.trim(),
+          textureCode: resolvedCode,
+          textureFinish: finish,
+          textureThicknessMm: Number(thicknessMm) || 18,
+          resolvedImageUrl: resolvedUrl,
+          providerId: currentSelectedProvider.id,
+          providerName: currentSelectedProvider.name,
+          isHplAbet: isCurrentFormHplAbet,
+        });
 
         // Sincronizar catálogo 3D activo si está aprobado
         const currentApprovalStatus = existingTex?.approvalStatus || 'approved';
@@ -351,11 +770,16 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
           }
         }
 
+        const tcEditSuffix =
+          tcSync.savedCount > 0 || tcSync.sameHplSaved
+            ? ` · ${tcSync.savedCount} tapacanto(s)${tcSync.sameHplSaved ? ' + Mismo HPL' : ''} sincronizados en Lista de Insumos.`
+            : '';
+
         if (cloudRes.ok) {
-          showToast(`Terminación "${name}" actualizada y guardada en PostgreSQL (Railway).`, 'success');
+          showToast(`Terminación "${name}" actualizada y guardada en PostgreSQL (Railway).${tcEditSuffix}`, 'success');
         } else {
           showToast(
-            `Terminación "${name}" actualizada localmente, pero no se pudo guardar en PostgreSQL: ${cloudRes.error || 'Sin conexión'}`,
+            `Terminación "${name}" actualizada localmente, pero no se pudo guardar en PostgreSQL: ${cloudRes.error || 'Sin conexión'}${tcEditSuffix}`,
             'warning'
           );
         }
@@ -364,16 +788,20 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
         setName('');
         setCode('');
         setPreviewUrl('');
+        setEdgeBandingDraft(createDefaultEdgeBandingDraft(commissionPct));
+        setAllowSameHplEdgeBanding(false);
+        setExistingSameHplSupplyId(undefined);
         return;
       }
 
       // Si quien crea es un proveedor o superadmin especificando flujo de aprobación:
       const initialApprovalStatus = isSuperAdmin ? approvalMode : 'pending';
+      const resolvedNewCode = code.trim() || `PRV-${Math.floor(Math.random() * 9000 + 1000)}`;
 
       const newId = addTexture(
         {
           name: name.trim(),
-          code: code.trim() || `PRV-${Math.floor(Math.random() * 9000 + 1000)}`,
+          code: resolvedNewCode,
           brand: currentSelectedProvider.name,
           category,
           finish,
@@ -398,6 +826,23 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
       const cloudRes = await saveTextureToCloud(newId, true);
       const resolvedUrl = cloudRes.texture?.url || previewUrl;
+
+      const tcSyncNew = await syncTapacantoSuppliesForTexture({
+        textureId: newId,
+        textureName: name.trim(),
+        textureCode: resolvedNewCode,
+        textureFinish: finish,
+        textureThicknessMm: Number(thicknessMm) || 18,
+        resolvedImageUrl: resolvedUrl,
+        providerId: currentSelectedProvider.id,
+        providerName: currentSelectedProvider.name,
+        isHplAbet: isCurrentFormHplAbet,
+      });
+
+      const tcNewSuffix =
+        tcSyncNew.savedCount > 0 || tcSyncNew.sameHplSaved
+          ? ` · ${tcSyncNew.savedCount} tapacanto(s)${tcSyncNew.sameHplSaved ? ' + Mismo HPL' : ''} cargados en Lista de Insumos.`
+          : '';
 
       // Inyectar en el store de Clóset / TexturesSection sólo si está aprobado Y NO es piedra
       const isStoneNew =
@@ -436,19 +881,19 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
           });
         }
         if (cloudRes.ok) {
-          showToast(`Terminación "${name}" guardada en PostgreSQL (Railway) y aprobada de inmediato.`, 'success');
+          showToast(`Terminación "${name}" guardada en PostgreSQL (Railway) y aprobada de inmediato.${tcNewSuffix}`, 'success');
         } else {
           showToast(
-            `Terminación "${name}" creada localmente, pero no se pudo guardar en PostgreSQL: ${cloudRes.error || 'Sin conexión'}`,
+            `Terminación "${name}" creada localmente, pero no se pudo guardar en PostgreSQL: ${cloudRes.error || 'Sin conexión'}${tcNewSuffix}`,
             'warning'
           );
         }
       } else {
         if (cloudRes.ok) {
-          showToast(`Terminación "${name}" guardada en PostgreSQL (Railway) y enviada a revisión (Pendiente de VB).`, 'warning');
+          showToast(`Terminación "${name}" guardada en PostgreSQL (Railway) y enviada a revisión (Pendiente de VB).${tcNewSuffix}`, 'warning');
         } else {
           showToast(
-            `Terminación "${name}" creada localmente (Pendiente de VB), pero falló el guardado en PostgreSQL: ${cloudRes.error || 'Sin conexión'}`,
+            `Terminación "${name}" creada localmente (Pendiente de VB), pero falló el guardado en PostgreSQL: ${cloudRes.error || 'Sin conexión'}${tcNewSuffix}`,
             'warning'
           );
         }
@@ -459,6 +904,9 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
       setName('');
       setCode('');
       setPreviewUrl('');
+      setEdgeBandingDraft(createDefaultEdgeBandingDraft(commissionPct));
+      setAllowSameHplEdgeBanding(false);
+      setExistingSameHplSupplyId(undefined);
     } finally {
       setIsSaving(false);
     }
@@ -532,11 +980,23 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   };
 
   const handleToggle = (id: string, texName: string) => {
+    if (isUltraCompanyMode) {
+      toggleCompanyTextureActive(cleanUltraKey, id);
+      showToast(`Visibilidad de "${texName}" actualizada para tu empresa.`);
+      return;
+    }
     toggleTextureActive(id);
     showToast(`Visibilidad de "${texName}" actualizada.`);
   };
 
   const handleDelete = (id: string, texName: string) => {
+    if (isUltraCompanyMode) {
+      if (window.confirm(`¿Eliminar la textura privada "${texName}" de tu empresa?`)) {
+        deleteCompanyTexture(cleanUltraKey, id);
+        showToast(`Textura privada eliminada de tu empresa.`, 'info');
+      }
+      return;
+    }
     if (window.confirm(`¿Eliminar la textura "${texName}" del catálogo?`)) {
       deleteTexture(id);
       showToast(`Textura eliminada del catálogo.`, 'info');
@@ -599,21 +1059,32 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
           </div>
           <div>
             <h3 className={`text-base font-bold flex items-center gap-2 ${isLight ? 'text-zinc-900' : 'text-white'}`}>
-              Gestión de Catálogo y Terminaciones por Proveedor
-              {pendingCount > 0 && (
+              {isUltraCompanyMode
+                ? `Catálogo Privado de Terminaciones · ${ultraCompanyName || 'Mi Empresa Ultra'}`
+                : 'Gestión de Catálogo y Terminaciones por Proveedor'}
+              {!isUltraCompanyMode && pendingCount > 0 && (
                 <span className="px-2.5 py-0.5 bg-amber-500 text-black font-extrabold text-xs rounded-full animate-pulse">
                   {pendingCount} Pendiente{pendingCount > 1 ? 's' : ''} de VB
                 </span>
               )}
             </h3>
             <p className={`text-sm mt-1 max-w-2xl leading-relaxed ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
-              Los proveedores cargan sus valores de venta final y formatos. Todo nuevo diseño o cambio de precio queda{' '}
-              <strong className={`font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>Pendiente de VB</strong> del Superadministrador antes de publicarse en los configuradores 3D.
+              {isUltraCompanyMode ? (
+                <>
+                  Carga tus propias <strong className={`font-bold ${isLight ? 'text-violet-700' : 'text-violet-300'}`}>melaminas, laminados HPL y terminaciones</strong>. Quedan activas inmediatamente en el editor de terminaciones solo para los usuarios de tu empresa, sin alterar el catálogo global de la plataforma.
+                </>
+              ) : (
+                <>
+                  Los proveedores cargan sus valores de venta final y formatos. Todo nuevo diseño o cambio de precio queda{' '}
+                  <strong className={`font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>Pendiente de VB</strong> del Superadministrador antes de publicarse en los configuradores 3D.
+                </>
+              )}
             </p>
           </div>
         </div>
 
-        {/* Botones de Estado de Aprobación */}
+        {/* Botones de Estado de Aprobación (solo Plataforma / Proveedores) */}
+        {!isUltraCompanyMode && (
         <div
           className={`flex items-center gap-2 p-1.5 rounded-xl border shrink-0 ${
             isLight ? 'bg-white border-zinc-200' : 'bg-zinc-950/80 border-zinc-800'
@@ -631,7 +1102,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
-            Todos ({textures.length})
+            Todos ({sourceTextures.length})
           </button>
           <button
             onClick={() => setStatusFilter('pending')}
@@ -660,6 +1131,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             Aprobados ({approvedCount})
           </button>
         </div>
+        )}
       </div>
 
       {/* Barra de Filtros y Búsqueda */}
@@ -1308,6 +1780,246 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             </div>
           </div>
 
+          {/* Sección de Tapacantos Compatibles y Carga Automática en Lista de Insumos */}
+          <div
+            className={`p-4 border rounded-2xl space-y-3.5 transition-colors ${
+              isLight
+                ? 'bg-zinc-50/90 border-zinc-200'
+                : 'bg-zinc-950/75 border-zinc-800'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h4 className={`text-xs uppercase font-extrabold tracking-wider flex items-center gap-2 ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+                  <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-orange-500/15 text-orange-500 border border-orange-500/30">
+                    <Check size={12} />
+                  </span>
+                  Tapacantos Disponibles para esta Terminación
+                </h4>
+                <p className={`text-xs mt-0.5 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                  Selecciona con ticket qué espesores tendrá este decorativo, su valor de venta por metro lineal y el porcentaje retenido por Arquify. Al guardar se cargarán automáticamente en la Lista de Precios de Insumos.
+                </p>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-bold self-start sm:self-center shrink-0 ${
+                  isLight
+                    ? 'bg-white border-zinc-300 text-zinc-700'
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-300'
+                }`}
+              >
+                {EDGE_BANDING_THICKNESS_OPTIONS.filter((o) => edgeBandingDraft[o.key].enabled).length +
+                  (isCurrentFormHplAbet && allowSameHplEdgeBanding ? 1 : 0)}{' '}
+                seleccionado(s)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              {EDGE_BANDING_THICKNESS_OPTIONS.map((opt) => {
+                const row = edgeBandingDraft[opt.key];
+                const saleVal = Math.max(0, Math.round(Number(row.salePriceClp) || 0));
+                const commVal = isUltraCompanyMode
+                  ? 0
+                  : Math.max(0, Math.min(100, Number(row.commissionPct) || 0));
+                const feeClp = Math.round((saleVal * commVal) / 100);
+                const netClp = Math.max(0, saleVal - feeClp);
+
+                return (
+                  <div
+                    key={opt.key}
+                    className={`p-3 rounded-xl border transition-all ${
+                      row.enabled
+                        ? isLight
+                          ? 'bg-white border-orange-300 shadow-xs'
+                          : 'bg-zinc-900/90 border-orange-500/50'
+                        : isLight
+                        ? 'bg-white/60 border-zinc-200 hover:border-zinc-300'
+                        : 'bg-zinc-900/40 border-zinc-800/80 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+                      {/* Ticket / Checkbox + Etiqueta de espesor */}
+                      <label className="flex items-center gap-3 cursor-pointer select-none min-w-[215px]">
+                        <input
+                          type="checkbox"
+                          checked={row.enabled}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setEdgeBandingDraft((prev) => ({
+                              ...prev,
+                              [opt.key]: {
+                                ...prev[opt.key],
+                                enabled: checked,
+                              },
+                            }));
+                          }}
+                          className="w-4 h-4 rounded accent-orange-500 cursor-pointer shrink-0"
+                        />
+                        <div className="flex flex-col">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-sm font-mono font-extrabold ${
+                                row.enabled
+                                  ? isLight
+                                    ? 'text-orange-700'
+                                    : 'text-orange-400'
+                                  : isLight
+                                  ? 'text-zinc-800'
+                                  : 'text-zinc-200'
+                              }`}
+                            >
+                              Tapacanto {opt.label}
+                            </span>
+                            {row.existingSupplyId && row.enabled && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                                En insumos
+                              </span>
+                            )}
+                          </div>
+                          <span className={`text-[11px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                            {opt.subtitle}
+                          </span>
+                        </div>
+                      </label>
+
+                      {/* Campos de Valor Venta + % Arquify + Desglose (solo cuando está seleccionado) */}
+                      {row.enabled ? (
+                        <div className="flex-1 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-center">
+                          {/* Valor Venta Final */}
+                          <div>
+                            <label className={`block text-[10px] uppercase font-bold mb-1 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                              Valor Venta ($ CLP / ml)
+                            </label>
+                            <div className="relative">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-xs">$</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="10"
+                                required
+                                value={row.salePriceClp}
+                                onChange={(e) => {
+                                  const nextVal = Math.max(0, Number(e.target.value) || 0);
+                                  setEdgeBandingDraft((prev) => ({
+                                    ...prev,
+                                    [opt.key]: { ...prev[opt.key], salePriceClp: nextVal },
+                                  }));
+                                }}
+                                className={`w-full pl-6 pr-2.5 py-1.5 border rounded-lg text-xs font-mono font-bold focus:outline-none focus:border-orange-500 ${
+                                  isLight
+                                    ? 'bg-zinc-50 border-amber-300 text-amber-800'
+                                    : 'bg-zinc-950 border-amber-500/40 text-amber-300'
+                                }`}
+                              />
+                            </div>
+                          </div>
+
+                          {/* % Retenido Arquify */}
+                          <div>
+                            <label className={`block text-[10px] uppercase font-bold mb-1 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                              % Comisión Arquify
+                            </label>
+                            <div className="relative">
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="0.5"
+                                disabled={isUltraCompanyMode}
+                                value={isUltraCompanyMode ? 0 : row.commissionPct}
+                                onChange={(e) => {
+                                  const nextPct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                                  setEdgeBandingDraft((prev) => ({
+                                    ...prev,
+                                    [opt.key]: { ...prev[opt.key], commissionPct: nextPct },
+                                  }));
+                                }}
+                                className={`w-full pl-2.5 pr-7 py-1.5 border rounded-lg text-xs font-mono font-bold focus:outline-none focus:border-orange-500 disabled:opacity-60 ${
+                                  isLight
+                                    ? 'bg-zinc-50 border-zinc-300 text-orange-700'
+                                    : 'bg-zinc-950 border-zinc-700 text-orange-400'
+                                }`}
+                              />
+                              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-xs pointer-events-none">%</span>
+                            </div>
+                          </div>
+
+                          {/* Comisión Arquify ($) */}
+                          <div
+                            className={`px-2.5 py-1.5 rounded-lg border text-center ${
+                              isLight ? 'bg-amber-50 border-amber-200' : 'bg-amber-500/10 border-amber-500/20'
+                            }`}
+                          >
+                            <span className={`text-[10px] uppercase font-bold block ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
+                              Arquify ({commVal}%)
+                            </span>
+                            <strong className={`font-mono text-xs ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>
+                              -${feeClp.toLocaleString('es-CL')} / ml
+                            </strong>
+                          </div>
+
+                          {/* Neto Proveedor ($) */}
+                          <div
+                            className={`px-2.5 py-1.5 rounded-lg border text-center ${
+                              isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/10 border-emerald-500/20'
+                            }`}
+                          >
+                            <span className={`text-[10px] uppercase font-bold block ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                              Neto Proveedor
+                            </span>
+                            <strong className={`font-mono text-xs ${isLight ? 'text-emerald-800' : 'text-emerald-300'}`}>
+                              ${netClp.toLocaleString('es-CL')} / ml
+                            </strong>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className={`text-xs italic ${isLight ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          Sin asignar — marca el ticket para habilitar y cargar en Lista de Insumos
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Opción especial para Laminados HPL de Abet Laminati: Canto con el mismo laminado */}
+              {isCurrentFormHplAbet && (
+                <div
+                  className={`p-3.5 rounded-xl border transition-all ${
+                    allowSameHplEdgeBanding
+                      ? isLight
+                        ? 'bg-orange-50/80 border-orange-400 shadow-xs'
+                        : 'bg-orange-500/15 border-orange-500/60'
+                      : isLight
+                      ? 'bg-amber-50/40 border-amber-200 hover:border-amber-300'
+                      : 'bg-amber-950/20 border-amber-500/30 hover:border-amber-500/50'
+                  }`}
+                >
+                  <label className="flex items-start gap-3 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={allowSameHplEdgeBanding}
+                      onChange={(e) => setAllowSameHplEdgeBanding(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 rounded accent-orange-500 cursor-pointer shrink-0"
+                    />
+                    <div className="flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`text-sm font-extrabold ${isLight ? 'text-orange-800' : 'text-orange-300'}`}>
+                          Mismo Laminado HPL Abet (tiras continuas de la misma plancha 0.9 mm)
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-orange-500/20 text-orange-600 dark:text-orange-300 border border-orange-500/30">
+                          Optimización de corte
+                        </span>
+                      </div>
+                      <p className={`text-xs mt-0.5 leading-relaxed ${isLight ? 'text-zinc-600' : 'text-zinc-300'}`}>
+                        Permite al usuario elegir el mismo laminado HPL como tapacanto. Al seleccionarlo en el configurador, las tiras continuas (3020 × 24 mm para 18 mm) se incluirán automáticamente en la optimización de corte de la plancha HPL 3050 × 1300 mm.
+                      </p>
+                    </div>
+                  </label>
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className={`flex flex-wrap items-center justify-between gap-3 pt-3.5 border-t ${isLight ? 'border-zinc-200' : 'border-zinc-800'}`}>
             {isSuperAdmin ? (
               <div className="flex items-center gap-2">
@@ -1455,6 +2167,40 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                   </div>
                   <h4 className={`text-base font-bold tracking-tight mt-1 ${isLight ? 'text-zinc-900' : 'text-white'}`}>{tex.name}</h4>
                   <p className={`text-sm mt-0.5 ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>{tex.finish}</p>
+                  {(() => {
+                    const tcInfo = tapacantosByTextureId[tex.id];
+                    if (!tcInfo || (tcInfo.thicknesses.length === 0 && !tcInfo.sameHpl)) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-1 mt-2">
+                        <span className={`text-[10px] font-bold uppercase ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                          Tapacantos:
+                        </span>
+                        {tcInfo.thicknesses.map((th) => (
+                          <span
+                            key={th}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                              isLight
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            }`}
+                          >
+                            {th} mm
+                          </span>
+                        ))}
+                        {tcInfo.sameHpl && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              isLight
+                                ? 'bg-orange-50 text-orange-700 border-orange-300'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/40'
+                            }`}
+                          >
+                            Mismo HPL
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Tarifa y Liquidación */}

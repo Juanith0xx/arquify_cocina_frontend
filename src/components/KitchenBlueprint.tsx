@@ -43,6 +43,7 @@ import { exportKitchenLabelsPDF } from '../utils/kitchenLabelsPdfGenerator';
 import { KitchenMepBlueprintSheet } from './kitchen/KitchenMepBlueprintSheet';
 import { useAdminStore } from '../store/adminStore';
 import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
+import { resolveUserPlanAccess } from '../types/subscriptionPlans';
 
 export interface KitchenBlueprintExternalCommand {
   id: number;
@@ -62,10 +63,8 @@ export function KitchenBlueprint({
   const kState = useKitchenStore();
   const { currentUser, textures: adminTextures } = useAdminStore();
   const supabaseUser = useSupabaseAuthStore((state) => state.user);
-  const effectiveRole = currentUser?.role || supabaseUser?.role || 'designer';
-  const canAccessIndustrialOutputs = Boolean(
-    effectiveRole === 'superadmin' || effectiveRole === 'tenant_admin' || effectiveRole === 'operator'
-  );
+  const planAccess = resolveUserPlanAccess({ currentUser, supabaseUser });
+  const canAccessIndustrialOutputs = planAccess.canDownloadPlansAndQr;
   const [isExportingA3, setIsExportingA3] = useState(false);
   const [isExportingLabels, setIsExportingLabels] = useState(false);
   const [isExportingDxf, setIsExportingDxf] = useState(false);
@@ -315,6 +314,8 @@ export function KitchenBlueprint({
   }
 
   const boardGroups: Record<string, BoardGroupDef> = {};
+  const useSameHplEdge = Boolean(state.hplSameMaterialEdgeBanding);
+  const hplEdgeMmByGroup: Record<string, { edgeMm: number; maxSubThickMm: number; color: string }> = {};
 
   allParts.forEach((p, pIdx) => {
     const cab = kState.cabinets.find(c => c.id === p.moduleId);
@@ -398,6 +399,29 @@ export function KitchenBlueprint({
         allowRotation: false // Respetar orientación de diseño en laminado Abet
       });
 
+      // Acumular metros lineales de canto HPL cuando el usuario elige el mismo laminado como tapacanto
+      if (useSameHplEdge) {
+        const cantosL = (p.edgeL1 ? 1 : 0) + (p.edgeL2 ? 1 : 0);
+        const cantosW = (p.edgeW1 ? 1 : 0) + (p.edgeW2 ? 1 : 0);
+        const extraEdgeMm = (p.extraEdgeMeters || 0) * p.qty * 1000;
+        const pieceEdgeMm = (((cantosL * p.length) + (cantosW * p.width)) * p.qty) + extraEdgeMm;
+        if (pieceEdgeMm > 0) {
+          const subThickForEdge = Math.round(p.thickness || thicknessMm);
+          if (!hplEdgeMmByGroup[groupKey]) {
+            hplEdgeMmByGroup[groupKey] = {
+              edgeMm: 0,
+              maxSubThickMm: subThickForEdge,
+              color: p.material || '#FFFFFF',
+            };
+          }
+          hplEdgeMmByGroup[groupKey].edgeMm += pieceEdgeMm;
+          hplEdgeMmByGroup[groupKey].maxSubThickMm = Math.max(
+            hplEdgeMmByGroup[groupKey].maxSubThickMm,
+            subThickForEdge
+          );
+        }
+      }
+
       // 1.5 Contrabalanceador HPL Blanco 0.9mm (cuando hplBalancer está activo)
       if (useBalancer) {
         const balKey = 'HPL_BALANCER_BLANCO_09MM';
@@ -474,6 +498,51 @@ export function KitchenBlueprint({
       });
     }
   });
+
+  // Inyectar tiras continuas de canto HPL en la optimización de corte de cada plancha HPL Abet
+  if (useSameHplEdge) {
+    Object.entries(hplEdgeMmByGroup).forEach(([gKey, edgeInfo]) => {
+      const targetGroup = boardGroups[gKey];
+      if (!targetGroup || edgeInfo.edgeMm <= 0) return;
+
+      const requiredEdgeMm = Math.ceil(edgeInfo.edgeMm * 1.10); // +10% holgura de refilado y puntas
+      const stripWidthMm = Math.max(21, Math.round(edgeInfo.maxSubThickMm + 6)); // 24mm para 18mm, 21mm para 15mm
+      const usableStripLenMm = Math.max(500, (targetGroup.w || 3050) - 30); // 3020 mm útiles en plancha 3050mm
+      const fullStrips = Math.floor(requiredEdgeMm / usableStripLenMm);
+      const remainderMm = requiredEdgeMm % usableStripLenMm;
+
+      if (fullStrips > 0) {
+        targetGroup.parts.push({
+          id: `p-hpl-edge-full-${gKey}`,
+          name: `Tira Canto HPL (${stripWidthMm}mm · faja continua)`,
+          width: stripWidthMm,
+          length: usableStripLenMm,
+          color: edgeInfo.color,
+          qty: fullStrips,
+          edgeL1: false,
+          edgeL2: false,
+          edgeW1: false,
+          edgeW2: false,
+          allowRotation: false,
+        });
+      }
+      if (remainderMm > 0) {
+        targetGroup.parts.push({
+          id: `p-hpl-edge-rem-${gKey}`,
+          name: `Tira Canto HPL (${stripWidthMm}mm · tramo cierre)`,
+          width: stripWidthMm,
+          length: Math.max(300, Math.round(remainderMm)),
+          color: edgeInfo.color,
+          qty: 1,
+          edgeL1: false,
+          edgeL2: false,
+          edgeW1: false,
+          edgeW2: false,
+          allowRotation: true,
+        });
+      }
+    });
+  }
 
   // Cubiertas / Mesas Auxiliares de Madera (Panel Lenga 32mm Ignis Terra 2400 x 1000 mm)
   const auxCountertopsForNesting = kState.auxiliaryCountertops || [];
@@ -2933,7 +3002,11 @@ export function KitchenBlueprint({
                     </g>
                   );
                 })()
-              ) : cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors' ? (
+              ) : (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up') ? (
+                <g>
+                  <path d={`M 0 ${bodyH} L ${cabW / 2} 0 L ${cabW} ${bodyH}`} fill="none" stroke="#c026d3" strokeWidth={strokeElev * 0.8} strokeDasharray="4,4" />
+                </g>
+              ) : cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up') ? (
                 (() => {
                   const yDoorT = isBaseGola ? 35 : 0;
                   const yDoorMid = (yDoorT + bodyH) / 2;
@@ -3171,7 +3244,7 @@ export function KitchenBlueprint({
                       />
                     </g>
                   );
-                } else if (cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'wall_hood_new_flow') {
+                } else if (cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'wall_hood_new_flow' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up')) {
                   return (
                     <g key="front-handles">
                       <rect
@@ -4428,7 +4501,27 @@ export function KitchenBlueprint({
                       )}
                     </g>
                   );
-                } else if (cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors') {
+                } else if (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType === 'lift_up') {
+                  const hMidW = Math.min(cW * 0.35, 36 * elevScale);
+                  const hMidX = cLeftX + (cW - hMidW) / 2;
+                  return (
+                    <g>
+                      <path d={`M ${cLeftX} ${bodyBottomY} L ${cLeftX + cW / 2} ${cTopY} L ${cLeftX + cW} ${bodyBottomY}`} fill="none" stroke="#c026d3" strokeWidth={isStacked ? "0.5" : "0.6"} strokeDasharray="3,2" />
+                      {showHandles && (
+                        <rect
+                          x={hMidX}
+                          y={bodyBottomY - Math.max(4, 18 * elevScale) - hThick}
+                          width={hMidW}
+                          height={hThick}
+                          rx={0.5}
+                          fill={hColor}
+                          stroke="#0f172a"
+                          strokeWidth="0.3"
+                        />
+                      )}
+                    </g>
+                  );
+                } else if (cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up')) {
                   const doorMidY = isTall ? (groundY - 1050 * elevScale) : (cTopY + bodyH / 2);
                   const centerSplit = cLeftX + cW / 2;
                   const gapSplit = Math.max(1.2, 20 * elevScale);
@@ -4708,6 +4801,40 @@ export function KitchenBlueprint({
                     </g>
                   );
                 }
+              })()}
+
+              {/* Laterales vistos al piso para Aéreo Sobre Refrigerador */}
+              {cab.variant === 'wall_over_fridge' && (cab.leftCoverPanel?.enabled || cab.rightCoverPanel?.enabled) && (() => {
+                const leftThickPx = Math.max(1.8, ((cab.leftCoverPanel?.thickness || 1.8) * 10) * elevScale);
+                const rightThickPx = Math.max(1.8, ((cab.rightCoverPanel?.thickness || 1.8) * 10) * elevScale);
+                const leftH = cab.leftCoverPanel?.extendToFloor ? Math.max(bodyH, groundY - cTopY) : bodyH;
+                const rightH = cab.rightCoverPanel?.extendToFloor ? Math.max(bodyH, groundY - cTopY) : bodyH;
+                return (
+                  <g>
+                    {cab.leftCoverPanel?.enabled && (
+                      <rect
+                        x={cLeftX - leftThickPx}
+                        y={cTopY}
+                        width={leftThickPx}
+                        height={leftH}
+                        fill="#e2e8f0"
+                        stroke="#0f172a"
+                        strokeWidth={isStacked ? "0.5" : "0.7"}
+                      />
+                    )}
+                    {cab.rightCoverPanel?.enabled && (
+                      <rect
+                        x={cLeftX + cW}
+                        y={cTopY}
+                        width={rightThickPx}
+                        height={rightH}
+                        fill="#e2e8f0"
+                        stroke="#0f172a"
+                        strokeWidth={isStacked ? "0.5" : "0.7"}
+                      />
+                    )}
+                  </g>
+                );
               })()}
 
               {/* Cota de Ancho del Módulo */}
@@ -5936,7 +6063,7 @@ export function KitchenBlueprint({
                                   })()}
                                 </g>
                               )}
-                              {(cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'wall_hood_new_flow' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors') && (
+                              {(cab.variant === '2_doors' || cab.variant === 'wall_2_doors' || cab.variant === 'tall_2_doors' || cab.variant === 'wall_hood_new_flow' || cab.variant === 'base_sink_2_doors' || cab.variant === 'sink_2_doors' || (cab.variant === 'wall_over_fridge' && cab.overFridgeFrontType !== 'lift_up')) && (
                                 <g stroke="#0f172a" strokeWidth="0.7">
                                   {(() => {
                                     const midZ = (z0 + z1) / 2;

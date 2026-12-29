@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { motion } from 'motion/react';
+import { LiquidGlassPill } from '../common/LiquidGlassHover';
 import { 
   Home, 
   Layers, 
@@ -31,6 +33,7 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
   const [activeSubTab, setActiveSubTab] = useState<
     'pisos' | 'muros' | 'cortinas' | 'ventanas' | 'puertas' | 'focos' | 'rodones' | 'marqueteria'
   >('muros');
+  const [hoveredSubTabId, setHoveredSubTabId] = useState<string | null>(null);
 
   const {
     roomConfig,
@@ -300,28 +303,48 @@ export function DecorationSection({ theme = 'dark' }: DecorationSectionProps) {
       isLight ? 'bg-transparent text-slate-800' : 'bg-transparent text-slate-200'
     }`}>
       {/* Sub-tab Navigation Bar */}
-      <div className={`grid grid-cols-4 gap-1 p-1 rounded-xl border mb-3 shrink-0 ${
-        isLight ? 'border-slate-200/70 bg-slate-100/90' : 'border-white/10 bg-white/[0.04]'
-      }`}>
+      <div
+        onMouseLeave={() => setHoveredSubTabId(null)}
+        className={`grid grid-cols-4 gap-1 p-1 rounded-xl border mb-3 shrink-0 ${
+          isLight ? 'border-slate-200/75 bg-slate-100/80' : 'border-white/10 bg-white/[0.04]'
+        }`}
+      >
         {menuItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeSubTab === item.id;
+          const isHoveredItem = hoveredSubTabId === item.id;
           return (
             <button
               key={item.id}
+              type="button"
+              onMouseEnter={() => setHoveredSubTabId(item.id)}
               onClick={() => setActiveSubTab(item.id as any)}
-              className={`flex flex-col items-center justify-center p-1.5 rounded-lg text-[10px] font-medium transition-all cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center p-1.5 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${
                 isActive
                   ? isLight
-                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                    ? 'text-orange-600 font-semibold'
+                    : 'text-orange-400 font-semibold'
                   : isLight
-                  ? 'text-slate-500 hover:text-slate-800'
+                  ? 'text-slate-500 hover:text-slate-900'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Icon size={13} strokeWidth={1.75} className="mb-0.5" />
-              <span className="truncate w-full text-center">{item.label}</span>
+              {isActive && (
+                <motion.span
+                  layoutId="deco-subtab-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {isHoveredItem && !isActive && (
+                <LiquidGlassPill layoutId="deco-subtab-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+              )}
+              <Icon size={13} strokeWidth={1.75} className={`relative z-10 mb-0.5 transition-colors ${isActive || isHoveredItem ? 'text-orange-500' : ''}`} />
+              <span className="relative z-10 truncate w-full text-center">{item.label}</span>
             </button>
           );
         })}

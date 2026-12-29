@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { useKitchenStore, CabinetType, getCabinetLabel } from '../store/kitchenStore';
 import { useStore } from '../store';
 import { TexturesSection } from '../components/TexturesSection';
@@ -44,11 +45,12 @@ import { KitchenArQrModal } from '../components/kitchen/KitchenArQrModal';
 import { calculatePolygonArea } from '../utils/roomGeometry';
 import { KitchenMepPanel } from '../components/kitchen/KitchenMepPanel';
 import { detectMepClashes } from '../utils/mepClashDetection';
-import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan, constrainInsideRoomAndWalls, getCabinetBox2D, checkOBBCollision } from '../utils/kitchenCollision';
+import { resolvePlacement, getCabinetSpecsFromTool, findSmartWallPlacement, getWallInteriorSpan, constrainInsideRoomAndWalls, getCabinetCoverExtents, checkCabinetPairCollision } from '../utils/kitchenCollision';
 import { ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Box, Square, Move3D, PenTool, LayoutGrid, Trash2, RotateCw, Undo2, Redo2, Flame, Refrigerator, Flower2, Utensils, Armchair, Info, Sparkles, Maximize2, Layers, Palette, ListOrdered, Save, Columns, Sliders, Sun, Moon, Wine, Wind, Wrench, DollarSign, Calculator, ChevronDown, ChevronRight, ChevronLeft, Globe, Ruler, Menu, X, MoreVertical, Download, Camera, PanelLeft, PanelRight, Search, Lock, Eye, User, CheckSquare, AlertTriangle } from 'lucide-react';
 import { HandlesSection } from '../components/kitchen/HandlesSection';
 import { useAdminStore } from '../store/adminStore';
 import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
+import { resolveUserPlanAccess } from '../types/subscriptionPlans';
 import { AdminBackofficeModal } from '../components/admin/AdminBackofficeModal';
 import { exportKitchenCommercialPdf } from '../utils/kitchenCommercialPdfGenerator';
 import { calculateKitchenDualQuote } from '../utils/kitchenB2BPricing';
@@ -62,6 +64,7 @@ import { KitchenAiChatPanel } from '../components/kitchen/KitchenAiChatPanel';
 import { StudioRenderModal } from '../components/common/StudioRenderModal';
 import { StudioRenderProvider } from '../components/common/StudioRenderContext';
 import { ModuleHoverPreviewPopup, HoveredModulePreview } from '../components/kitchen/ModuleHoverPreviewPopup';
+import { LiquidGlassPill, getLiquidGlassHoverSurfaceClass } from '../components/common/LiquidGlassHover';
 
 const sectionTitle = "text-xs uppercase tracking-wider text-orange-400 font-bold mb-3 mt-4 first:mt-0";
 const labelClass = "text-xs uppercase tracking-wider text-slate-300 font-semibold";
@@ -83,11 +86,9 @@ const ToggleBtn = ({ active, onClick, label, isLight }: { active: boolean, onCli
     className={
       active 
         ? isLight
-          ? "w-full py-1.5 px-3 bg-orange-500/10 text-orange-700 border border-orange-400/70 rounded-xl text-center cursor-pointer transition-all text-xs font-semibold"
-          : activeBtnClass 
-        : isLight 
-          ? "w-full py-1.5 px-3 bg-white border border-slate-200 rounded-xl text-center cursor-pointer hover:border-slate-300 hover:bg-slate-50 transition-all text-xs font-medium text-slate-700"
-          : btnClass
+          ? "w-full py-1.5 px-3 bg-orange-500/12 text-orange-700 border border-orange-400/70 rounded-xl text-center cursor-pointer transition-all text-xs font-semibold shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)] hover:bg-orange-500/18"
+          : "w-full py-1.5 px-3 bg-orange-500/20 border border-orange-500/70 rounded-xl text-center cursor-pointer text-orange-300 transition-all text-xs font-semibold shadow-[0_0_10px_rgba(249,115,22,0.15),inset_0_1px_1px_rgba(255,255,255,0.16)] hover:bg-orange-500/28"
+        : `w-full py-1.5 px-3 border rounded-xl text-center cursor-pointer transition-all text-xs font-medium ${getLiquidGlassHoverSurfaceClass(Boolean(isLight))}`
     }
   >
     {label}
@@ -155,9 +156,13 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const manufacturingRates = useAdminStore((state) => state.manufacturingRates);
   const liveSupplies = useAdminStore((state) => state.supplies);
   const liveTextures = useAdminStore((state) => state.textures);
-  const liveCurrentUserRole = useAdminStore((state) => state.currentUser?.role);
-  const liveSupabaseRole = useSupabaseAuthStore((state) => state.user?.role);
-  const isLiveFreeUser = (liveCurrentUserRole || liveSupabaseRole || 'designer') === 'free_user';
+  const liveCurrentUser = useAdminStore((state) => state.currentUser);
+  const liveSupabaseUser = useSupabaseAuthStore((state) => state.user);
+  const livePlanAccess = resolveUserPlanAccess({
+    currentUser: liveCurrentUser,
+    supabaseUser: liveSupabaseUser,
+  });
+  const isLiveFreeUser = !livePlanAccess.canEditPriceMargins;
   const liveThickness = useStore((s) => s.thickness);
   const liveStructColor = useStore((s) => s.structureColor);
   const liveStructMat = useStore((s) => s.structureMaterial);
@@ -347,6 +352,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         peninsulaConnectorMode: specs.peninsulaConnectorMode || 'exterior_door',
         peninsulaBackSide: placement.peninsulaBackSide ?? specs.peninsulaBackSide ?? 'right',
       } : {}),
+      ...(specs.overFridgeFrontType ? { overFridgeFrontType: specs.overFridgeFrontType } : {}),
+      ...(specs.leftCoverPanel ? { leftCoverPanel: specs.leftCoverPanel } : {}),
+      ...(specs.rightCoverPanel ? { rightCoverPanel: specs.rightCoverPanel } : {}),
       openAction: false,
     });
 
@@ -495,6 +503,112 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isLeftSidebarCollapsed, setIsLeftSidebarCollapsed] = useState(false);
   const [isRightSidebarCollapsed, setIsRightSidebarCollapsed] = useState(false);
+  const moduleSearchInputRef = React.useRef<HTMLInputElement>(null);
+  const [hoveredLeftCategoryId, setHoveredLeftCategoryId] = useState<string | null>(null);
+  const [hoveredSceneItemId, setHoveredSceneItemId] = useState<string | null>(null);
+  const [hoveredRailItem, setHoveredRailItem] = useState<{
+    id: string;
+    label: string;
+    badge?: string | number;
+    top: number;
+    left: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isLeftSidebarCollapsed) {
+      setHoveredRailItem(null);
+    } else {
+      setHoveredLeftCategoryId(null);
+      setHoveredSceneItemId(null);
+      setHoveredModulePreview(null);
+    }
+  }, [isLeftSidebarCollapsed]);
+
+  const expandSidebarToCategory = (categoryKey: string) => {
+    setHoveredRailItem(null);
+    setLeftTab('modules');
+    setIsLeftSidebarCollapsed(false);
+    setModuleAccordions({
+      bases: false,
+      torres: false,
+      murales: false,
+      isla: false,
+      cubierta_auxiliar: false,
+      closets: false,
+      arch: false,
+      deco: false,
+      [categoryKey]: true,
+    });
+  };
+
+  const expandSidebarToSearch = () => {
+    setHoveredRailItem(null);
+    setLeftTab('modules');
+    setIsLeftSidebarCollapsed(false);
+    window.setTimeout(() => {
+      moduleSearchInputRef.current?.focus();
+    }, 220);
+  };
+  const [hoveredDockItemId, setHoveredDockItemId] = useState<string | null>(null);
+  const [hoveredCotasLevel, setHoveredCotasLevel] = useState<number | null>(null);
+  const [hoveredTopViewId, setHoveredTopViewId] = useState<'2d' | '3d' | 'ar' | null>(null);
+  const [hoveredTopHistoryId, setHoveredTopHistoryId] = useState<'undo' | 'redo' | null>(null);
+  const [hoveredTopAiId, setHoveredTopAiId] = useState<'render' | 'ettore' | null>(null);
+  const [hoveredExportItemId, setHoveredExportItemId] = useState<string | null>(null);
+  const [hoveredUserMenuItemId, setHoveredUserMenuItemId] = useState<string | null>(null);
+  const [hoveredLeftTabId, setHoveredLeftTabId] = useState<'modules' | 'placed' | null>(null);
+  const [hoveredRightTabId, setHoveredRightTabId] = useState<'module' | 'materials' | 'engineering' | 'mep' | 'decoration' | null>(null);
+  const [hoveredEngOptionKey, setHoveredEngOptionKey] = useState<string | null>(null);
+  const [hoveredRightAccordionId, setHoveredRightAccordionId] = useState<string | null>(null);
+  const [hoveredRightRailItem, setHoveredRightRailItem] = useState<{
+    id: string;
+    label: string;
+    badge?: string | number;
+    top: number;
+    right: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isRightSidebarCollapsed) {
+      setHoveredRightRailItem(null);
+    } else {
+      setHoveredRightAccordionId(null);
+    }
+  }, [isRightSidebarCollapsed]);
+
+  const expandRightSidebarToTab = (tab: 'module' | 'materials' | 'engineering' | 'mep' | 'decoration') => {
+    setHoveredRightRailItem(null);
+    if (tab !== 'module') {
+      if (activeCabinetId) setActiveCabinet(null);
+      if (activeArchElementId) setActiveArchElement(null);
+      if (activeWallId) setActiveWall(null);
+      if (activeAuxCountertopId) setActiveAuxCountertopId(null);
+    }
+    setRightTab(tab);
+    setIsRightSidebarCollapsed(false);
+  };
+
+  const expandRightSidebarToSection = (tab: 'materials' | 'engineering', accordionKey: string) => {
+    setHoveredRightRailItem(null);
+    if (activeCabinetId) setActiveCabinet(null);
+    if (activeArchElementId) setActiveArchElement(null);
+    if (activeWallId) setActiveWall(null);
+    if (activeAuxCountertopId) setActiveAuxCountertopId(null);
+    setRightTab(tab);
+    setIsRightSidebarCollapsed(false);
+    setOpenAccordions({
+      gola: false,
+      socle: false,
+      handles: false,
+      tapacantos: false,
+      assembly: false,
+      view: false,
+      islandBack: false,
+      roomFinishes: false,
+      globalDecoratives: false,
+      [accordionKey]: true,
+    });
+  };
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const exportMenuRef = React.useRef<HTMLDivElement>(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -544,13 +658,17 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
   const { currentUser, isAuthenticated: isLocalAuth, logAccess } = useAdminStore();
   const supabaseUser = useSupabaseAuthStore((state) => state.user);
+  const supabaseTenant = useSupabaseAuthStore((state) => state.tenant);
   const isAuthenticated = Boolean(isLocalAuth || supabaseUser);
-  const effectiveRole = currentUser?.role || supabaseUser?.role || 'designer';
-  const isFreeUser = effectiveRole === 'free_user';
-  const isSuperAdmin = Boolean(effectiveRole === 'superadmin');
-  const canAccessIndustrialOutputs = Boolean(
-    effectiveRole === 'superadmin' || effectiveRole === 'tenant_admin' || effectiveRole === 'operator'
-  );
+  const planAccess = resolveUserPlanAccess({ currentUser, supabaseUser });
+  const effectiveRole = planAccess.effectiveRole;
+  const isFreeUser = planAccess.isFreePlan;
+  const isSuperAdmin = planAccess.isSuperAdmin;
+  const canAccessIndustrialOutputs = planAccess.canDownloadPlansAndQr;
+  const isWhiteLabelUltra = planAccess.isWhiteLabelUltra;
+  const whiteLabelLogoUrl = supabaseTenant?.logo_url?.trim() || '';
+  const whiteLabelBrandName =
+    supabaseTenant?.name?.trim() || currentUser?.tenant_name?.trim() || currentUser?.full_name?.trim() || 'Mi Estudio';
 
   const userAvatarKey = currentUser?.id
     ? `arquify_avatar_${currentUser.id}`
@@ -1435,24 +1553,36 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         }}
       />
 
-      <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b lg:border lg:absolute lg:top-2 xl:top-2.5 2xl:top-3 lg:inset-x-2 xl:inset-x-2.5 2xl:inset-x-3 lg:rounded-2xl lg:px-2.5 xl:px-3 2xl:px-4 lg:py-1.5 2xl:py-2 backdrop-blur-xl z-30 transition-all shrink-0 ${
+      <nav className={`flex items-center justify-between px-3 sm:px-4 py-2 border-b lg:border lg:absolute lg:top-2 xl:top-2.5 2xl:top-3 lg:inset-x-2 xl:inset-x-2.5 2xl:inset-x-3 lg:rounded-2xl lg:px-2.5 xl:px-3 2xl:px-4 lg:py-1.5 2xl:py-2 backdrop-blur-2xl z-30 transition-all shrink-0 ${
         isLight
-          ? 'border-slate-200/85 bg-white/85 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
-          : 'border-white/10 bg-zinc-950/80 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+          ? 'border-white/85 bg-white/80 ring-1 ring-inset ring-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.08)]'
+          : 'border-white/15 bg-zinc-950/75 ring-1 ring-inset ring-white/10 shadow-[0_12px_34px_rgba(0,0,0,0.48)]'
       }`}>
         {/* Zona Izquierda: Identidad de marca + metadatos del proyecto + píldora de presupuesto */}
         <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-2 2xl:gap-3 shrink-0">
           <button 
             onClick={onNavigate} 
-            className={`p-1.5 rounded-xl transition-colors border cursor-pointer ${
-              isLight ? 'bg-slate-50/90 hover:bg-slate-100 border-slate-200/80 text-slate-500 hover:text-slate-800' : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
-            }`} 
+            className={`group p-1.5 rounded-xl transition-all border cursor-pointer ${getLiquidGlassHoverSurfaceClass(isLight)}`} 
             title="Volver al Inicio"
           >
-            <ArrowLeft size={14} strokeWidth={1.75} />
+            <ArrowLeft size={14} strokeWidth={1.75} className="transition-colors group-hover:text-orange-500" />
           </button>
 
-          <span className="font-bellota text-lg 2xl:text-xl font-bold lowercase text-orange-500 tracking-tight select-none leading-none">arquify</span>
+          {isWhiteLabelUltra ? (
+            whiteLabelLogoUrl ? (
+              <img
+                src={whiteLabelLogoUrl}
+                alt={whiteLabelBrandName}
+                className="h-6 max-w-[120px] object-contain select-none"
+              />
+            ) : (
+              <span className="text-sm 2xl:text-base font-extrabold tracking-tight text-orange-500 select-none leading-none max-w-[140px] truncate">
+                {whiteLabelBrandName}
+              </span>
+            )
+          ) : (
+            <span className="font-bellota text-lg 2xl:text-xl font-bold lowercase text-orange-500 tracking-tight select-none leading-none">arquify</span>
+          )}
 
           <div className={`hidden md:block h-5 2xl:h-6 w-px ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
 
@@ -1463,8 +1593,10 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               if (activeArchElementId) setActiveArchElement(null);
               setRoomPlannerOpen(true);
             }}
-            className={`hidden md:flex flex-col text-left px-1.5 2xl:px-2 py-0.5 rounded-xl transition-colors cursor-pointer ${
-              isLight ? 'hover:bg-slate-100/80' : 'hover:bg-white/5'
+            className={`hidden md:flex flex-col text-left px-2 2xl:px-2.5 py-0.5 rounded-xl border border-transparent transition-all cursor-pointer ${
+              isLight
+                ? 'hover:bg-white/92 hover:border-white hover:shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                : 'hover:bg-white/[0.11] hover:border-white/20 hover:shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_1px_rgba(255,255,255,0.18)]'
             }`}
             title="Editar forma y dimensiones de la habitación"
           >
@@ -1482,22 +1614,20 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
           {/* Badge de Precio / Costo en Vivo (Editable desde Backoffice: none | cost | sale) */}
           {livePriceQuote && (
-            <button
-              type="button"
-              onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
-              className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-full border text-[10.5px] 2xl:text-[11px] font-semibold transition-all cursor-pointer select-none animate-in fade-in duration-150 ${
+            <div
+              className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-full border text-[10.5px] 2xl:text-[11px] font-semibold select-none animate-in fade-in duration-150 ${
                 livePriceQuote.mode === 'cost'
                   ? isLight
-                    ? 'bg-amber-50/90 hover:bg-amber-100/80 border-amber-200/90 text-amber-800'
-                    : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-300'
+                    ? 'bg-amber-50/90 border-amber-200/90 text-amber-800'
+                    : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
                   : isLight
-                  ? 'bg-emerald-50/95 hover:bg-emerald-100/80 border-emerald-200/90 text-emerald-700'
-                  : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-300'
+                  ? 'bg-emerald-50/95 border-emerald-200/90 text-emerald-700'
+                  : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
               }`}
               title={
                 livePriceQuote.mode === 'cost'
-                  ? 'Costo industrial en vivo (Click para abrir Backoffice)'
-                  : `Valor de venta al cliente en vivo (+${liveSaleMarginPercent}% margen • Click para abrir Backoffice)`
+                  ? 'Costo industrial en vivo (Configurable desde Backoffice)'
+                  : 'Valor de venta al cliente en vivo (Configurable desde Backoffice)'
               }
             >
               {livePriceQuote.mode === 'cost' ? (
@@ -1517,7 +1647,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   <span className="font-semibold tabular-nums">{livePriceQuote.formatted}</span>
                 </>
               )}
-            </button>
+            </div>
           )}
         </div>
 
@@ -1586,32 +1716,65 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
         {/* Zona Central: Selector segmentado compacto (2D | 3D | Ver en AR) + Undo/Redo discreto */}
         <div className="hidden lg:flex items-center gap-1.5 2xl:gap-2">
-          <div className={`flex items-center p-0.5 2xl:p-1 rounded-xl border ${
-            isLight ? 'bg-slate-100/90 border-slate-200/70' : 'bg-white/5 border-white/10'
-          }`}>
+          <div
+            onMouseLeave={() => setHoveredTopViewId(null)}
+            className={`flex items-center gap-0.5 p-0.5 2xl:p-1 rounded-xl border ${
+              isLight ? 'bg-slate-100/80 border-slate-200/75' : 'bg-white/[0.05] border-white/12'
+            }`}
+          >
             <button
               onClick={() => setViewMode('2d')}
-              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
+              onMouseEnter={() => setHoveredTopViewId('2d')}
+              className={`relative px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === '2d'
                   ? isLight
-                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-white font-semibold shadow-xs'
-                  : isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-white font-semibold'
+                  : isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
               }`}
             >
-              2D
+              {viewMode === '2d' && (
+                <motion.span
+                  layoutId="top-view-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.14] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {hoveredTopViewId === '2d' && viewMode !== '2d' && (
+                <LiquidGlassPill layoutId="top-view-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+              )}
+              <span className="relative z-10">2D</span>
             </button>
             <button
               onClick={() => setViewMode('3d')}
-              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
+              onMouseEnter={() => setHoveredTopViewId('3d')}
+              className={`relative px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === '3d'
                   ? isLight
-                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-white font-semibold shadow-xs'
-                  : isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-white font-semibold'
+                  : isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
               }`}
             >
-              3D
+              {viewMode === '3d' && (
+                <motion.span
+                  layoutId="top-view-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.14] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {hoveredTopViewId === '3d' && viewMode !== '3d' && (
+                <LiquidGlassPill layoutId="top-view-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+              )}
+              <span className="relative z-10">3D</span>
             </button>
             <button
               onClick={() => {
@@ -1619,50 +1782,72 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeArchElementId) setActiveArchElement(null);
                 setIsArModalOpen(true);
               }}
-              className={`px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
+              onMouseEnter={() => setHoveredTopViewId('ar')}
+              className={`relative px-2.5 2xl:px-3 py-1 rounded-lg text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
                 isArModalOpen
                   ? isLight
-                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
-                  : isLight ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'
+                    ? 'text-orange-600 font-semibold'
+                    : 'text-orange-400 font-semibold'
+                  : isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
               }`}
               title="Generar código QR para ver este proyecto en Realidad Aumentada (escala 1:1)"
             >
-              <span>Ver en AR</span>
+              {isArModalOpen && (
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 rounded-lg border ${
+                    isLight
+                      ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                      : 'bg-orange-500/20 border-orange-400/45 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+                  }`}
+                />
+              )}
+              {hoveredTopViewId === 'ar' && (
+                <LiquidGlassPill layoutId="top-view-hover-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+              )}
+              <span className="relative z-10">Ver en AR</span>
             </button>
           </div>
 
           {/* Deshacer / Rehacer discretos */}
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-0.5" onMouseLeave={() => setHoveredTopHistoryId(null)}>
             <button
               onClick={undo}
               disabled={!canUndo()}
-              className={`p-1.5 rounded-lg transition-all ${
+              onMouseEnter={() => canUndo() && setHoveredTopHistoryId('undo')}
+              className={`relative p-1.5 rounded-xl transition-colors ${
                 canUndo()
                   ? isLight
-                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/90 cursor-pointer active:scale-95'
-                    : 'text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer active:scale-95'
+                    ? 'text-slate-500 hover:text-orange-600 cursor-pointer active:scale-95'
+                    : 'text-slate-300 hover:text-orange-400 cursor-pointer active:scale-95'
                   : 'opacity-25 cursor-not-allowed text-slate-400'
               }`}
               title={canUndo() ? 'Deshacer (Ctrl+Z)' : 'Sin acciones para deshacer'}
               aria-label="Deshacer"
             >
-              <Undo2 size={14} strokeWidth={1.75} />
+              {hoveredTopHistoryId === 'undo' && canUndo() && (
+                <LiquidGlassPill layoutId="top-history-glass-pill" isLight={isLight} roundedClass="rounded-xl" />
+              )}
+              <Undo2 size={14} strokeWidth={1.75} className="relative z-10" />
             </button>
             <button
               onClick={redo}
               disabled={!canRedo()}
-              className={`p-1.5 rounded-lg transition-all ${
+              onMouseEnter={() => canRedo() && setHoveredTopHistoryId('redo')}
+              className={`relative p-1.5 rounded-xl transition-colors ${
                 canRedo()
                   ? isLight
-                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/90 cursor-pointer active:scale-95'
-                    : 'text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer active:scale-95'
+                    ? 'text-slate-500 hover:text-orange-600 cursor-pointer active:scale-95'
+                    : 'text-slate-300 hover:text-orange-400 cursor-pointer active:scale-95'
                   : 'opacity-25 cursor-not-allowed text-slate-400'
               }`}
               title={canRedo() ? 'Rehacer (Ctrl+Y / Ctrl+Shift+Z)' : 'Sin acciones para rehacer'}
               aria-label="Rehacer"
             >
-              <Redo2 size={14} strokeWidth={1.75} />
+              {hoveredTopHistoryId === 'redo' && canRedo() && (
+                <LiquidGlassPill layoutId="top-history-glass-pill" isLight={isLight} roundedClass="rounded-xl" />
+              )}
+              <Redo2 size={14} strokeWidth={1.75} className="relative z-10" />
             </button>
           </div>
         </div>
@@ -1671,7 +1856,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         <div className="hidden lg:flex items-center gap-1.5 2xl:gap-2">
           {/* Módulo unificado AI PRO */}
           <div className={`relative ${isLight ? 'arquify-ai-pro-shell' : 'arquify-ai-pro-shell-dark'}`}>
-            <span className={`pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[8px] font-bold tracking-wider uppercase flex items-center gap-0.5 border whitespace-nowrap ${
+            <span className={`pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[8px] font-bold tracking-wider uppercase flex items-center gap-0.5 border whitespace-nowrap z-20 ${
               isLight
                 ? 'bg-white border-orange-200/90 text-orange-600 shadow-2xs'
                 : 'bg-zinc-900 border-orange-500/40 text-orange-400'
@@ -1679,12 +1864,16 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               <Sparkles size={8} className="text-orange-500" />
               <span>AI PRO</span>
             </span>
-            <div className={`flex items-center gap-0.5 2xl:gap-1 px-1.5 2xl:px-2 py-0.5 2xl:py-1 rounded-[11px] ${
-              isLight ? 'bg-white/95' : 'bg-zinc-950/95'
-            }`}>
+            <div
+              onMouseLeave={() => setHoveredTopAiId(null)}
+              className={`flex items-center gap-0.5 2xl:gap-1 px-1 2xl:px-1.5 py-0.5 rounded-[11px] ${
+                isLight ? 'bg-white/95' : 'bg-zinc-950/95'
+              }`}
+            >
               {/* Toggle Render AI */}
               <button
                 type="button"
+                onMouseEnter={() => setHoveredTopAiId('render')}
                 onClick={() => {
                   if (activeCabinetId) setActiveCabinet(null);
                   if (activeArchElementId) setActiveArchElement(null);
@@ -1694,13 +1883,16 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     openRenderOrPromptSave();
                   }
                 }}
-                className={`flex items-center gap-1 2xl:gap-1.5 px-1 2xl:px-1.5 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                className={`relative flex items-center gap-1 2xl:gap-1.5 px-1.5 2xl:px-2 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isLight ? 'text-slate-700 hover:text-slate-950' : 'text-slate-200 hover:text-white'
                 }`}
                 title="Generar render fotorrealista con IA"
               >
-                <span>Render AI</span>
-                <span className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                {hoveredTopAiId === 'render' && (
+                  <LiquidGlassPill layoutId="top-ai-glass-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+                )}
+                <span className="relative z-10">Render AI</span>
+                <span className={`relative z-10 inline-flex h-4 w-7 items-center rounded-full transition-colors ${
                   isNanoBananaModalOpen
                     ? 'bg-orange-500'
                     : isLight ? 'bg-orange-200/80' : 'bg-orange-500/25'
@@ -1716,8 +1908,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               {/* Toggle Ettore AI */}
               <button
                 type="button"
+                onMouseEnter={() => setHoveredTopAiId('ettore')}
                 onClick={() => setIsAiChatOpen((prev) => !prev)}
-                className={`flex items-center gap-1 2xl:gap-1.5 px-1 2xl:px-1.5 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                className={`relative flex items-center gap-1 2xl:gap-1.5 px-1.5 2xl:px-2 py-0.5 rounded-lg text-[10.5px] 2xl:text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isLight ? 'text-slate-700 hover:text-slate-950' : 'text-slate-200 hover:text-white'
                 }`}
                 title={
@@ -1726,9 +1919,12 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     : 'Abrir chat con Ettore (Diseñador IA)'
                 }
               >
-                {isFreeUser && <Lock size={11} className="text-amber-500 shrink-0" />}
-                <span>Ettore AI</span>
-                <span className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                {hoveredTopAiId === 'ettore' && (
+                  <LiquidGlassPill layoutId="top-ai-glass-pill" isLight={isLight} variant="subtle" roundedClass="rounded-lg" />
+                )}
+                {isFreeUser && <Lock size={11} className="relative z-10 text-amber-500 shrink-0" />}
+                <span className="relative z-10">Ettore AI</span>
+                <span className={`relative z-10 inline-flex h-4 w-7 items-center rounded-full transition-colors ${
                   isAiChatOpen
                     ? 'bg-purple-500'
                     : isLight ? 'bg-purple-200/80' : 'bg-purple-500/25'
@@ -1745,35 +1941,46 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           <div className="relative" ref={exportMenuRef}>
             <button
               onClick={() => setIsExportMenuOpen(!isExportMenuOpen)}
-              className={`flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-xl border text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+              className={`group flex items-center gap-1 2xl:gap-1.5 px-2.5 2xl:px-3 py-1 2xl:py-1.5 rounded-xl border text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                 isExportMenuOpen
-                  ? isLight ? 'bg-slate-100 border-slate-300 text-slate-900' : 'bg-white/15 border-white/25 text-white'
-                  : isLight
-                    ? 'bg-white/95 hover:bg-slate-50 border-slate-200/90 text-slate-700'
-                    : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
+                  ? isLight
+                    ? 'bg-white/95 border-orange-300/80 text-slate-950 shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                    : 'bg-white/[0.14] border-orange-500/50 text-white shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  : getLiquidGlassHoverSurfaceClass(isLight)
               }`}
               title="Opciones de cotización comercial, B2B, planos y OpenBIM"
             >
               <span>Exportar / Cotizar</span>
-              <ChevronDown size={13} strokeWidth={1.75} className={`text-slate-400 transition-transform duration-200 ${isExportMenuOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown size={13} strokeWidth={1.75} className={`transition-all duration-200 ${isExportMenuOpen ? 'rotate-180 text-orange-500' : 'text-slate-400 group-hover:text-orange-500'}`} />
             </button>
 
             {isExportMenuOpen && (
-              <div className={`absolute right-0 mt-2 w-64 rounded-2xl border shadow-[0_12px_32px_rgba(15,23,42,0.12)] backdrop-blur-xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in duration-150 ${
-                isLight ? 'bg-white/95 border-slate-200/90 text-slate-800' : 'bg-zinc-900/95 border-white/15 text-slate-200'
-              }`}>
+              <div
+                onMouseLeave={() => setHoveredExportItemId(null)}
+                className={`absolute right-0 mt-2 w-64 rounded-2xl border backdrop-blur-2xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in duration-150 ${
+                  isLight
+                    ? 'bg-white/86 border-white/90 text-slate-800 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.14)]'
+                    : 'bg-zinc-950/84 border-white/15 text-slate-200 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.58)]'
+                }`}
+              >
                 {/* Cotización PDF Comercial */}
                 <button
+                  onMouseEnter={() => setHoveredExportItemId('pdf')}
                   onClick={() => {
                     setIsExportMenuOpen(false);
                     handleDirectCommercialPdfDownload();
                   }}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-orange-500/10 hover:text-orange-700' : 'hover:bg-white/10 hover:text-orange-400'
+                  className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                    hoveredExportItemId === 'pdf'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : ''
                   }`}
                 >
-                  <Download size={15} strokeWidth={1.75} className="text-orange-500 shrink-0" />
-                  <div className="flex flex-col">
+                  {hoveredExportItemId === 'pdf' && (
+                    <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <Download size={15} strokeWidth={1.75} className="relative z-10 text-orange-500 shrink-0" />
+                  <div className="relative z-10 flex flex-col">
                     <span className="font-semibold">Cotización PDF Comercial</span>
                     <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Ficha con renders 3D y presupuesto cliente</span>
                   </div>
@@ -1782,16 +1989,22 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 {/* Cotización B2B */}
                 {canAccessIndustrialOutputs && (
                   <button
+                    onMouseEnter={() => setHoveredExportItemId('b2b')}
                     onClick={() => {
                       setIsExportMenuOpen(false);
                       setIsB2BQuoteOpen(true);
                     }}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                      isLight ? 'hover:bg-orange-500/10 hover:text-orange-700' : 'hover:bg-white/10 hover:text-amber-400'
+                    className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                      hoveredExportItemId === 'b2b'
+                        ? isLight ? 'text-slate-950' : 'text-white'
+                        : ''
                     }`}
                   >
-                    <DollarSign size={15} strokeWidth={1.75} className="text-emerald-600 shrink-0" />
-                    <div className="flex flex-col">
+                    {hoveredExportItemId === 'b2b' && (
+                      <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                    )}
+                    <DollarSign size={15} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${hoveredExportItemId === 'b2b' ? 'text-orange-500' : 'text-emerald-600'}`} />
+                    <div className="relative z-10 flex flex-col">
                       <span className="font-semibold">Cotización B2B Fábrica</span>
                       <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Margen industrial vs PVP sugerido</span>
                     </div>
@@ -1801,16 +2014,22 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 {/* Exportar 3D / BIM */}
                 {canAccessIndustrialOutputs && (
                   <button
+                    onMouseEnter={() => setHoveredExportItemId('bim')}
                     onClick={() => {
                       setIsExportMenuOpen(false);
                       setIsBimModalOpen(true);
                     }}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                      isLight ? 'hover:bg-slate-100 hover:text-slate-900' : 'hover:bg-white/10 hover:text-indigo-400'
+                    className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                      hoveredExportItemId === 'bim'
+                        ? isLight ? 'text-slate-950' : 'text-white'
+                        : ''
                     }`}
                   >
-                    <Box size={15} strokeWidth={1.75} className="text-slate-500 shrink-0" />
-                    <div className="flex flex-col">
+                    {hoveredExportItemId === 'bim' && (
+                      <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                    )}
+                    <Box size={15} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${hoveredExportItemId === 'bim' ? 'text-orange-500' : 'text-slate-500'}`} />
+                    <div className="relative z-10 flex flex-col">
                       <span className="font-semibold">Exportar 3D / BIM</span>
                       <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>.OBJ, .IFC, .DXF para Revit y SketchUp</span>
                     </div>
@@ -1820,34 +2039,48 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 {/* Planos y Despiece CAD/CAM */}
                 {canAccessIndustrialOutputs && (
                   <button
+                    onMouseEnter={() => setHoveredExportItemId('cad')}
                     onClick={() => {
                       setIsExportMenuOpen(false);
                       globalState.setIsPrinting(true);
                     }}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
-                      isLight ? 'hover:bg-orange-500/10 hover:text-orange-700' : 'hover:bg-white/10 hover:text-orange-400'
+                    className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                      hoveredExportItemId === 'cad'
+                        ? isLight ? 'text-slate-950' : 'text-white'
+                        : ''
                     }`}
                   >
-                    <FileText size={15} strokeWidth={1.75} className="text-orange-500 shrink-0" />
-                    <div className="flex flex-col">
+                    {hoveredExportItemId === 'cad' && (
+                      <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                    )}
+                    <FileText size={15} strokeWidth={1.75} className="relative z-10 text-orange-500 shrink-0" />
+                    <div className="relative z-10 flex flex-col">
                       <span className="font-semibold">Planos y Despiece (CAD)</span>
                       <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Láminas técnicas 2D y etiquetas</span>
                     </div>
                   </button>
                 )}
 
+                <div className={`my-0.5 border-t ${isLight ? 'border-slate-200/70' : 'border-white/10'}`} />
+
                 {/* Backoffice y Modo Cliente */}
                 <button
+                  onMouseEnter={() => setHoveredExportItemId('backoffice')}
                   onClick={() => {
                     setIsExportMenuOpen(false);
                     setIsBackofficeOpen(true);
                   }}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer border-t mt-0.5 pt-2 ${
-                    isLight ? 'border-slate-100 hover:bg-slate-100 hover:text-slate-900' : 'border-white/5 hover:bg-white/10 hover:text-orange-400'
+                  className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
+                    hoveredExportItemId === 'backoffice'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : ''
                   }`}
                 >
-                  <Sliders size={15} strokeWidth={1.75} className="text-slate-500 shrink-0" />
-                  <div className="flex flex-col">
+                  {hoveredExportItemId === 'backoffice' && (
+                    <LiquidGlassPill layoutId="top-export-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <Sliders size={15} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${hoveredExportItemId === 'backoffice' ? 'text-orange-500' : 'text-slate-500'}`} />
+                  <div className="relative z-10 flex flex-col">
                     <span className="font-semibold">Backoffice & Modo Cliente</span>
                     <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Ajustar margen de venta y proyectos</span>
                   </div>
@@ -1876,9 +2109,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs font-bold transition-all cursor-pointer overflow-hidden ${
                 isUserMenuOpen
                   ? 'border-orange-400 ring-2 ring-orange-500/20'
-                  : isLight
-                    ? 'bg-slate-100 hover:bg-slate-200/80 border-slate-200/90 text-slate-700'
-                    : 'bg-zinc-800 hover:bg-zinc-700 border-white/15 text-slate-200'
+                  : getLiquidGlassHoverSurfaceClass(isLight)
               }`}
               title="Opciones de vista, tema y cuenta"
               aria-label="Menú de usuario y utilidades"
@@ -1900,11 +2131,16 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </button>
 
             {isUserMenuOpen && (
-              <div className={`absolute right-0 mt-2 w-56 rounded-2xl border shadow-[0_12px_32px_rgba(15,23,42,0.12)] backdrop-blur-xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in duration-150 ${
-                isLight ? 'bg-white/95 border-slate-200/90 text-slate-700' : 'bg-zinc-900/95 border-white/15 text-slate-200'
-              }`}>
+              <div
+                onMouseLeave={() => setHoveredUserMenuItemId(null)}
+                className={`absolute right-0 mt-2 w-56 rounded-2xl border backdrop-blur-2xl p-1.5 z-50 flex flex-col gap-0.5 animate-in fade-in duration-150 ${
+                  isLight
+                    ? 'bg-white/86 border-white/90 text-slate-700 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.14)]'
+                    : 'bg-zinc-950/84 border-white/15 text-slate-200 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.58)]'
+                }`}
+              >
                 {(currentUser?.full_name || currentUser?.email || supabaseUser?.email) && (
-                  <div className={`px-3 py-2 border-b mb-0.5 ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
+                  <div className={`px-3 py-2 border-b mb-0.5 ${isLight ? 'border-slate-200/70' : 'border-white/10'}`}>
                     <div className={`text-xs font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                       {currentUser?.full_name || currentUser?.email || supabaseUser?.email}
                     </div>
@@ -1914,65 +2150,93 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('theme')}
                   onClick={() => { toggleTheme(); setIsUserMenuOpen(false); }}
-                  className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/10 text-slate-200'
+                  className={`relative flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    hoveredUserMenuItemId === 'theme'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : isLight ? 'text-slate-700' : 'text-slate-200'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    {theme === 'dark' ? <Sun size={14} strokeWidth={1.75} className="text-amber-500" /> : <Moon size={14} strokeWidth={1.75} className="text-slate-500" />}
+                  {hoveredUserMenuItemId === 'theme' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <span className="relative z-10 flex items-center gap-2">
+                    {theme === 'dark' ? <Sun size={14} strokeWidth={1.75} className="text-amber-500" /> : <Moon size={14} strokeWidth={1.75} className={`transition-colors ${hoveredUserMenuItemId === 'theme' ? 'text-orange-500' : 'text-slate-500'}`} />}
                     <span>{theme === 'dark' ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}</span>
                   </span>
                 </button>
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('left-panel')}
                   onClick={() => { setIsLeftSidebarCollapsed(!isLeftSidebarCollapsed); setIsUserMenuOpen(false); }}
-                  className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/10 text-slate-200'
+                  className={`relative flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    hoveredUserMenuItemId === 'left-panel'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : isLight ? 'text-slate-700' : 'text-slate-200'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    <PanelLeft size={14} strokeWidth={1.75} className="text-slate-400" />
+                  {hoveredUserMenuItemId === 'left-panel' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <span className="relative z-10 flex items-center gap-2">
+                    <PanelLeft size={14} strokeWidth={1.75} className={`transition-colors ${hoveredUserMenuItemId === 'left-panel' ? 'text-orange-500' : 'text-slate-400'}`} />
                     <span>{isLeftSidebarCollapsed ? 'Mostrar Catálogo' : 'Ocultar Catálogo'}</span>
                   </span>
                 </button>
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('right-panel')}
                   onClick={() => { setIsRightSidebarCollapsed(!isRightSidebarCollapsed); setIsUserMenuOpen(false); }}
-                  className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/10 text-slate-200'
+                  className={`relative flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    hoveredUserMenuItemId === 'right-panel'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : isLight ? 'text-slate-700' : 'text-slate-200'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    <PanelRight size={14} strokeWidth={1.75} className="text-slate-400" />
+                  {hoveredUserMenuItemId === 'right-panel' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <span className="relative z-10 flex items-center gap-2">
+                    <PanelRight size={14} strokeWidth={1.75} className={`transition-colors ${hoveredUserMenuItemId === 'right-panel' ? 'text-orange-500' : 'text-slate-400'}`} />
                     <span>{isRightSidebarCollapsed ? 'Mostrar Inspector' : 'Ocultar Inspector'}</span>
                   </span>
                 </button>
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('backoffice')}
                   onClick={() => { setIsBackofficeOpen(true); setIsUserMenuOpen(false); }}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/10 text-slate-200'
+                  className={`relative flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    hoveredUserMenuItemId === 'backoffice'
+                      ? isLight ? 'text-slate-950' : 'text-white'
+                      : isLight ? 'text-slate-700' : 'text-slate-200'
                   }`}
                 >
-                  <Sliders size={14} strokeWidth={1.75} className="text-slate-400" />
-                  <span>Backoffice & Precios</span>
+                  {hoveredUserMenuItemId === 'backoffice' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} />
+                  )}
+                  <Sliders size={14} strokeWidth={1.75} className={`relative z-10 transition-colors ${hoveredUserMenuItemId === 'backoffice' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10">Backoffice & Precios</span>
                 </button>
 
-                <div className={`my-0.5 border-t ${isLight ? 'border-slate-100' : 'border-white/10'}`} />
+                <div className={`my-0.5 border-t ${isLight ? 'border-slate-200/70' : 'border-white/10'}`} />
 
                 <button
                   type="button"
+                  onMouseEnter={() => setHoveredUserMenuItemId('reset')}
                   onClick={() => { setIsResetModalOpen(true); setIsUserMenuOpen(false); }}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    isLight ? 'text-rose-600 hover:bg-rose-50' : 'text-rose-400 hover:bg-rose-500/15'
+                  className={`relative flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    isLight ? 'text-rose-600' : 'text-rose-400'
                   }`}
                 >
-                  <RotateCcw size={14} strokeWidth={1.75} />
-                  <span>Partir de Cero</span>
+                  {hoveredUserMenuItemId === 'reset' && (
+                    <LiquidGlassPill layoutId="top-user-menu-glass-pill" isLight={isLight} variant="danger" />
+                  )}
+                  <RotateCcw size={14} strokeWidth={1.75} className="relative z-10" />
+                  <span className="relative z-10">Partir de Cero</span>
                 </button>
               </div>
             )}
@@ -2121,8 +2385,317 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
       )}
 
       <main className="flex flex-col lg:block flex-1 overflow-hidden relative">
-         {/* Menú Lateral Izquierdo (Flotante modular en Desktop, panel limpio en Móvil) */}
-         <div className={`${isLeftSidebarCollapsed ? 'hidden' : ((activeMobileTab === 'catalog' || activeMobileTab === 'scene') ? 'flex' : 'hidden lg:flex')} flex-col gap-2 2xl:gap-2.5 z-20 order-3 lg:order-none flex-1 lg:flex-none w-full lg:w-[210px] xl:w-[224px] 2xl:w-[260px] min-h-0 h-auto lg:h-auto lg:absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:bottom-2 xl:bottom-2.5 2xl:bottom-3 lg:left-2 xl:left-2.5 2xl:left-3 lg:pointer-events-none border-t lg:border-0 ${isLight ? 'bg-white lg:bg-transparent border-slate-200' : 'bg-zinc-900 lg:bg-transparent border-white/10'}`}>
+         {/* Menú Lateral Izquierdo (Flotante Liquid Glass dinámico en Desktop, panel limpio en Móvil) */}
+         <AnimatePresence>
+           {isLeftSidebarCollapsed && (
+             <motion.div
+               key="left-sidebar-capsule"
+               initial={{ opacity: 0, x: -16, scale: 0.94 }}
+               animate={{ opacity: 1, x: 0, scale: 1 }}
+               exit={{ opacity: 0, x: -12, scale: 0.94 }}
+               transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+               onMouseLeave={() => setHoveredRailItem(null)}
+               className={`hidden lg:flex flex-col items-center gap-1 py-2 px-1.5 z-20 absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:left-2 xl:left-2.5 2xl:left-3 w-[56px] max-h-[calc(100%-82px)] rounded-full border backdrop-blur-2xl pointer-events-auto select-none ${
+                 isLight
+                   ? 'bg-white/78 border-white/80 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.12)]'
+                   : 'bg-zinc-950/72 border-white/15 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.55)]'
+               }`}
+             >
+               {/* Cabecera de cápsula: Insignia de marca + botón circular flotante expandir (>) */}
+               <div className="relative flex items-center justify-center w-full pb-1">
+                 <button
+                   type="button"
+                   onClick={() => setIsLeftSidebarCollapsed(false)}
+                   onMouseEnter={(e) => {
+                     const rect = e.currentTarget.getBoundingClientRect();
+                     setHoveredRailItem({
+                       id: 'rail-brand',
+                       label: 'Expandir Catálogo',
+                       top: rect.top + rect.height / 2,
+                       left: rect.right + 14,
+                     });
+                   }}
+                   className="w-9 h-9 rounded-full bg-gradient-to-br from-orange-500 to-orange-600 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(249,115,22,0.38)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                   aria-label="Expandir Catálogo de Módulos"
+                 >
+                   <Box size={16} strokeWidth={2} />
+                 </button>
+                 <button
+                   type="button"
+                   onClick={() => setIsLeftSidebarCollapsed(false)}
+                   onMouseEnter={(e) => {
+                     const rect = e.currentTarget.getBoundingClientRect();
+                     setHoveredRailItem({
+                       id: 'rail-expand',
+                       label: 'Expandir menú',
+                       top: rect.top + rect.height / 2,
+                       left: rect.right + 10,
+                     });
+                   }}
+                   className={`absolute -right-3.5 top-1.5 w-6 h-6 rounded-full border flex items-center justify-center shadow-md transition-transform hover:scale-110 active:scale-95 cursor-pointer ${
+                     isLight
+                       ? 'bg-white border-slate-200/90 text-slate-700 hover:text-orange-600'
+                       : 'bg-zinc-100 border-white/80 text-zinc-900 hover:text-orange-600'
+                   }`}
+                   aria-label="Expandir menú lateral"
+                 >
+                   <ChevronRight size={13} strokeWidth={2.25} />
+                 </button>
+               </div>
+
+               {/* Íconos principales y categorías dentro de la cápsula */}
+               <div className="flex flex-col items-center gap-0.5 w-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                 {[
+                   {
+                     id: 'rail-search',
+                     label: 'Buscar módulo',
+                     icon: <Search size={15} strokeWidth={1.85} />,
+                     active: false,
+                     hasDot: false,
+                     badge: undefined as number | undefined,
+                     onClick: expandSidebarToSearch,
+                   },
+                   {
+                     id: 'rail-modules',
+                     label: 'Catálogo de Módulos',
+                     icon: <LayoutGrid size={15} strokeWidth={1.85} />,
+                     active: leftTab === 'modules',
+                     hasDot: false,
+                     badge: undefined as number | undefined,
+                     onClick: () => {
+                       setLeftTab('modules');
+                       setIsLeftSidebarCollapsed(false);
+                     },
+                   },
+                   {
+                     id: 'rail-scene',
+                     label: 'Muebles en Escena',
+                     icon: <ListOrdered size={15} strokeWidth={1.85} />,
+                     active: leftTab === 'placed',
+                     hasDot: false,
+                     badge: cabinets.length > 0 ? cabinets.length : undefined,
+                     onClick: () => {
+                       setLeftTab('placed');
+                       setIsLeftSidebarCollapsed(false);
+                     },
+                   },
+                 ].map((item) => {
+                   const isHovered = hoveredRailItem?.id === item.id;
+                   return (
+                     <button
+                       key={item.id}
+                       type="button"
+                       onClick={item.onClick}
+                       onMouseEnter={(e) => {
+                         const rect = e.currentTarget.getBoundingClientRect();
+                         setHoveredRailItem({
+                           id: item.id,
+                           label: item.label,
+                           badge: item.badge,
+                           top: rect.top + rect.height / 2,
+                           left: rect.right + 14,
+                         });
+                       }}
+                       className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                         item.active
+                           ? isLight
+                             ? 'text-orange-600'
+                             : 'text-orange-400'
+                           : isLight
+                             ? 'text-slate-600 hover:text-slate-900'
+                             : 'text-zinc-300 hover:text-white'
+                       }`}
+                       aria-label={item.label}
+                     >
+                       {item.active && (
+                         <span
+                           aria-hidden="true"
+                           className={`absolute inset-0.5 rounded-full border ${
+                             isLight
+                               ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                               : 'bg-white/12 border-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                           }`}
+                         />
+                       )}
+                       {isHovered && (
+                         <motion.span
+                           layoutId="left-rail-glass-pill"
+                           transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                           className={`absolute inset-0.5 rounded-full border ${
+                             isLight
+                               ? 'bg-slate-900/[0.07] border-slate-300/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                               : 'bg-white/[0.14] border-white/25 shadow-[inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                           }`}
+                         />
+                       )}
+                       <span className="relative z-10 flex items-center justify-center">{item.icon}</span>
+                       {item.badge !== undefined && (
+                         <span className="absolute top-1 right-1 z-20 min-w-[15px] h-[15px] px-1 rounded-full bg-orange-500 text-white text-[9px] font-bold tabular-nums flex items-center justify-center shadow-xs">
+                           {item.badge}
+                         </span>
+                       )}
+                     </button>
+                   );
+                 })}
+
+                 <div className={`w-6 h-px my-1 shrink-0 ${isLight ? 'bg-slate-300/70' : 'bg-white/15'}`} />
+
+                 {[
+                   {
+                     id: 'bases',
+                     label: '1. Bases',
+                     badge: 14,
+                     icon: <ModuleMenuIcon kind="cat_bases" />,
+                     active: ['place_base_1_door', 'place_base_1_door_1_drawer', 'place_base_2_doors', 'place_base_sink_2_doors', 'place_base_cooktop_3_drawers', 'place_base_4_drawers', 'place_base_3_drawers_veggie', 'place_base_2_pot_drawers', 'place_base_2_drawers_1_pot', 'place_base_spice_rack', 'place_base_wine_rack', 'place_base_corner_blind', 'place_base_corner_l', 'place_base_peninsula_connector'].includes(toolMode),
+                   },
+                   {
+                     id: 'torres',
+                     label: '2. Torres & Despensas',
+                     badge: 10,
+                     icon: <ModuleMenuIcon kind="cat_torres" />,
+                     active: ['place_tall_1_door', 'place_tall_split_2_doors', 'place_tall_oven_micro', 'place_tall_inner_drawers', 'place_tall_microwave_niche', 'place_tall_open', 'place_tall_wine_rack', 'place_tall_2_doors', 'place_tall_terminal_shelves'].includes(toolMode),
+                   },
+                   {
+                     id: 'murales',
+                     label: '3. Murales & Aéreos',
+                     badge: 11,
+                     icon: <ModuleMenuIcon kind="cat_murales" />,
+                     active: ['place_wall_1_door', 'place_wall_2_doors', 'place_wall_lift_up', 'place_wall_lift_up_double', 'place_wall_microwave_niche', 'place_wall_open', 'place_wall_corner_blind', 'place_wall_wine_rack', 'place_wall_hood_new_flow', 'place_wall_door_shelf', 'place_wall_over_fridge'].includes(toolMode),
+                   },
+                   {
+                     id: 'isla',
+                     label: '4. Muebles Isla',
+                     badge: 8,
+                     icon: <ModuleMenuIcon kind="cat_isla" />,
+                     active: ['place_island', 'place_island_4_drawers', 'place_island_2_drawers_1_pot', 'place_island_1_door', 'place_island_2_doors', 'place_island_sink_2_doors', 'place_island_cooktop_3_drawers', 'place_island_wine_rack'].includes(toolMode),
+                   },
+                   {
+                     id: 'cubierta_auxiliar',
+                     label: '5. Cubiertas Auxiliares',
+                     badge: 2,
+                     icon: <ModuleMenuIcon kind="cat_cubierta_aux" />,
+                     active: Boolean(activeAuxCountertopId),
+                   },
+                   {
+                     id: 'arch',
+                     label: '6. Elementos Arquitectónicos',
+                     badge: 3,
+                     icon: <ModuleMenuIcon kind="cat_arch" />,
+                     active: ['place_arch_door', 'place_arch_window', 'place_arch_pillar'].includes(toolMode),
+                   },
+                   {
+                     id: 'deco',
+                     label: '7. Decoración',
+                     badge: 6,
+                     icon: <Sparkles size={14} strokeWidth={1.75} />,
+                     active: ['place_deco_stove', 'place_deco_fridge', 'place_deco_hood', 'place_deco_plant', 'place_deco_dishwasher', 'place_deco_barstool'].includes(toolMode),
+                   },
+                   {
+                     id: 'closets',
+                     label: 'Clósets & Roperos',
+                     badge: 7,
+                     icon: <ModuleMenuIcon kind="cat_closets" />,
+                     active: ['place_closet_hanger', 'place_closet_mixed', 'place_closet_shelves', 'place_closet_drawers', 'place_closet_2_doors', 'place_closet_walkin', 'place_closet_inner_drawers'].includes(toolMode),
+                   },
+                 ].map((cat) => {
+                   const isHovered = hoveredRailItem?.id === `rail-cat-${cat.id}`;
+                   const isOpenCat = Boolean(moduleAccordions[cat.id]);
+                   return (
+                     <button
+                       key={cat.id}
+                       type="button"
+                       onClick={() => expandSidebarToCategory(cat.id)}
+                       onMouseEnter={(e) => {
+                         const rect = e.currentTarget.getBoundingClientRect();
+                         setHoveredRailItem({
+                           id: `rail-cat-${cat.id}`,
+                           label: cat.label,
+                           badge: cat.badge,
+                           top: rect.top + rect.height / 2,
+                           left: rect.right + 14,
+                         });
+                       }}
+                       className={`relative w-10 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                         cat.active
+                           ? 'text-orange-500'
+                           : isOpenCat
+                             ? isLight
+                               ? 'text-slate-800'
+                               : 'text-white'
+                             : isLight
+                               ? 'text-slate-500 hover:text-slate-900'
+                               : 'text-zinc-400 hover:text-white'
+                       }`}
+                       aria-label={cat.label}
+                     >
+                       {cat.active && (
+                         <span
+                           aria-hidden="true"
+                           className={`absolute inset-0.5 rounded-full border ${
+                             isLight
+                               ? 'bg-orange-500/12 border-orange-400/50'
+                               : 'bg-orange-500/20 border-orange-400/45'
+                           }`}
+                         />
+                       )}
+                       {isHovered && (
+                         <motion.span
+                           layoutId="left-rail-glass-pill"
+                           transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                           className={`absolute inset-0.5 rounded-full border ${
+                             isLight
+                               ? 'bg-slate-900/[0.07] border-slate-300/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                               : 'bg-white/[0.14] border-white/25 shadow-[inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                           }`}
+                         />
+                       )}
+                       <span className="relative z-10 flex items-center justify-center">{cat.icon}</span>
+                       {cat.active && (
+                         <span className="absolute top-1.5 right-1.5 z-20 w-1.5 h-1.5 rounded-full bg-orange-500 shadow-[0_0_6px_rgba(249,115,22,0.8)]" />
+                       )}
+                     </button>
+                   );
+                 })}
+               </div>
+             </motion.div>
+           )}
+         </AnimatePresence>
+
+         {/* Tooltip Flotante Liquid Glass para el Rail Colapsado (Desktop) */}
+         <AnimatePresence>
+           {isLeftSidebarCollapsed && hoveredRailItem && (
+             <motion.div
+               key="left-rail-tooltip"
+               initial={{ opacity: 0, x: -6, scale: 0.96 }}
+               animate={{ opacity: 1, x: 0, scale: 1, top: hoveredRailItem.top }}
+               exit={{ opacity: 0, x: -4, scale: 0.96 }}
+               transition={{ type: 'spring', stiffness: 520, damping: 34, mass: 0.6 }}
+               style={{ left: hoveredRailItem.left, top: hoveredRailItem.top }}
+               className={`hidden lg:flex fixed -translate-y-1/2 z-40 pointer-events-none items-center gap-2 px-3 py-1.5 rounded-xl border backdrop-blur-2xl whitespace-nowrap text-xs font-medium ${
+                 isLight
+                   ? 'bg-white/88 border-white/90 text-slate-800 shadow-[0_10px_28px_rgba(15,23,42,0.14)] ring-1 ring-slate-200/70'
+                   : 'bg-zinc-900/86 border-white/15 text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.55)] ring-1 ring-inset ring-white/10'
+               }`}
+             >
+               <span>{hoveredRailItem.label}</span>
+               {hoveredRailItem.badge !== undefined && (
+                 <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums ${
+                   isLight ? 'bg-orange-500/12 text-orange-700' : 'bg-white/12 text-zinc-200'
+                 }`}>
+                   {hoveredRailItem.badge}
+                 </span>
+               )}
+             </motion.div>
+           )}
+         </AnimatePresence>
+
+         {/* Panel Expandido del Menú Lateral Izquierdo (Desktop Liquid Glass + Móvil limpio) */}
+         <motion.div
+           initial={false}
+           animate={{ opacity: isLeftSidebarCollapsed ? 0 : 1, x: isLeftSidebarCollapsed ? -14 : 0 }}
+           transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+           className={`${isLeftSidebarCollapsed ? 'hidden' : ((activeMobileTab === 'catalog' || activeMobileTab === 'scene') ? 'flex' : 'hidden lg:flex')} flex-col gap-2 2xl:gap-2.5 z-20 order-3 lg:order-none flex-1 lg:flex-none w-full lg:w-[214px] xl:w-[228px] 2xl:w-[264px] min-h-0 h-auto lg:h-auto lg:absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:bottom-2 xl:bottom-2.5 2xl:bottom-3 lg:left-2 xl:left-2.5 2xl:left-3 lg:pointer-events-none border-t lg:border-0 ${isLight ? 'bg-white lg:bg-transparent border-slate-200' : 'bg-zinc-900 lg:bg-transparent border-white/10'}`}
+         >
 
             {/* En móvil: Acceso a Dibujar Tramo Muro directo cuando se está en pestaña Catálogo */}
             {activeMobileTab === 'catalog' && (
@@ -2131,47 +2704,77 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               </div>
             )}
 
-            {/* Tarjeta Superior Separada: Selector segmentado Módulos / Escena (Desktop >= lg) */}
-            <div className={`hidden lg:flex items-center gap-1 p-1 rounded-2xl border backdrop-blur-xl pointer-events-auto shrink-0 transition-all ${
+            {/* Tarjeta Superior Separada: Selector segmentado Liquid Glass Módulos / Escena (Desktop >= lg) */}
+            <div className={`relative hidden lg:flex items-center gap-1 p-1 rounded-2xl border backdrop-blur-2xl pointer-events-auto shrink-0 transition-all ${
               isLight
-                ? 'bg-white/85 border-slate-200/85 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
-                : 'bg-zinc-950/80 border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+                ? 'bg-white/80 border-white/85 ring-1 ring-inset ring-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.08)]'
+                : 'bg-zinc-950/75 border-white/15 ring-1 ring-inset ring-white/10 shadow-[0_12px_34px_rgba(0,0,0,0.48)]'
             }`}>
-              <div className="grid grid-cols-2 flex-1 min-w-0">
+              <div className="grid grid-cols-2 flex-1 min-w-0 relative" onMouseLeave={() => setHoveredLeftTabId(null)}>
                 <button
                   onClick={() => setLeftTab('modules')}
-                  className={`flex items-center justify-center gap-1 2xl:gap-1.5 py-1.5 2xl:py-2 px-1.5 2xl:px-2 rounded-xl text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredLeftTabId('modules')}
+                  className={`relative flex items-center justify-center gap-1 2xl:gap-1.5 py-1.5 2xl:py-2 px-1.5 2xl:px-2 rounded-xl text-[11px] 2xl:text-xs font-medium transition-colors cursor-pointer ${
                     leftTab === 'modules'
                       ? isLight
-                        ? 'bg-white text-slate-900 font-semibold shadow-xs border border-slate-200/70'
-                        : 'bg-zinc-800 text-white font-semibold shadow-xs border border-white/10'
+                        ? 'text-slate-900 font-semibold'
+                        : 'text-white font-semibold'
                       : isLight
-                        ? 'text-slate-500 hover:text-slate-800'
+                        ? 'text-slate-500 hover:text-slate-900'
                         : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Box size={13} strokeWidth={1.75} className={`shrink-0 ${leftTab === 'modules' ? (isLight ? 'text-slate-800' : 'text-white') : 'text-slate-400'}`} />
-                  <span className="truncate">Módulos</span>
+                  {leftTab === 'modules' && (
+                    <motion.span
+                      layoutId="left-tab-active-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className={`absolute inset-0 rounded-xl border ${
+                        isLight
+                          ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                          : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  {hoveredLeftTabId === 'modules' && leftTab !== 'modules' && (
+                    <LiquidGlassPill layoutId="left-tab-hover-pill" isLight={isLight} variant="subtle" />
+                  )}
+                  <Box size={13} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${leftTab === 'modules' || hoveredLeftTabId === 'modules' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10 truncate">Módulos</span>
                 </button>
                 <button
                   onClick={() => setLeftTab('placed')}
-                  className={`flex items-center justify-center gap-1 2xl:gap-1.5 py-1.5 2xl:py-2 px-1.5 2xl:px-2 rounded-xl text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredLeftTabId('placed')}
+                  className={`relative flex items-center justify-center gap-1 2xl:gap-1.5 py-1.5 2xl:py-2 px-1.5 2xl:px-2 rounded-xl text-[11px] 2xl:text-xs font-medium transition-colors cursor-pointer ${
                     leftTab === 'placed'
                       ? isLight
-                        ? 'bg-white text-slate-900 font-semibold shadow-xs border border-slate-200/70'
-                        : 'bg-zinc-800 text-white font-semibold shadow-xs border border-white/10'
+                        ? 'text-slate-900 font-semibold'
+                        : 'text-white font-semibold'
                       : isLight
-                        ? 'text-slate-500 hover:text-slate-800'
+                        ? 'text-slate-500 hover:text-slate-900'
                         : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <ListOrdered size={13} strokeWidth={1.75} className={`shrink-0 ${leftTab === 'placed' ? (isLight ? 'text-slate-800' : 'text-white') : 'text-slate-400'}`} />
-                  <span className="truncate">Escena</span>
+                  {leftTab === 'placed' && (
+                    <motion.span
+                      layoutId="left-tab-active-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className={`absolute inset-0 rounded-xl border ${
+                        isLight
+                          ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                          : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  {hoveredLeftTabId === 'placed' && leftTab !== 'placed' && (
+                    <LiquidGlassPill layoutId="left-tab-hover-pill" isLight={isLight} variant="subtle" />
+                  )}
+                  <ListOrdered size={13} strokeWidth={1.75} className={`relative z-10 shrink-0 transition-colors ${leftTab === 'placed' || hoveredLeftTabId === 'placed' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10 truncate">Escena</span>
                   {cabinets.length > 0 && (
-                    <span className={`min-w-[16px] 2xl:min-w-[18px] h-[16px] 2xl:h-[18px] px-1 inline-flex items-center justify-center rounded-full text-[9.5px] 2xl:text-[10px] font-semibold tabular-nums shrink-0 ${
+                    <span className={`relative z-10 min-w-[16px] 2xl:min-w-[18px] h-[16px] 2xl:h-[18px] px-1 inline-flex items-center justify-center rounded-full text-[9.5px] 2xl:text-[10px] font-semibold tabular-nums shrink-0 ${
                       leftTab === 'placed'
-                        ? isLight ? 'bg-orange-500/15 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                        : isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
+                        ? isLight ? 'bg-orange-500/15 text-orange-700' : 'bg-orange-500/25 text-orange-300'
+                        : isLight ? 'bg-slate-200/80 text-slate-600' : 'bg-white/10 text-slate-300'
                     }`}>
                       {cabinets.length}
                     </span>
@@ -2181,32 +2784,36 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               <button
                 type="button"
                 onClick={() => setIsLeftSidebarCollapsed(true)}
-                className={`shrink-0 p-1.5 rounded-xl transition-colors cursor-pointer ${
+                className={`absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full border flex items-center justify-center shadow-md transition-transform hover:scale-110 active:scale-95 cursor-pointer z-20 ${
                   isLight
-                    ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100/90'
-                    : 'text-slate-500 hover:text-white hover:bg-white/10'
+                    ? 'bg-white border-slate-200/90 text-slate-600 hover:text-orange-600'
+                    : 'bg-zinc-100 border-white/80 text-zinc-900 hover:text-orange-600'
                 }`}
-                title="Ocultar Catálogo de Módulos"
-                aria-label="Ocultar Catálogo de Módulos"
+                title="Contraer a barra lateral compacta"
+                aria-label="Contraer Catálogo de Módulos"
               >
-                <ChevronLeft size={14} strokeWidth={1.75} />
+                <ChevronLeft size={13} strokeWidth={2.25} />
               </button>
             </div>
 
             {/* Tarjeta Principal Flotante: Catálogo de Módulos o Lista de Escena */}
-            <div className={`flex-1 lg:flex-initial min-h-0 flex flex-col lg:rounded-2xl lg:border lg:backdrop-blur-xl lg:pointer-events-auto overflow-hidden transition-all ${
+            <div className={`flex-1 lg:flex-initial min-h-0 flex flex-col lg:rounded-3xl lg:border lg:backdrop-blur-2xl lg:pointer-events-auto overflow-hidden transition-all ${
               isLight
-                ? 'lg:bg-white/85 lg:border-slate-200/85 lg:shadow-[0_8px_30px_rgba(15,23,42,0.06)]'
-                : 'lg:bg-zinc-950/80 lg:border-white/10 lg:shadow-[0_8px_30px_rgba(0,0,0,0.45)]'
+                ? 'lg:bg-white/80 lg:border-white/85 lg:ring-1 lg:ring-inset lg:ring-white/90 lg:shadow-[0_14px_38px_rgba(15,23,42,0.09)]'
+                : 'lg:bg-zinc-950/74 lg:border-white/15 lg:ring-1 lg:ring-inset lg:ring-white/10 lg:shadow-[0_16px_42px_rgba(0,0,0,0.5)]'
             }`}>
               <div
                 className={`p-3 lg:p-2.5 2xl:p-3.5 flex-1 lg:flex-initial lg:min-h-0 overflow-y-auto ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}
                 onScroll={() => setHoveredModulePreview(null)}
-                onMouseLeave={() => setHoveredModulePreview(null)}
+                onMouseLeave={() => {
+                  setHoveredModulePreview(null);
+                  setHoveredLeftCategoryId(null);
+                  setHoveredSceneItemId(null);
+                }}
               >
                  {leftTab === 'modules' ? (
                    <div className="flex flex-col gap-1.5 2xl:gap-2">
-                     <div className={`text-[10.5px] 2xl:text-[11px] font-semibold uppercase tracking-wider px-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                     <div className={`text-[10.5px] 2xl:text-[11px] font-semibold uppercase tracking-wider px-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                        Módulos
                      </div>
 
@@ -2214,14 +2821,15 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                      <div className="relative mb-0.5 2xl:mb-1">
                        <Search size={13} strokeWidth={1.75} className={`absolute left-2.5 2xl:left-3 top-1/2 -translate-y-1/2 ${isLight ? 'text-slate-400' : 'text-zinc-500'}`} />
                        <input
+                         ref={moduleSearchInputRef}
                          type="text"
                          value={moduleSearchQuery}
                          onChange={(e) => setModuleSearchQuery(e.target.value)}
                          placeholder="Buscar módulo..."
                          className={`w-full pl-8 pr-7 py-1.5 2xl:py-2 text-[11px] 2xl:text-xs rounded-xl border outline-none transition-all ${
                            isLight
-                             ? 'bg-white/90 border-slate-200/90 text-slate-700 placeholder-slate-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-500/10'
-                             : 'bg-zinc-900/70 border-white/10 text-zinc-100 placeholder-zinc-500 focus:border-orange-500'
+                             ? 'bg-white/75 border-slate-200/80 text-slate-700 placeholder-slate-400 focus:bg-white focus:border-orange-400 focus:ring-2 focus:ring-orange-500/15'
+                             : 'bg-white/[0.06] border-white/12 text-zinc-100 placeholder-zinc-400 focus:bg-white/[0.09] focus:border-orange-500/70'
                          }`}
                        />
                        {moduleSearchQuery && (
@@ -2240,7 +2848,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                        const matchesQ = (label: string) => !searchQ || label.toLowerCase().includes(searchQ);
                        const basesHasMatch = !searchQ || ['1 puerta', '1 pta + 1 cajón', '2 puertas', 'lavaplatos', 'encimera', '4 cajones', '2 cajones + 1 ollero', '2 caj. + 1 ollero', '2 olleros', 'especiero', 'botellero', 'esquinero ciego', 'esquinero en l', 'conexión base península', 'conexion base peninsula', 'península', 'peninsula', 'bases'].some(s => s.includes(searchQ));
                        const torresHasMatch = !searchQ || ['1 pta larga', '2 ptas', 'torre horno', 'despensa cajones', 'nicho micro', 'repisas a la vista', 'torre repisas', 'botellero despensa', 'despensa 2 puertas', 'torres'].some(s => s.includes(searchQ));
-                       const muralesHasMatch = !searchQ || ['aéreo 1 puerta', 'aéreo 2 puertas', 'pta elevable', 'doble pta', 'nicho micro', 'repisas', 'esquinero', 'botellero', 'new flow 60', 'murales'].some(s => s.includes(searchQ));
+                       const muralesHasMatch = !searchQ || ['aéreo 1 puerta', 'aéreo 2 puertas', 'pta elevable', 'doble pta', 'nicho micro', 'repisas', 'esquinero', 'botellero', 'new flow 60', 'sobre refrigerador', 'refrigerador', 'refri', 'murales'].some(s => s.includes(searchQ));
                        const islaHasMatch = !searchQ || ['isla 2 olleros', 'isla 4 cajones', 'isla 2 caj', 'isla 1 puerta', 'isla 2 puertas', 'isla lavaplatos', 'lavaplatos', 'isla encimera', 'encimera', 'botellero isla', 'isla'].some(s => s.includes(searchQ));
                        const cubiertaAuxHasMatch = !searchQ || ['cubierta auxiliar', 'mesa comedor', 'madera', 'lenga', 'ignis terra', 'mesa recta', 'mesa en l', 'barra'].some(s => s.includes(searchQ));
                        const closetsHasMatch = !searchQ || ['barra + maletero', 'mixto', 'lencero', 'cajonera', 'clóset 2 puertas', 'walk-in', 'cajones ocultos', 'closet', 'ropéro'].some(s => s.includes(searchQ));
@@ -2267,6 +2875,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              onToggle={() => toggleModuleAccordion('bases')}
                              hasActiveTool={['place_base_1_door', 'place_base_1_door_1_drawer', 'place_base_2_doors', 'place_base_sink_2_doors', 'place_base_cooktop_3_drawers', 'place_base_4_drawers', 'place_base_3_drawers_veggie', 'place_base_2_pot_drawers', 'place_base_2_drawers_1_pot', 'place_base_spice_rack', 'place_base_wine_rack', 'place_base_corner_blind', 'place_base_corner_l', 'place_base_peninsula_connector'].includes(toolMode)}
                              isLight={isLight}
+                             isHovered={hoveredLeftCategoryId === 'bases'}
+                             onHoverStart={() => setHoveredLeftCategoryId('bases')}
+                             hoverLayoutId="left-sidebar-cat-glass-pill"
                            >
                              {matchesQ('1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_base_1_door'} onClick={() => handleInsertModule('place_base_1_door')} previewToolId="place_base_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_1_door" />} label="1 Puerta" />}
                              {matchesQ('1 Pta + 1 Cajón') && <ToolButton isLight={isLight} active={toolMode === 'place_base_1_door_1_drawer'} onClick={() => handleInsertModule('place_base_1_door_1_drawer')} previewToolId="place_base_1_door_1_drawer" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="base_1_door_1_drawer" />} label="1 Pta + 1 Cajón" />}
@@ -2296,6 +2907,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              onToggle={() => toggleModuleAccordion('torres')}
                              hasActiveTool={['place_tall_1_door', 'place_tall_split_2_doors', 'place_tall_oven_micro', 'place_tall_inner_drawers', 'place_tall_microwave_niche', 'place_tall_open', 'place_tall_wine_rack', 'place_tall_2_doors', 'place_tall_terminal_shelves'].includes(toolMode)}
                              isLight={isLight}
+                             isHovered={hoveredLeftCategoryId === 'torres'}
+                             onHoverStart={() => setHoveredLeftCategoryId('torres')}
+                             hoverLayoutId="left-sidebar-cat-glass-pill"
                            >
                              {matchesQ('1 Pta Larga (Repisas)') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_1_door'} onClick={() => handleInsertModule('place_tall_1_door')} previewToolId="place_tall_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_1_door" />} label="1 Pta Larga (Repisas)" />}
                              {matchesQ('2 Ptas (Línea Base + Alta)') && <ToolButton isLight={isLight} active={toolMode === 'place_tall_split_2_doors'} onClick={() => handleInsertModule('place_tall_split_2_doors')} previewToolId="place_tall_split_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="tall_split_2_doors" />} label="2 Ptas (Línea Base + Alta)" />}
@@ -2314,12 +2928,15 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                            <ModuleCategoryAccordion
                              id="murales"
                              title="3. Murales & Aéreos"
-                             count={10}
+                             count={11}
                              icon={<ModuleMenuIcon kind="cat_murales" />}
                              isOpen={Boolean(moduleAccordions.murales || searchQ)}
                              onToggle={() => toggleModuleAccordion('murales')}
-                             hasActiveTool={['place_wall_1_door', 'place_wall_2_doors', 'place_wall_lift_up', 'place_wall_lift_up_double', 'place_wall_microwave_niche', 'place_wall_open', 'place_wall_corner_blind', 'place_wall_wine_rack', 'place_wall_hood_new_flow', 'place_wall_door_shelf'].includes(toolMode)}
+                             hasActiveTool={['place_wall_1_door', 'place_wall_2_doors', 'place_wall_lift_up', 'place_wall_lift_up_double', 'place_wall_microwave_niche', 'place_wall_open', 'place_wall_corner_blind', 'place_wall_wine_rack', 'place_wall_hood_new_flow', 'place_wall_door_shelf', 'place_wall_over_fridge'].includes(toolMode)}
                              isLight={isLight}
+                             isHovered={hoveredLeftCategoryId === 'murales'}
+                             onHoverStart={() => setHoveredLeftCategoryId('murales')}
+                             hoverLayoutId="left-sidebar-cat-glass-pill"
                            >
                              {matchesQ('1. Aéreo 1 Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_1_door'} onClick={() => handleInsertModule('place_wall_1_door')} previewToolId="place_wall_1_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_1_door" />} label="1. Aéreo 1 Puerta" />}
                              {matchesQ('2. Aéreo 2 Puertas') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_2_doors'} onClick={() => handleInsertModule('place_wall_2_doors')} previewToolId="place_wall_2_doors" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_2_doors" />} label="2. Aéreo 2 Puertas" />}
@@ -2331,6 +2948,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              {matchesQ('8. Botellero Aéreo') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_wine_rack'} onClick={() => handleInsertModule('place_wall_wine_rack')} previewToolId="place_wall_wine_rack" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_wine_rack" />} label="8. Botellero Aéreo" />}
                              {matchesQ('9. New Flow 60') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_hood_new_flow'} onClick={() => handleInsertModule('place_wall_hood_new_flow')} previewToolId="place_wall_hood_new_flow" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_hood_new_flow" />} label="9. New Flow 60" />}
                              {matchesQ('10. Aéreo Puerta + Repisa') && <ToolButton isLight={isLight} active={toolMode === 'place_wall_door_shelf'} onClick={() => handleInsertModule('place_wall_door_shelf')} previewToolId="place_wall_door_shelf" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_door_shelf" />} label="10. Aéreo Puerta + Repisa" />}
+                             {(matchesQ('11. Aéreo Sobre Refrigerador') || matchesQ('refri')) && <ToolButton isLight={isLight} active={toolMode === 'place_wall_over_fridge'} onClick={() => handleInsertModule('place_wall_over_fridge')} previewToolId="place_wall_over_fridge" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="wall_over_fridge" />} label="11. Sobre Refrigerador" />}
                            </ModuleCategoryAccordion>
                          )}
 
@@ -2354,6 +2972,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                'place_island_wine_rack'
                              ].includes(toolMode)}
                              isLight={isLight}
+                             isHovered={hoveredLeftCategoryId === 'isla'}
+                             onHoverStart={() => setHoveredLeftCategoryId('isla')}
+                             hoverLayoutId="left-sidebar-cat-glass-pill"
                            >
                              {matchesQ('Isla 2 Olleros') && <ToolButton isLight={isLight} active={toolMode === 'place_island'} onClick={() => handleInsertModule('place_island')} previewToolId="place_island" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_2_pot_drawers" />} label="Isla 2 Olleros" />}
                              {matchesQ('Isla 4 Cajones') && <ToolButton isLight={isLight} active={toolMode === 'place_island_4_drawers'} onClick={() => handleInsertModule('place_island_4_drawers')} previewToolId="place_island_4_drawers" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="island_4_drawers" />} label="Isla 4 Cajones" />}
@@ -2377,6 +2998,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              onToggle={() => toggleModuleAccordion('cubierta_auxiliar')}
                              hasActiveTool={Boolean(activeAuxCountertopId)}
                              isLight={isLight}
+                             isHovered={hoveredLeftCategoryId === 'cubierta_auxiliar'}
+                             onHoverStart={() => setHoveredLeftCategoryId('cubierta_auxiliar')}
+                             hoverLayoutId="left-sidebar-cat-glass-pill"
                            >
                              {matchesQ('Mesa Recta (Costado)') && (
                                <ToolButton
@@ -2417,6 +3041,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              onToggle={() => toggleModuleAccordion('arch')}
                              hasActiveTool={['place_arch_door', 'place_arch_window', 'place_arch_pillar'].includes(toolMode)}
                              isLight={isLight}
+                             isHovered={hoveredLeftCategoryId === 'arch'}
+                             onHoverStart={() => setHoveredLeftCategoryId('arch')}
+                             hoverLayoutId="left-sidebar-cat-glass-pill"
                            >
                              {matchesQ('Puerta') && <ToolButton isLight={isLight} active={toolMode === 'place_arch_door'} onClick={() => { setToolMode('place_arch_door'); setViewMode('3d'); }} previewToolId="place_arch_door" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="arch_door" />} label="Puerta" />}
                              {matchesQ('Ventana') && <ToolButton isLight={isLight} active={toolMode === 'place_arch_window'} onClick={() => { setToolMode('place_arch_window'); setViewMode('3d'); }} previewToolId="place_arch_window" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="arch_window" />} label="Ventana" />}
@@ -2435,6 +3062,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                              onToggle={() => toggleModuleAccordion('deco')}
                              hasActiveTool={['place_deco_stove', 'place_deco_fridge', 'place_deco_hood', 'place_deco_plant', 'place_deco_dishwasher', 'place_deco_barstool'].includes(toolMode)}
                              isLight={isLight}
+                             isHovered={hoveredLeftCategoryId === 'deco'}
+                             onHoverStart={() => setHoveredLeftCategoryId('deco')}
+                             hoverLayoutId="left-sidebar-cat-glass-pill"
                            >
                              {matchesQ('1. Cocina FDV 90') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_stove'} onClick={() => handleInsertModule('place_deco_stove')} previewToolId="place_deco_stove" onHoverPreview={setHoveredModulePreview} icon={<Flame size={14} strokeWidth={1.75}/>} label="1. Cocina FDV 90" />}
                              {matchesQ('2. Refrigerador SBS') && <ToolButton isLight={isLight} active={toolMode === 'place_deco_fridge'} onClick={() => handleInsertModule('place_deco_fridge')} previewToolId="place_deco_fridge" onHoverPreview={setHoveredModulePreview} icon={<Refrigerator size={14} strokeWidth={1.75}/>} label="2. Refrigerador SBS" />}
@@ -2509,25 +3139,38 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                        </button>
                      </div>
                    ) : (
-                     <div className="flex flex-col gap-1.5">
+                     <div className="flex flex-col gap-1.5" onMouseLeave={() => setHoveredSceneItemId(null)}>
                        {cabinets.map((cab, idx) => {
                          const isSelected = cab.id === activeCabinetId;
+                         const isHoveredScene = hoveredSceneItemId === cab.id;
                          const label = getCabinetLabel(cab, idx);
                          return (
                            <div
                              key={cab.id}
                              onClick={() => setActiveCabinet(isSelected ? null : cab.id)}
-                             className={`p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col gap-1.5 ${
+                             onMouseEnter={() => setHoveredSceneItemId(cab.id)}
+                             className={`relative p-2.5 rounded-xl border transition-colors cursor-pointer group flex flex-col gap-1.5 overflow-hidden ${
                                isSelected
                                  ? isLight
-                                   ? 'bg-orange-500/10 border-orange-400/80 shadow-xs'
-                                   : 'bg-orange-500/15 border-orange-500/70'
+                                   ? 'bg-orange-500/12 border-orange-400/80 shadow-xs'
+                                   : 'bg-orange-500/18 border-orange-500/70'
                                  : isLight
-                                   ? 'bg-white/95 border-slate-200/80 hover:border-slate-300 hover:bg-slate-50/70'
-                                   : 'bg-white/[0.03] border-white/10 hover:border-white/20 hover:bg-white/[0.06]'
+                                   ? 'bg-white/70 border-slate-200/80 hover:border-slate-300'
+                                   : 'bg-white/[0.03] border-white/10 hover:border-white/20'
                              }`}
                            >
-                             <div className="flex items-center justify-between gap-2">
+                             {isHoveredScene && (
+                               <motion.span
+                                 layoutId="left-scene-glass-pill"
+                                 transition={{ type: 'spring', stiffness: 450, damping: 32, mass: 0.7 }}
+                                 className={`pointer-events-none absolute inset-0 rounded-xl border ${
+                                   isLight
+                                     ? 'bg-white/90 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                                     : 'bg-white/[0.11] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.18)]'
+                                 }`}
+                               />
+                             )}
+                             <div className="relative z-10 flex items-center justify-between gap-2">
                                <div className="flex items-center gap-2 min-w-0">
                                  <span className={`shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums ${
                                    isSelected
@@ -2582,7 +3225,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                                </div>
                              </div>
 
-                             <div className={`flex items-center justify-between text-[10px] pt-1 border-t ${
+                             <div className={`relative z-10 flex items-center justify-between text-[10px] pt-1 border-t ${
                                isLight ? 'border-slate-100 text-slate-500' : 'border-white/5 text-zinc-400'
                              }`}>
                                <span className="tabular-nums">{cab.width} × {cab.height} × {cab.depth} cm</span>
@@ -2706,11 +3349,14 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               const closetsHasMatch = !searchQ || ['barra + maletero', 'mixto', 'lencero', 'cajonera', 'clóset 2 puertas', 'walk-in', 'cajones ocultos', 'closet', 'ropéro'].some(s => s.includes(searchQ));
               if (!closetsHasMatch) return null;
               return (
-                <div className={`hidden lg:block rounded-2xl border backdrop-blur-xl pointer-events-auto shrink-0 max-h-[42%] overflow-y-auto p-2 transition-all ${
-                  isLight
-                    ? 'bg-white/85 border-slate-200/85 shadow-[0_8px_30px_rgba(15,23,42,0.06)] custom-scrollbar-light'
-                    : 'bg-zinc-950/80 border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.45)] custom-scrollbar'
-                }`}>
+                <div
+                  onMouseLeave={() => setHoveredLeftCategoryId(null)}
+                  className={`hidden lg:block rounded-3xl border backdrop-blur-2xl pointer-events-auto shrink-0 max-h-[42%] overflow-y-auto p-2 transition-all ${
+                    isLight
+                      ? 'bg-white/80 border-white/85 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.09)] custom-scrollbar-light'
+                      : 'bg-zinc-950/74 border-white/15 ring-1 ring-inset ring-white/10 shadow-[0_16px_42px_rgba(0,0,0,0.5)] custom-scrollbar'
+                  }`}
+                >
                   <ModuleCategoryAccordion
                     id="closets"
                     title="Clósets & Roperos"
@@ -2728,6 +3374,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       'place_closet_inner_drawers'
                     ].includes(toolMode)}
                     isLight={isLight}
+                    isHovered={hoveredLeftCategoryId === 'closets'}
+                    onHoverStart={() => setHoveredLeftCategoryId('closets')}
+                    hoverLayoutId="left-sidebar-cat-glass-pill"
                   >
                     {matchesQ('1. Barra + Maletero') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_hanger'} onClick={() => handleInsertModule('place_closet_hanger')} previewToolId="place_closet_hanger" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_hanger" />} label="1. Barra + Maletero" />}
                     {matchesQ('2. Mixto (Barra + Cajones)') && <ToolButton isLight={isLight} active={toolMode === 'place_closet_mixed'} onClick={() => handleInsertModule('place_closet_mixed')} previewToolId="place_closet_mixed" onHoverPreview={setHoveredModulePreview} icon={<ModuleMenuIcon kind="closet_mixed" />} label="2. Mixto (Barra + Cajones)" />}
@@ -2740,91 +3389,59 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 </div>
               );
             })()}
-         </div>
+         </motion.div>
 
          {/* Visor 3D/2D Full-Bleed en Desktop */}
          <div className={`w-full h-[45vh] sm:h-[48vh] lg:h-full lg:w-full lg:absolute lg:inset-0 shrink-0 min-w-0 relative transition-colors order-1 ${isLight ? 'bg-[#e9edf2]' : 'bg-[#111]'}`}>
-            {/* Botón flotante para reabrir Catálogo cuando está colapsado en Desktop */}
-            {isLeftSidebarCollapsed && (
-              <button
-                onClick={() => setIsLeftSidebarCollapsed(false)}
-                className={`hidden lg:flex absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:left-2 xl:left-2.5 2xl:left-3 z-20 items-center gap-1.5 px-2.5 2xl:px-3 py-1.5 2xl:py-2 rounded-xl border backdrop-blur-xl text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
-                  isLight
-                    ? 'bg-white/88 hover:bg-white border-slate-200/90 hover:border-slate-300 text-slate-700 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
-                    : 'bg-zinc-950/85 hover:bg-zinc-900 border-white/15 text-slate-200 shadow-black/50'
-                }`}
-                title="Mostrar Catálogo de Módulos"
-              >
-                <PanelLeft size={14} strokeWidth={1.75} className="text-orange-500" />
-                <span>Módulos</span>
-              </button>
-            )}
-
-            {/* Botón flotante para reabrir Propiedades cuando está colapsado en Desktop */}
-            {isRightSidebarCollapsed && (
-              <button
-                onClick={() => setIsRightSidebarCollapsed(false)}
-                className={`hidden lg:flex absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:right-2 xl:right-2.5 2xl:right-3 z-20 items-center gap-1.5 px-2.5 2xl:px-3 py-1.5 2xl:py-2 rounded-xl border backdrop-blur-xl text-[11px] 2xl:text-xs font-medium transition-all cursor-pointer ${
-                  isLight
-                    ? 'bg-white/88 hover:bg-white border-slate-200/90 hover:border-slate-300 text-slate-700 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
-                    : 'bg-zinc-950/85 hover:bg-zinc-900 border-white/15 text-slate-200 shadow-black/50'
-                }`}
-                title="Mostrar Inspector de Propiedades"
-              >
-                <span>Propiedades</span>
-                <PanelRight size={14} strokeWidth={1.75} className="text-orange-500" />
-              </button>
-            )}
-
             <KitchenScene theme={theme} />
 
             {/* Avisos contextuales de herramienta (centrados entre ambos paneles en Desktop) */}
             {toolMode === 'draw_wall' && (
-              <div className={`absolute bottom-3 lg:bottom-[58px] xl:bottom-[62px] 2xl:bottom-[72px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
+              <div className={`absolute bottom-3 lg:bottom-[60px] xl:bottom-[64px] 2xl:bottom-[74px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
                 isLeftSidebarCollapsed
-                  ? 'lg:left-2 xl:left-2.5 2xl:left-3'
-                  : 'lg:left-[226px] xl:left-[244px] 2xl:left-[284px]'
+                  ? 'lg:left-[72px] xl:left-[76px] 2xl:left-[80px]'
+                  : 'lg:left-[230px] xl:left-[248px] 2xl:left-[288px]'
               } ${
                 isRightSidebarCollapsed
-                  ? 'lg:right-2 xl:right-2.5 2xl:right-3'
+                  ? 'lg:right-[72px] xl:right-[76px] 2xl:right-[80px]'
                   : 'lg:right-[292px] xl:right-[316px] 2xl:right-[368px]'
               }`}>
-                <div className={`backdrop-blur-xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
-                  isLight ? 'bg-white/92 border-slate-200/90 text-slate-700 shadow-[0_6px_24px_rgba(15,23,42,0.08)]' : 'bg-zinc-900/90 border-white/15 text-slate-200'
+                <div className={`backdrop-blur-2xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
+                  isLight ? 'bg-white/86 border-white/90 text-slate-700 ring-1 ring-inset ring-white/90 shadow-[0_10px_28px_rgba(15,23,42,0.1)]' : 'bg-zinc-950/80 border-white/15 text-slate-200 ring-1 ring-inset ring-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.48)]'
                 }`}>
                   Haz clic en la grilla para iniciar un muro. Pulsa ESC para cancelar.
                 </div>
               </div>
             )}
             {(toolMode.startsWith('place_') || toolMode === 'move_active') && (
-              <div className={`absolute bottom-3 lg:bottom-[58px] xl:bottom-[62px] 2xl:bottom-[72px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
+              <div className={`absolute bottom-3 lg:bottom-[60px] xl:bottom-[64px] 2xl:bottom-[74px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
                 isLeftSidebarCollapsed
-                  ? 'lg:left-2 xl:left-2.5 2xl:left-3'
-                  : 'lg:left-[226px] xl:left-[244px] 2xl:left-[284px]'
+                  ? 'lg:left-[72px] xl:left-[76px] 2xl:left-[80px]'
+                  : 'lg:left-[230px] xl:left-[248px] 2xl:left-[288px]'
               } ${
                 isRightSidebarCollapsed
-                  ? 'lg:right-2 xl:right-2.5 2xl:right-3'
+                  ? 'lg:right-[72px] xl:right-[76px] 2xl:right-[80px]'
                   : 'lg:right-[292px] xl:right-[316px] 2xl:right-[368px]'
               }`}>
-                <div className={`backdrop-blur-xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
-                  isLight ? 'bg-orange-50/95 border-orange-200 text-orange-800 shadow-[0_6px_24px_rgba(15,23,42,0.08)]' : 'bg-orange-500/20 border-orange-500/40 text-orange-200'
+                <div className={`backdrop-blur-2xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
+                  isLight ? 'bg-orange-50/92 border-orange-200/90 text-orange-800 shadow-[0_10px_28px_rgba(15,23,42,0.1)]' : 'bg-orange-500/20 border-orange-500/40 text-orange-200 shadow-[0_12px_32px_rgba(0,0,0,0.48)]'
                 }`}>
                   {toolMode.startsWith('place_island') ? 'Mueve sobre el piso (imantación automática). Clic para fijar.' : 'Mueve sobre un muro para imantar. Clic para posicionar.'}
                 </div>
               </div>
             )}
             {multiSelectMode && toolMode === 'select' && (
-              <div className={`absolute bottom-3 lg:bottom-[58px] xl:bottom-[62px] 2xl:bottom-[72px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
+              <div className={`absolute bottom-3 lg:bottom-[60px] xl:bottom-[64px] 2xl:bottom-[74px] left-3 right-3 flex justify-center pointer-events-none z-20 transition-all ${
                 isLeftSidebarCollapsed
-                  ? 'lg:left-2 xl:left-2.5 2xl:left-3'
-                  : 'lg:left-[226px] xl:left-[244px] 2xl:left-[284px]'
+                  ? 'lg:left-[72px] xl:left-[76px] 2xl:left-[80px]'
+                  : 'lg:left-[230px] xl:left-[248px] 2xl:left-[288px]'
               } ${
                 isRightSidebarCollapsed
-                  ? 'lg:right-2 xl:right-2.5 2xl:right-3'
+                  ? 'lg:right-[72px] xl:right-[76px] 2xl:right-[80px]'
                   : 'lg:right-[292px] xl:right-[316px] 2xl:right-[368px]'
               }`}>
-                <div className={`backdrop-blur-xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
-                  isLight ? 'bg-orange-50/95 border-orange-200 text-orange-800 shadow-[0_6px_24px_rgba(15,23,42,0.08)]' : 'bg-orange-500/20 border-orange-500/40 text-orange-200'
+                <div className={`backdrop-blur-2xl px-4 py-1.5 2xl:py-2 rounded-full border text-[11px] font-medium max-w-full text-center ${
+                  isLight ? 'bg-orange-50/92 border-orange-200/90 text-orange-800 shadow-[0_10px_28px_rgba(15,23,42,0.1)]' : 'bg-orange-500/20 border-orange-500/40 text-orange-200 shadow-[0_12px_32px_rgba(0,0,0,0.48)]'
                 }`}>
                   {selectedCabinetIds.length === 0
                     ? 'Selección múltiple activa: arrastra un recuadro sobre los muebles o haz clic en cada uno. ESC para salir.'
@@ -2833,40 +3450,65 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
               </div>
             )}
 
-            {/* Menú Inferior Flotante (Dock de Acciones Rápidas - Centrado en el espacio real entre paneles) */}
+            {/* Menú Inferior Flotante Liquid Glass (Dock de Acciones Rápidas - Siempre visible, sin opción de ocultar) */}
             <div className={`hidden lg:flex absolute bottom-2 xl:bottom-2.5 2xl:bottom-3.5 z-20 items-center justify-center pointer-events-none transition-all ${
               isLeftSidebarCollapsed
-                ? 'lg:left-2 xl:left-2.5 2xl:left-3'
-                : 'lg:left-[226px] xl:left-[244px] 2xl:left-[284px]'
+                ? 'lg:left-[72px] xl:left-[76px] 2xl:left-[80px]'
+                : 'lg:left-[230px] xl:left-[248px] 2xl:left-[288px]'
             } ${
               isRightSidebarCollapsed
-                ? 'lg:right-2 xl:right-2.5 2xl:right-3'
+                ? 'lg:right-[72px] xl:right-[76px] 2xl:right-[80px]'
                 : 'lg:right-[292px] xl:right-[316px] 2xl:right-[368px]'
             }`}>
-              <div className={`pointer-events-auto max-w-full flex flex-wrap xl:flex-nowrap items-center justify-center gap-0.5 px-1.5 2xl:px-2 py-1 2xl:py-1.5 rounded-2xl border backdrop-blur-xl transition-all ${
-                isLight
-                  ? 'bg-white/88 border-slate-200/85 shadow-[0_10px_30px_rgba(15,23,42,0.08)]'
-                  : 'bg-zinc-950/85 border-white/15 shadow-[0_10px_30px_rgba(0,0,0,0.5)]'
-              }`}>
+              <div
+                onMouseLeave={() => setHoveredDockItemId(null)}
+                className={`pointer-events-auto max-w-full flex flex-wrap items-center justify-center gap-0.5 px-1.5 2xl:px-2 py-1 2xl:py-1.5 rounded-[22px] border backdrop-blur-2xl transition-all select-none ${
+                  isLight
+                    ? 'bg-white/80 border-white/85 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.12)]'
+                    : 'bg-zinc-950/74 border-white/15 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.55)]'
+                }`}
+              >
                 {/* 0. Selección Múltiple */}
                 <button
                   type="button"
                   onClick={() => setMultiSelectMode(!multiSelectMode)}
-                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredDockItemId('multi-select')}
+                  className={`relative flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-1.5 2xl:py-1.5 rounded-xl xl:rounded-full text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     multiSelectMode
                       ? isLight
-                        ? 'bg-orange-500/15 text-orange-700 font-semibold ring-1 ring-orange-400/50'
-                        : 'bg-orange-500/25 text-orange-300 font-semibold ring-1 ring-orange-500/50'
+                        ? 'text-orange-700 font-semibold'
+                        : 'text-orange-300 font-semibold'
                       : isLight
-                        ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                        ? 'text-slate-600 hover:text-slate-950'
+                        : 'text-zinc-300 hover:text-white'
                   }`}
                   title="Activar selección múltiple por recuadro de arrastre o clic"
                 >
-                  <CheckSquare size={14} className={multiSelectMode ? 'text-orange-500' : 'text-slate-400'} />
-                  <span>Selección Múltiple</span>
+                  {multiSelectMode && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                          : 'bg-orange-500/22 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+                      }`}
+                    />
+                  )}
+                  {hoveredDockItemId === 'multi-select' && (
+                    <motion.span
+                      layoutId="bottom-dock-glass-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-white/95 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                          : 'bg-white/[0.13] border-white/22 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  <CheckSquare size={14} className={`relative z-10 transition-colors ${multiSelectMode || hoveredDockItemId === 'multi-select' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10">Selección Múltiple</span>
                   {multiSelectMode && selectedCabinetIds.length > 0 && (
-                    <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold leading-none tabular-nums ${
+                    <span className={`relative z-10 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold leading-none tabular-nums ${
                       isLight ? 'bg-orange-500 text-white' : 'bg-orange-500 text-black'
                     }`}>
                       {selectedCabinetIds.length}
@@ -2888,19 +3530,41 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       setViewMode('2d');
                     }
                   }}
-                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredDockItemId('draw-wall')}
+                  className={`relative flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-1.5 2xl:py-1.5 rounded-xl xl:rounded-full text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     toolMode === 'draw_wall'
                       ? isLight
-                        ? 'bg-orange-500/10 text-orange-700 font-semibold'
-                        : 'bg-orange-500/20 text-orange-300 font-semibold'
+                        ? 'text-orange-700 font-semibold'
+                        : 'text-orange-300 font-semibold'
                       : isLight
-                        ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                        ? 'text-slate-600 hover:text-slate-950'
+                        : 'text-zinc-300 hover:text-white'
                   }`}
                   title="Dibujar tramo de muro en planta 2D"
                 >
-                  <ModuleMenuIcon kind="dock_draw_wall" size={14} className={toolMode === 'draw_wall' ? 'text-orange-500' : 'text-slate-400'} />
-                  <span>Dibujar Muro</span>
+                  {toolMode === 'draw_wall' && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                          : 'bg-orange-500/22 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+                      }`}
+                    />
+                  )}
+                  {hoveredDockItemId === 'draw-wall' && (
+                    <motion.span
+                      layoutId="bottom-dock-glass-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-white/95 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                          : 'bg-white/[0.13] border-white/22 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  <ModuleMenuIcon kind="dock_draw_wall" size={14} className={`relative z-10 transition-colors ${toolMode === 'draw_wall' || hoveredDockItemId === 'draw-wall' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10">Dibujar Muro</span>
                 </button>
 
                 {/* 2. Área Cocina */}
@@ -2911,34 +3575,68 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     if (activeArchElementId) setActiveArchElement(null);
                     setRoomPlannerOpen(true);
                   }}
-                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredDockItemId('room-area')}
+                  className={`relative flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-1.5 2xl:py-1.5 rounded-xl xl:rounded-full text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     isLight
-                      ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-                      : 'text-slate-300 hover:text-white hover:bg-white/10'
+                      ? 'text-slate-600 hover:text-slate-950'
+                      : 'text-zinc-300 hover:text-white'
                   }`}
                   title="Configurar planta, muros y área de cocina"
                 >
-                  <ModuleMenuIcon kind="dock_room_area" size={14} className="text-slate-400" />
-                  <span>Área Cocina</span>
+                  {hoveredDockItemId === 'room-area' && (
+                    <motion.span
+                      layoutId="bottom-dock-glass-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-white/95 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                          : 'bg-white/[0.13] border-white/22 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  <ModuleMenuIcon kind="dock_room_area" size={14} className={`relative z-10 transition-colors ${hoveredDockItemId === 'room-area' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10">Área Cocina</span>
                 </button>
 
                 {/* 3. Cubiertas */}
                 <button
                   type="button"
                   onClick={() => setIsCountertopModalOpen(true)}
-                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredDockItemId('countertop')}
+                  className={`relative flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-1.5 2xl:py-1.5 rounded-xl xl:rounded-full text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     countertopConfig.enabled
                       ? isLight
-                        ? 'bg-orange-500/10 text-orange-700 font-semibold'
-                        : 'bg-orange-500/20 text-orange-300 font-semibold'
+                        ? 'text-orange-700 font-semibold'
+                        : 'text-orange-300 font-semibold'
                       : isLight
-                        ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                        ? 'text-slate-600 hover:text-slate-950'
+                        : 'text-zinc-300 hover:text-white'
                   }`}
                   title="Configurar cubiertas de cuarzo / sinterizado"
                 >
-                  <ModuleMenuIcon kind="dock_countertop" size={14} className={countertopConfig.enabled ? 'text-orange-500' : 'text-slate-400'} />
-                  <span>Cubiertas</span>
+                  {countertopConfig.enabled && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                          : 'bg-orange-500/22 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+                      }`}
+                    />
+                  )}
+                  {hoveredDockItemId === 'countertop' && (
+                    <motion.span
+                      layoutId="bottom-dock-glass-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-white/95 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                          : 'bg-white/[0.13] border-white/22 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  <ModuleMenuIcon kind="dock_countertop" size={14} className={`relative z-10 transition-colors ${countertopConfig.enabled || hoveredDockItemId === 'countertop' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10">Cubiertas</span>
                 </button>
 
                 {/* 4. Cotas (con popover de nivel 1–6 cuando está activo) */}
@@ -2951,25 +3649,48 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                         globalState.toggleDimensions();
                         setIsCotasPopoverOpen(willEnable);
                       }}
-                      className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                      onMouseEnter={() => setHoveredDockItemId('dimensions')}
+                      className={`relative flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-1.5 2xl:py-1.5 rounded-xl xl:rounded-full text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                         globalState.showDimensions
                           ? isLight
-                            ? 'bg-orange-500/10 text-orange-700 font-semibold'
-                            : 'bg-orange-500/20 text-orange-300 font-semibold'
+                            ? 'text-orange-700 font-semibold'
+                            : 'text-orange-300 font-semibold'
                           : isLight
-                            ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-                            : 'text-slate-300 hover:text-white hover:bg-white/10'
+                            ? 'text-slate-600 hover:text-slate-950'
+                            : 'text-zinc-300 hover:text-white'
                       }`}
                       title="Mostrar u ocultar cotas técnicas en el visor"
                     >
-                      <ModuleMenuIcon kind="dock_dimensions" size={14} className={globalState.showDimensions ? 'text-orange-500' : 'text-slate-400'} />
-                      <span>Cotas</span>
+                      {globalState.showDimensions && (
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                            isLight
+                              ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                              : 'bg-orange-500/22 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+                          }`}
+                        />
+                      )}
+                      {hoveredDockItemId === 'dimensions' && (
+                        <motion.span
+                          layoutId="bottom-dock-glass-pill"
+                          transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                          className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                            isLight
+                              ? 'bg-white/95 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                              : 'bg-white/[0.13] border-white/22 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                          }`}
+                        />
+                      )}
+                      <ModuleMenuIcon kind="dock_dimensions" size={14} className={`relative z-10 transition-colors ${globalState.showDimensions || hoveredDockItemId === 'dimensions' ? 'text-orange-500' : 'text-slate-400'}`} />
+                      <span className="relative z-10">Cotas</span>
                     </button>
                     {globalState.showDimensions && (
                       <button
                         type="button"
                         onClick={() => setIsCotasPopoverOpen((prev) => !prev)}
-                        className={`ml-0.5 px-1.5 py-0.5 rounded-lg text-[10px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                        onMouseEnter={() => setHoveredDockItemId(null)}
+                        className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums transition-colors cursor-pointer ${
                           isLight
                             ? 'bg-orange-500/15 text-orange-700 hover:bg-orange-500/25'
                             : 'bg-orange-500/25 text-orange-300 hover:bg-orange-500/35'
@@ -2981,106 +3702,164 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                     )}
                   </div>
 
-                  {globalState.showDimensions && isCotasPopoverOpen && (
-                    <div className={`absolute bottom-full mb-3 left-1/2 -translate-x-1/2 w-72 p-3.5 rounded-2xl border backdrop-blur-xl shadow-[0_12px_32px_rgba(15,23,42,0.14)] animate-in fade-in duration-150 ${
-                      isLight
-                        ? 'bg-white/95 border-slate-200/90 text-slate-800'
-                        : 'bg-zinc-900/95 border-white/15 text-slate-200'
-                    }`}>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className={`text-[11px] font-semibold uppercase tracking-wider ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
-                          {DIMENSION_LEVEL_DATA[globalState.dimensionLevel]?.title || `Nivel ${globalState.dimensionLevel}`}
-                        </span>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-semibold tabular-nums ${
-                          isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                        }`}>
-                          {globalState.dimensionLevel}/6
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={1}
-                        max={6}
-                        step={1}
-                        value={globalState.dimensionLevel}
-                        onChange={(e) => globalState.setDimensionLevel(Number(e.target.value))}
-                        style={{
-                          background: `linear-gradient(to right, #f97316 0%, #f97316 ${((globalState.dimensionLevel - 1) / 5) * 100}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} ${((globalState.dimensionLevel - 1) / 5) * 100}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} 100%)`
-                        }}
-                        className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
-                        title="Criterio de Cotas Técnicas"
-                      />
-                      <div className="grid grid-cols-3 gap-1 mt-2.5">
-                        {([1, 2, 3, 4, 5, 6] as const).map((lvl) => {
-                          const active = globalState.dimensionLevel === lvl;
-                          return (
-                            <button
-                              key={lvl}
-                              type="button"
-                              onClick={() => globalState.setDimensionLevel(lvl)}
-                              className={`px-1.5 py-1 rounded-lg text-[10px] font-medium transition-all cursor-pointer truncate ${
-                                active
-                                  ? isLight
-                                    ? 'bg-orange-500/12 text-orange-700 border border-orange-300/80 font-semibold'
-                                    : 'bg-orange-500/25 text-orange-300 border border-orange-500/50 font-semibold'
-                                  : isLight
-                                    ? 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:bg-slate-100 hover:text-slate-900'
-                                    : 'bg-white/[0.04] text-slate-400 border border-white/10 hover:bg-white/10 hover:text-slate-200'
-                              }`}
-                              title={DIMENSION_LEVEL_DATA[lvl]?.title}
-                            >
-                              {lvl}. {DIMENSION_LEVEL_DATA[lvl]?.shortLabel}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <p className={`text-[11px] leading-relaxed mt-2.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                        {DIMENSION_LEVEL_DATA[globalState.dimensionLevel]?.desc}
-                      </p>
-                    </div>
-                  )}
+                  <AnimatePresence>
+                    {globalState.showDimensions && isCotasPopoverOpen && (
+                      <motion.div
+                        key="cotas-liquid-popover"
+                        initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                        transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                        className={`absolute bottom-full mb-3 left-1/2 -translate-x-1/2 w-72 p-3.5 rounded-3xl border backdrop-blur-2xl ${
+                          isLight
+                            ? 'bg-white/88 border-white/90 text-slate-800 ring-1 ring-inset ring-white/90 shadow-[0_16px_42px_rgba(15,23,42,0.16)]'
+                            : 'bg-zinc-950/84 border-white/15 text-slate-200 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.6)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <span className={`text-[11px] font-semibold uppercase tracking-wider ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                            {DIMENSION_LEVEL_DATA[globalState.dimensionLevel]?.title || `Nivel ${globalState.dimensionLevel}`}
+                          </span>
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-semibold tabular-nums ${
+                            isLight ? 'bg-orange-500/12 text-orange-700' : 'bg-orange-500/22 text-orange-300'
+                          }`}>
+                            {globalState.dimensionLevel}/6
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={1}
+                          max={6}
+                          step={1}
+                          value={globalState.dimensionLevel}
+                          onChange={(e) => globalState.setDimensionLevel(Number(e.target.value))}
+                          style={{
+                            background: `linear-gradient(to right, #f97316 0%, #f97316 ${((globalState.dimensionLevel - 1) / 5) * 100}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} ${((globalState.dimensionLevel - 1) / 5) * 100}%, ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.14)'} 100%)`
+                          }}
+                          className={`w-full arquify-range ${isLight ? '' : 'arquify-range-dark'}`}
+                          title="Criterio de Cotas Técnicas"
+                        />
+                        <div className="grid grid-cols-3 gap-1 mt-2.5" onMouseLeave={() => setHoveredCotasLevel(null)}>
+                          {([1, 2, 3, 4, 5, 6] as const).map((lvl) => {
+                            const active = globalState.dimensionLevel === lvl;
+                            const isHoveredLvl = hoveredCotasLevel === lvl;
+                            return (
+                              <button
+                                key={lvl}
+                                type="button"
+                                onMouseEnter={() => setHoveredCotasLevel(lvl)}
+                                onClick={() => globalState.setDimensionLevel(lvl)}
+                                className={`relative px-1.5 py-1 rounded-xl text-[10px] font-medium transition-colors cursor-pointer truncate border overflow-hidden ${
+                                  active
+                                    ? isLight
+                                      ? 'bg-orange-500/12 text-orange-700 border-orange-300/80 font-semibold'
+                                      : 'bg-orange-500/25 text-orange-300 border-orange-500/50 font-semibold'
+                                    : isLight
+                                      ? 'bg-white/60 text-slate-600 border-slate-200/70 hover:text-slate-950'
+                                      : 'bg-white/[0.03] text-slate-400 border-white/10 hover:text-white'
+                                }`}
+                                title={DIMENSION_LEVEL_DATA[lvl]?.title}
+                              >
+                                {isHoveredLvl && !active && (
+                                  <LiquidGlassPill layoutId="cotas-level-glass-pill" isLight={isLight} />
+                                )}
+                                <span className="relative z-10">{lvl}. {DIMENSION_LEVEL_DATA[lvl]?.shortLabel}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className={`text-[11px] leading-relaxed mt-2.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                          {DIMENSION_LEVEL_DATA[globalState.dimensionLevel]?.desc}
+                        </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
 
                 {/* 5. Rayos X */}
                 <button
                   type="button"
                   onClick={globalState.toggleTransparent}
-                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredDockItemId('xray')}
+                  className={`relative flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-1.5 2xl:py-1.5 rounded-xl xl:rounded-full text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     globalState.isTransparent
                       ? isLight
-                        ? 'bg-orange-500/10 text-orange-700 font-semibold'
-                        : 'bg-orange-500/20 text-orange-300 font-semibold'
+                        ? 'text-orange-700 font-semibold'
+                        : 'text-orange-300 font-semibold'
                       : isLight
-                        ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                        ? 'text-slate-600 hover:text-slate-950'
+                        : 'text-zinc-300 hover:text-white'
                   }`}
                   title="Activar o desactivar modo transparente (Rayos X)"
                 >
-                  <ModuleMenuIcon kind="dock_xray" size={14} className={globalState.isTransparent ? 'text-orange-500' : 'text-slate-400'} />
-                  <span>Rayos X</span>
+                  {globalState.isTransparent && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                          : 'bg-orange-500/22 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+                      }`}
+                    />
+                  )}
+                  {hoveredDockItemId === 'xray' && (
+                    <motion.span
+                      layoutId="bottom-dock-glass-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-white/95 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                          : 'bg-white/[0.13] border-white/22 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  <ModuleMenuIcon kind="dock_xray" size={14} className={`relative z-10 transition-colors ${globalState.isTransparent || hoveredDockItemId === 'xray' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10">Rayos X</span>
                 </button>
 
-                <div className={`h-4 w-px mx-0.5 2xl:mx-1 ${isLight ? 'bg-slate-200/80' : 'bg-white/10'}`} />
+                <div className={`hidden 2xl:block h-4 w-px mx-1 ${isLight ? 'bg-slate-300/70' : 'bg-white/15'}`} />
 
                 {/* 5.5 Editor de Cotización y Modalidad de Compra */}
                 <button
                   type="button"
                   onClick={() => setIsQuoteEditorOpen((prev) => !prev)}
-                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredDockItemId('quote')}
+                  className={`relative flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-1.5 2xl:py-1.5 rounded-xl xl:rounded-full text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     isQuoteEditorOpen
                       ? isLight
-                        ? 'bg-orange-500/15 text-orange-700 font-semibold ring-1 ring-orange-400/50'
-                        : 'bg-orange-500/25 text-orange-300 font-semibold ring-1 ring-orange-500/50'
+                        ? 'text-orange-700 font-semibold'
+                        : 'text-orange-300 font-semibold'
                       : isLight
-                        ? 'text-slate-700 hover:text-orange-700 hover:bg-orange-500/10'
-                        : 'text-slate-200 hover:text-orange-300 hover:bg-orange-500/15'
+                        ? 'text-slate-700 hover:text-orange-700'
+                        : 'text-zinc-200 hover:text-orange-300'
                   }`}
                   title="Editar modalidad de compra (Cortado, Fabricado, Instalado), ubicación y cotización"
                 >
-                  <DollarSign size={14} className="text-orange-500" />
-                  <span>Cotización</span>
+                  {isQuoteEditorOpen && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                          : 'bg-orange-500/22 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+                      }`}
+                    />
+                  )}
+                  {hoveredDockItemId === 'quote' && (
+                    <motion.span
+                      layoutId="bottom-dock-glass-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-white/95 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                          : 'bg-white/[0.13] border-white/22 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  <DollarSign size={14} className="relative z-10 text-orange-500" />
+                  <span className="relative z-10">Cotización</span>
                   <span
-                    className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold leading-none ${
+                    className={`relative z-10 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold leading-none ${
                       isLight ? 'bg-orange-500/15 text-orange-700' : 'bg-orange-500/25 text-orange-300'
                     }`}
                   >
@@ -3098,10 +3877,11 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       handleDirectCommercialPdfDownload();
                     }
                   }}
-                  className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2 2xl:px-2.5 py-1 2xl:py-1.5 rounded-xl text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  onMouseEnter={() => setHoveredDockItemId('blueprints')}
+                  className={`relative flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 2xl:px-3 py-1.5 2xl:py-1.5 rounded-xl xl:rounded-full text-[10.5px] xl:text-[11px] 2xl:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     isLight
-                      ? 'text-slate-700 hover:text-orange-700 hover:bg-orange-500/10'
-                      : 'text-slate-200 hover:text-orange-300 hover:bg-orange-500/15'
+                      ? 'text-slate-700 hover:text-orange-700'
+                      : 'text-zinc-200 hover:text-orange-300'
                   }`}
                   title={
                     canAccessIndustrialOutputs
@@ -3109,8 +3889,19 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                       : 'Descargar Cotización Comercial en PDF con Renders 3D y Precios'
                   }
                 >
-                  <ModuleMenuIcon kind="dock_blueprints" size={14} className="text-slate-400" />
-                  <span>{canAccessIndustrialOutputs ? 'Planos y Despiece' : 'Cotización PDF'}</span>
+                  {hoveredDockItemId === 'blueprints' && (
+                    <motion.span
+                      layoutId="bottom-dock-glass-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                      className={`pointer-events-none absolute inset-0 rounded-xl xl:rounded-full border ${
+                        isLight
+                          ? 'bg-white/95 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                          : 'bg-white/[0.13] border-white/22 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                      }`}
+                    />
+                  )}
+                  <ModuleMenuIcon kind="dock_blueprints" size={14} className={`relative z-10 transition-colors ${hoveredDockItemId === 'blueprints' ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="relative z-10">{canAccessIndustrialOutputs ? 'Planos y Despiece' : 'Cotización PDF'}</span>
                 </button>
               </div>
             </div>
@@ -3219,59 +4010,419 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
            </button>
          </div>
       
-    <aside className={`${isRightSidebarCollapsed ? 'hidden' : ((activeMobileTab !== 'catalog' && activeMobileTab !== 'scene') ? 'flex' : 'hidden lg:flex')} flex-col relative lg:absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:bottom-2 xl:bottom-2.5 2xl:bottom-3 lg:right-2 xl:right-2.5 2xl:right-3 z-20 order-3 lg:order-none flex-1 lg:flex-none w-full lg:w-[276px] xl:w-[296px] 2xl:w-[344px] min-h-0 backdrop-blur-xl border-t lg:border lg:rounded-2xl h-auto lg:h-auto pointer-events-auto transition-all overflow-hidden ${
-      isLight
-        ? 'bg-white/88 border-slate-200/85 shadow-[0_8px_30px_rgba(15,23,42,0.07)] text-slate-800'
-        : 'bg-zinc-950/85 border-white/10 shadow-[0_10px_34px_rgba(0,0,0,0.5)] text-slate-200'
-    }`}>
-      {/* Selector de Pestañas Superior Segmentado (Desktop >= lg) */}
-      <header className={`hidden lg:flex items-center gap-1 2xl:gap-1.5 p-2 2xl:p-2.5 2xl:pb-2 shrink-0 transition-colors ${
-        isLight ? 'border-b border-slate-100/90' : 'border-b border-white/10'
+         {/* Cápsula Colapsada Liquid Glass del Menú Lateral Derecho (Desktop) */}
+         <AnimatePresence>
+           {isRightSidebarCollapsed && (
+             <motion.div
+               key="right-sidebar-capsule"
+               initial={{ opacity: 0, x: 16, scale: 0.94 }}
+               animate={{ opacity: 1, x: 0, scale: 1 }}
+               exit={{ opacity: 0, x: 12, scale: 0.94 }}
+               transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+               onMouseLeave={() => setHoveredRightRailItem(null)}
+               className={`hidden lg:flex flex-col items-center gap-1 py-2 px-1.5 z-20 absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:right-2 xl:right-2.5 2xl:right-3 w-[56px] max-h-[calc(100%-82px)] rounded-full border backdrop-blur-2xl pointer-events-auto select-none ${
+                 isLight
+                   ? 'bg-white/78 border-white/80 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.12)]'
+                   : 'bg-zinc-950/72 border-white/15 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.55)]'
+               }`}
+             >
+               {/* Cabecera de cápsula: Insignia Inspector + botón circular flotante expandir (<) */}
+               <div className="relative flex items-center justify-center w-full pb-1">
+                 <button
+                   type="button"
+                   onClick={() => setIsRightSidebarCollapsed(false)}
+                   onMouseEnter={(e) => {
+                     const rect = e.currentTarget.getBoundingClientRect();
+                     setHoveredRightRailItem({
+                       id: 'right-rail-brand',
+                       label: 'Expandir Propiedades',
+                       top: rect.top + rect.height / 2,
+                       right: window.innerWidth - rect.left + 14,
+                     });
+                   }}
+                   className="w-9 h-9 rounded-full bg-gradient-to-br from-orange-500 to-orange-600 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(249,115,22,0.38)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                   aria-label="Expandir Inspector de Propiedades"
+                 >
+                   <Sliders size={16} strokeWidth={2} />
+                 </button>
+                 <button
+                   type="button"
+                   onClick={() => setIsRightSidebarCollapsed(false)}
+                   onMouseEnter={(e) => {
+                     const rect = e.currentTarget.getBoundingClientRect();
+                     setHoveredRightRailItem({
+                       id: 'right-rail-expand',
+                       label: 'Expandir inspector',
+                       top: rect.top + rect.height / 2,
+                       right: window.innerWidth - rect.left + 10,
+                     });
+                   }}
+                   className={`absolute -left-3.5 top-1.5 w-6 h-6 rounded-full border flex items-center justify-center shadow-md transition-transform hover:scale-110 active:scale-95 cursor-pointer ${
+                     isLight
+                       ? 'bg-white border-slate-200/90 text-slate-700 hover:text-orange-600'
+                       : 'bg-zinc-100 border-white/80 text-zinc-900 hover:text-orange-600'
+                   }`}
+                   aria-label="Expandir panel derecho"
+                 >
+                   <ChevronLeft size={13} strokeWidth={2.25} />
+                 </button>
+               </div>
+
+               {/* Pestañas y accesos rápidos dentro de la cápsula derecha */}
+               <div className="flex flex-col items-center gap-0.5 w-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                 {[
+                   ...(hasSelectedModuleTarget
+                     ? [{
+                         id: 'right-rail-module',
+                         label: multiSelectMode && selectedCabinetIds.length > 0 ? `Grupo (${selectedCabinetIds.length})` : 'Propiedades del Módulo',
+                         icon: <Sliders size={15} strokeWidth={1.85} />,
+                         active: rightTab === 'module',
+                         badge: multiSelectMode && selectedCabinetIds.length > 0 ? selectedCabinetIds.length : undefined,
+                         badgeTone: 'orange' as const,
+                         hasDot: true,
+                         onClick: () => expandRightSidebarToTab('module'),
+                       }]
+                     : []),
+                   {
+                     id: 'right-rail-materials',
+                     label: 'Acabados Globales',
+                     icon: <Palette size={15} strokeWidth={1.85} />,
+                     active: rightTab === 'materials',
+                     badge: undefined as number | undefined,
+                     badgeTone: 'orange' as const,
+                     hasDot: false,
+                     onClick: () => expandRightSidebarToTab('materials'),
+                   },
+                   {
+                     id: 'right-rail-engineering',
+                     label: 'Herrajes y Perfilería',
+                     icon: <Wrench size={15} strokeWidth={1.85} />,
+                     active: rightTab === 'engineering',
+                     badge: undefined as number | undefined,
+                     badgeTone: 'orange' as const,
+                     hasDot: false,
+                     onClick: () => expandRightSidebarToTab('engineering'),
+                   },
+                   {
+                     id: 'right-rail-mep',
+                     label: 'Trazado MEP',
+                     icon: <ModuleMenuIcon kind="tab_mep" size={15} />,
+                     active: rightTab === 'mep',
+                     badge: mepClashes.length > 0 ? mepClashes.length : undefined,
+                     badgeTone: 'rose' as const,
+                     hasDot: false,
+                     onClick: () => expandRightSidebarToTab('mep'),
+                   },
+                   {
+                     id: 'right-rail-decoration',
+                     label: 'Decoración',
+                     icon: <Armchair size={15} strokeWidth={1.85} />,
+                     active: rightTab === 'decoration',
+                     badge: undefined as number | undefined,
+                     badgeTone: 'orange' as const,
+                     hasDot: false,
+                     onClick: () => expandRightSidebarToTab('decoration'),
+                   },
+                 ].map((item) => {
+                   const isHovered = hoveredRightRailItem?.id === item.id;
+                   return (
+                     <button
+                       key={item.id}
+                       type="button"
+                       onClick={item.onClick}
+                       onMouseEnter={(e) => {
+                         const rect = e.currentTarget.getBoundingClientRect();
+                         setHoveredRightRailItem({
+                           id: item.id,
+                           label: item.label,
+                           badge: item.badge,
+                           top: rect.top + rect.height / 2,
+                           right: window.innerWidth - rect.left + 14,
+                         });
+                       }}
+                       className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                         item.active
+                           ? isLight
+                             ? 'text-orange-600'
+                             : 'text-orange-400'
+                           : isLight
+                             ? 'text-slate-600 hover:text-slate-900'
+                             : 'text-zinc-300 hover:text-white'
+                       }`}
+                       aria-label={item.label}
+                     >
+                       {item.active && (
+                         <span
+                           aria-hidden="true"
+                           className={`absolute inset-0.5 rounded-full border ${
+                             isLight
+                               ? 'bg-orange-500/12 border-orange-400/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]'
+                               : 'bg-white/12 border-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                           }`}
+                         />
+                       )}
+                       {isHovered && (
+                         <motion.span
+                           layoutId="right-rail-glass-pill"
+                           transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                           className={`absolute inset-0.5 rounded-full border ${
+                             isLight
+                               ? 'bg-slate-900/[0.07] border-slate-300/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                               : 'bg-white/[0.14] border-white/25 shadow-[inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                           }`}
+                         />
+                       )}
+                       <span className="relative z-10 flex items-center justify-center">{item.icon}</span>
+                       {item.badge !== undefined && (
+                         <span className={`absolute top-1 right-1 z-20 min-w-[15px] h-[15px] px-1 rounded-full text-white text-[9px] font-bold tabular-nums flex items-center justify-center shadow-xs ${
+                           item.badgeTone === 'rose' ? 'bg-rose-500' : 'bg-orange-500'
+                         }`}>
+                           {item.badge}
+                         </span>
+                       )}
+                       {item.hasDot && item.badge === undefined && (
+                         <span className="absolute top-1.5 right-1.5 z-20 w-1.5 h-1.5 rounded-full bg-orange-500 shadow-[0_0_6px_rgba(249,115,22,0.8)]" />
+                       )}
+                     </button>
+                   );
+                 })}
+
+                 <div className={`w-6 h-px my-1 shrink-0 ${isLight ? 'bg-slate-300/70' : 'bg-white/15'}`} />
+
+                 {[
+                   {
+                     id: 'islandBack',
+                     tab: 'materials' as const,
+                     label: 'Placa trasera isla',
+                     badge: islandBackConfig.enabled ? 'Activa' : undefined,
+                     icon: <Layers size={14} strokeWidth={1.75} />,
+                     active: islandBackConfig.enabled,
+                   },
+                   {
+                     id: 'roomFinishes',
+                     tab: 'materials' as const,
+                     label: 'Acabados de Estancia',
+                     badge: undefined as string | undefined,
+                     icon: <Columns size={14} strokeWidth={1.75} />,
+                     active: false,
+                   },
+                   {
+                     id: 'globalDecoratives',
+                     tab: 'materials' as const,
+                     label: 'Decorativos Globales',
+                     badge: undefined as string | undefined,
+                     icon: <Sparkles size={14} strokeWidth={1.75} />,
+                     active: false,
+                   },
+                   {
+                     id: 'gola',
+                     tab: 'engineering' as const,
+                     label: 'Sistema Gola',
+                     badge: golaSystem !== 'none' ? (golaSystem === 'black' ? 'Negro' : 'Gris') : undefined,
+                     icon: <ModuleMenuIcon kind="eng_gola" size={14} />,
+                     active: golaSystem !== 'none',
+                   },
+                   {
+                     id: 'socle',
+                     tab: 'engineering' as const,
+                     label: 'Zócalo & Perfilería',
+                     badge: showSocle ? `${socleHeight ?? 10}cm` : undefined,
+                     icon: <ModuleMenuIcon kind="eng_socle" size={14} />,
+                     active: showSocle,
+                   },
+                   {
+                     id: 'handles',
+                     tab: 'engineering' as const,
+                     label: 'Tiradores & Pomos',
+                     badge: undefined as string | undefined,
+                     icon: <ModuleMenuIcon kind="eng_handles" size={14} />,
+                     active: false,
+                   },
+                   {
+                     id: 'tapacantos',
+                     tab: 'engineering' as const,
+                     label: 'Tapacantos Industriales',
+                     badge: `${globalState.edgeBandingThicknessCabinets}/${globalState.edgeBandingThicknessFronts}`,
+                     icon: <ModuleMenuIcon kind="eng_tapacantos" size={14} />,
+                     active: false,
+                   },
+                   {
+                     id: 'assembly',
+                     tab: 'engineering' as const,
+                     label: 'Armado y Sujeción',
+                     badge: globalState.assemblyType === 'spax' ? 'Spax' : 'Minifix',
+                     icon: <ModuleMenuIcon kind="eng_assembly" size={14} />,
+                     active: false,
+                   },
+                 ].map((sec) => {
+                   const isHovered = hoveredRightRailItem?.id === `right-rail-sec-${sec.id}`;
+                   const isOpenSec = Boolean(openAccordions[sec.id]);
+                   return (
+                     <button
+                       key={sec.id}
+                       type="button"
+                       onClick={() => expandRightSidebarToSection(sec.tab, sec.id)}
+                       onMouseEnter={(e) => {
+                         const rect = e.currentTarget.getBoundingClientRect();
+                         setHoveredRightRailItem({
+                           id: `right-rail-sec-${sec.id}`,
+                           label: sec.label,
+                           badge: sec.badge,
+                           top: rect.top + rect.height / 2,
+                           right: window.innerWidth - rect.left + 14,
+                         });
+                       }}
+                       className={`relative w-10 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                         sec.active
+                           ? 'text-orange-500'
+                           : isOpenSec
+                             ? isLight
+                               ? 'text-slate-800'
+                               : 'text-white'
+                             : isLight
+                               ? 'text-slate-500 hover:text-slate-900'
+                               : 'text-zinc-400 hover:text-white'
+                       }`}
+                       aria-label={sec.label}
+                     >
+                       {sec.active && (
+                         <span
+                           aria-hidden="true"
+                           className={`absolute inset-0.5 rounded-full border ${
+                             isLight
+                               ? 'bg-orange-500/12 border-orange-400/50'
+                               : 'bg-orange-500/20 border-orange-400/45'
+                           }`}
+                         />
+                       )}
+                       {isHovered && (
+                         <motion.span
+                           layoutId="right-rail-glass-pill"
+                           transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+                           className={`absolute inset-0.5 rounded-full border ${
+                             isLight
+                               ? 'bg-slate-900/[0.07] border-slate-300/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                               : 'bg-white/[0.14] border-white/25 shadow-[inset_0_1px_2px_rgba(255,255,255,0.2)]'
+                           }`}
+                         />
+                       )}
+                       <span className="relative z-10 flex items-center justify-center">{sec.icon}</span>
+                       {sec.active && (
+                         <span className="absolute top-1.5 right-1.5 z-20 w-1.5 h-1.5 rounded-full bg-orange-500 shadow-[0_0_6px_rgba(249,115,22,0.8)]" />
+                       )}
+                     </button>
+                   );
+                 })}
+               </div>
+             </motion.div>
+           )}
+         </AnimatePresence>
+
+         {/* Tooltip Flotante Liquid Glass para el Rail Derecho Colapsado (Desktop) */}
+         <AnimatePresence>
+           {isRightSidebarCollapsed && hoveredRightRailItem && (
+             <motion.div
+               key="right-rail-tooltip"
+               initial={{ opacity: 0, x: 6, scale: 0.96 }}
+               animate={{ opacity: 1, x: 0, scale: 1, top: hoveredRightRailItem.top }}
+               exit={{ opacity: 0, x: 4, scale: 0.96 }}
+               transition={{ type: 'spring', stiffness: 520, damping: 34, mass: 0.6 }}
+               style={{ right: hoveredRightRailItem.right, top: hoveredRightRailItem.top }}
+               className={`hidden lg:flex fixed -translate-y-1/2 z-40 pointer-events-none items-center gap-2 px-3 py-1.5 rounded-xl border backdrop-blur-2xl whitespace-nowrap text-xs font-medium ${
+                 isLight
+                   ? 'bg-white/88 border-white/90 text-slate-800 shadow-[0_10px_28px_rgba(15,23,42,0.14)] ring-1 ring-slate-200/70'
+                   : 'bg-zinc-900/86 border-white/15 text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.55)] ring-1 ring-inset ring-white/10'
+               }`}
+             >
+               <span>{hoveredRightRailItem.label}</span>
+               {hoveredRightRailItem.badge !== undefined && (
+                 <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums ${
+                   isLight ? 'bg-orange-500/12 text-orange-700' : 'bg-white/12 text-zinc-200'
+                 }`}>
+                   {hoveredRightRailItem.badge}
+                 </span>
+               )}
+             </motion.div>
+           )}
+         </AnimatePresence>
+
+    {/* Panel Expandido del Menú Lateral Derecho (Desktop Liquid Glass + Móvil limpio) */}
+    <motion.aside
+      initial={false}
+      animate={{ opacity: isRightSidebarCollapsed ? 0 : 1, x: isRightSidebarCollapsed ? 14 : 0 }}
+      transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+      className={`${isRightSidebarCollapsed ? 'hidden' : ((activeMobileTab !== 'catalog' && activeMobileTab !== 'scene') ? 'flex' : 'hidden lg:flex')} flex-col gap-2 2xl:gap-2.5 relative lg:absolute lg:top-[62px] xl:top-[66px] 2xl:top-[74px] lg:bottom-2 xl:bottom-2.5 2xl:bottom-3 lg:right-2 xl:right-2.5 2xl:right-3 z-20 order-3 lg:order-none flex-1 lg:flex-none w-full lg:w-[276px] xl:w-[296px] 2xl:w-[344px] min-h-0 h-auto lg:h-auto lg:pointer-events-none border-t lg:border-0 ${
+        isLight
+          ? 'bg-white lg:bg-transparent border-slate-200 text-slate-800'
+          : 'bg-zinc-900 lg:bg-transparent border-white/10 text-slate-200'
+      }`}
+    >
+      {/* Tarjeta Superior Separada: Selector de Pestañas Liquid Glass (Desktop >= lg) */}
+      <header className={`relative hidden lg:flex items-center gap-1 p-1 rounded-2xl border backdrop-blur-2xl pointer-events-auto shrink-0 transition-all ${
+        isLight
+          ? 'bg-white/80 border-white/85 ring-1 ring-inset ring-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.08)]'
+          : 'bg-zinc-950/75 border-white/15 ring-1 ring-inset ring-white/10 shadow-[0_12px_34px_rgba(0,0,0,0.48)]'
       }`}>
         <button
           type="button"
           onClick={() => setIsRightSidebarCollapsed(true)}
-          className={`shrink-0 p-1.5 rounded-xl transition-colors cursor-pointer ${
+          className={`absolute -left-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full border flex items-center justify-center shadow-md transition-transform hover:scale-110 active:scale-95 cursor-pointer z-20 ${
             isLight
-              ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100/90'
-              : 'text-slate-500 hover:text-white hover:bg-white/10'
+              ? 'bg-white border-slate-200/90 text-slate-600 hover:text-orange-600'
+              : 'bg-zinc-100 border-white/80 text-zinc-900 hover:text-orange-600'
           }`}
-          title="Ocultar Inspector de Propiedades"
-          aria-label="Ocultar Inspector de Propiedades"
+          title="Contraer a barra lateral compacta"
+          aria-label="Contraer Inspector de Propiedades"
         >
-          <ChevronRight size={14} strokeWidth={1.75} />
+          <ChevronRight size={13} strokeWidth={2.25} />
         </button>
-        <nav className={`flex-1 min-w-0 p-0.5 2xl:p-1 rounded-xl border ${
-          isLight ? 'bg-slate-100/90 border-slate-200/60' : 'bg-white/[0.04] border-white/10'
-        }`}>
-          <div className={`grid ${hasSelectedModuleTarget ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5`}>
+        <nav className="flex-1 min-w-0 relative">
+          <div className={`grid ${hasSelectedModuleTarget ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5 relative`} onMouseLeave={() => setHoveredRightTabId(null)}>
             {hasSelectedModuleTarget && (
               <button
+                type="button"
+                onMouseEnter={() => setHoveredRightTabId('module')}
                 onClick={() => setRightTab('module')}
-                className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
+                className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 2xl:py-2 rounded-xl text-[10px] 2xl:text-[11px] font-medium transition-colors cursor-pointer ${
                   rightTab === 'module'
                     ? isLight
-                      ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                      : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                      ? 'text-slate-900 font-semibold'
+                      : 'text-white font-semibold'
                     : isLight
-                      ? 'text-slate-500 hover:text-slate-800'
+                      ? 'text-slate-500 hover:text-slate-900'
                       : 'text-slate-400 hover:text-white'
                 }`}
                 title="Propiedades del elemento seleccionado"
               >
-                <span className="truncate">
+                {rightTab === 'module' && (
+                  <motion.span
+                    layoutId="right-tab-active-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className={`absolute inset-0 rounded-xl border ${
+                      isLight
+                        ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                        : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                    }`}
+                  />
+                )}
+                {hoveredRightTabId === 'module' && rightTab !== 'module' && (
+                  <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+                )}
+                <span className="relative z-10 truncate">
                   {multiSelectMode && selectedCabinetIds.length > 0
                     ? `Grupo (${selectedCabinetIds.length})`
                     : 'Módulo'}
                 </span>
-                <span className="w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
+                <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
                 {rightTab === 'module' && (
-                  <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500 z-10" />
                 )}
               </button>
             )}
 
             <button
+              type="button"
+              onMouseEnter={() => setHoveredRightTabId('materials')}
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
@@ -3279,24 +4430,40 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeAuxCountertopId) setActiveAuxCountertopId(null);
                 setRightTab('materials');
               }}
-              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 2xl:py-2 rounded-xl text-[10px] 2xl:text-[11px] font-medium transition-colors cursor-pointer ${
                 rightTab === 'materials'
                   ? isLight
-                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-white font-semibold'
                   : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
+                    ? 'text-slate-500 hover:text-slate-900'
                     : 'text-slate-400 hover:text-white'
               }`}
               title="Acabados Globales de Cocina y Estancia"
             >
-              <span className="truncate">Acabados</span>
               {rightTab === 'materials' && (
-                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+                <motion.span
+                  layoutId="right-tab-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`absolute inset-0 rounded-xl border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {hoveredRightTabId === 'materials' && rightTab !== 'materials' && (
+                <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+              )}
+              <span className="relative z-10 truncate">Acabados</span>
+              {rightTab === 'materials' && (
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500 z-10" />
               )}
             </button>
 
             <button
+              type="button"
+              onMouseEnter={() => setHoveredRightTabId('engineering')}
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
@@ -3304,24 +4471,40 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeAuxCountertopId) setActiveAuxCountertopId(null);
                 setRightTab('engineering');
               }}
-              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 2xl:py-2 rounded-xl text-[10px] 2xl:text-[11px] font-medium transition-colors cursor-pointer ${
                 rightTab === 'engineering'
                   ? isLight
-                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-white font-semibold'
                   : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
+                    ? 'text-slate-500 hover:text-slate-900'
                     : 'text-slate-400 hover:text-white'
               }`}
               title="Herrajes, Gola, Zócalos y Tapacantos"
             >
-              <span className="truncate">Herrajes</span>
               {rightTab === 'engineering' && (
-                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+                <motion.span
+                  layoutId="right-tab-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`absolute inset-0 rounded-xl border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {hoveredRightTabId === 'engineering' && rightTab !== 'engineering' && (
+                <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+              )}
+              <span className="relative z-10 truncate">Herrajes</span>
+              {rightTab === 'engineering' && (
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500 z-10" />
               )}
             </button>
 
             <button
+              type="button"
+              onMouseEnter={() => setHoveredRightTabId('mep')}
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
@@ -3329,29 +4512,45 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeAuxCountertopId) setActiveAuxCountertopId(null);
                 setRightTab('mep');
               }}
-              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 2xl:py-2 rounded-xl text-[10px] 2xl:text-[11px] font-medium transition-colors cursor-pointer ${
                 rightTab === 'mep'
                   ? isLight
-                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-white font-semibold'
                   : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
+                    ? 'text-slate-500 hover:text-slate-900'
                     : 'text-slate-400 hover:text-white'
               }`}
               title="Trazado MEP & Interferencias"
             >
-              <span className="truncate">MEP</span>
+              {rightTab === 'mep' && (
+                <motion.span
+                  layoutId="right-tab-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`absolute inset-0 rounded-xl border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {hoveredRightTabId === 'mep' && rightTab !== 'mep' && (
+                <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+              )}
+              <span className="relative z-10 truncate">MEP</span>
               {mepClashes.length > 0 && (
-                <span className="px-1 py-[1px] bg-rose-500 text-white rounded-full text-[9px] font-bold leading-none">
+                <span className="relative z-10 px-1 py-[1px] bg-rose-500 text-white rounded-full text-[9px] font-bold leading-none">
                   {mepClashes.length}
                 </span>
               )}
               {rightTab === 'mep' && (
-                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500 z-10" />
               )}
             </button>
 
             <button
+              type="button"
+              onMouseEnter={() => setHoveredRightTabId('decoration')}
               onClick={() => {
                 if (activeCabinetId) setActiveCabinet(null);
                 if (activeArchElementId) setActiveArchElement(null);
@@ -3359,28 +4558,51 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                 if (activeAuxCountertopId) setActiveAuxCountertopId(null);
                 setRightTab('decoration');
               }}
-              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 rounded-lg text-[10px] 2xl:text-[11px] font-medium transition-all cursor-pointer ${
+              className={`relative flex items-center justify-center gap-0.5 2xl:gap-1 px-0.5 2xl:px-1.5 py-1.5 2xl:py-2 rounded-xl text-[10px] 2xl:text-[11px] font-medium transition-colors cursor-pointer ${
                 rightTab === 'decoration'
                   ? isLight
-                    ? 'bg-white text-orange-600 font-semibold shadow-xs'
-                    : 'bg-zinc-800 text-orange-400 font-semibold shadow-xs'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-white font-semibold'
                   : isLight
-                    ? 'text-slate-500 hover:text-slate-800'
+                    ? 'text-slate-500 hover:text-slate-900'
                     : 'text-slate-400 hover:text-white'
               }`}
               title="Decoración & Remodelación Espacial"
             >
-              <span className="truncate">Deco</span>
               {rightTab === 'decoration' && (
-                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500" />
+                <motion.span
+                  layoutId="right-tab-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className={`absolute inset-0 rounded-xl border ${
+                    isLight
+                      ? 'bg-white/95 border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_1px_rgba(255,255,255,0.9)]'
+                      : 'bg-white/[0.13] border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]'
+                  }`}
+                />
+              )}
+              {hoveredRightTabId === 'decoration' && rightTab !== 'decoration' && (
+                <LiquidGlassPill layoutId="right-tab-hover-pill" isLight={isLight} variant="subtle" />
+              )}
+              <span className="relative z-10 truncate">Deco</span>
+              {rightTab === 'decoration' && (
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-orange-500 z-10" />
               )}
             </button>
           </div>
         </nav>
       </header>
 
+      {/* Tarjeta Principal Flotante Liquid Glass: Contenido Scrollable del Inspector */}
+      <div className={`flex-1 min-h-0 flex flex-col lg:rounded-3xl lg:border lg:backdrop-blur-2xl lg:pointer-events-auto overflow-hidden transition-all ${
+        isLight
+          ? 'lg:bg-white/80 lg:border-white/85 lg:ring-1 lg:ring-inset lg:ring-white/90 lg:shadow-[0_14px_38px_rgba(15,23,42,0.09)]'
+          : 'lg:bg-zinc-950/74 lg:border-white/15 lg:ring-1 lg:ring-inset lg:ring-white/10 lg:shadow-[0_16px_42px_rgba(0,0,0,0.5)]'
+      }`}>
       {/* Contenido Scrollable según Pestaña */}
-      <div className={`flex-1 overflow-y-auto p-2.5 xl:p-3 2xl:p-3.5 ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}>
+      <div
+        className={`flex-1 overflow-y-auto p-2.5 xl:p-3 2xl:p-3.5 ${isLight ? 'custom-scrollbar-light' : 'custom-scrollbar'}`}
+        onMouseLeave={() => setHoveredRightAccordionId(null)}
+      >
         {rightTab === 'decoration' && (
           <DecorationSection theme={theme} />
         )}
@@ -4097,12 +5319,12 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
         )}
 
         {rightTab === 'materials' && (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2" onMouseLeave={() => setHoveredRightAccordionId(null)}>
             {/* Encabezado contextual: Alcance Global */}
             <section
-              className={`rounded-xl border px-3 py-2.5 mb-1 transition-all ${
+              className={`rounded-2xl border px-3 py-2.5 mb-0.5 transition-all ${
                 isLight
-                  ? 'border-slate-200/85 bg-slate-50/80'
+                  ? 'border-slate-200/75 bg-white/60'
                   : 'border-white/10 bg-white/[0.04]'
               }`}
               data-purpose="scope-indicator"
@@ -4136,167 +5358,71 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </section>
 
             {/* 1. Placa trasera exterior isla */}
-            <div className={`relative rounded-xl border overflow-hidden transition-all ${
-              openAccordions.islandBack
-                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
-                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
-            }`}>
-              {openAccordions.islandBack && (
-                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
-              )}
-              <button
-                type="button"
-                onClick={() => toggleAccordion('islandBack')}
-                aria-expanded={!!openAccordions.islandBack}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
-                  openAccordions.islandBack
-                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
-                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Layers size={14} className={openAccordions.islandBack ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                  <span className={`text-xs font-medium truncate ${
-                    openAccordions.islandBack
-                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold')
-                      : (isLight ? 'text-slate-700' : 'text-slate-200')
-                  }`}>
-                    Placa trasera exterior isla
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                    islandBackConfig.enabled
-                      ? (isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300')
-                      : (isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400')
-                  }`}>
-                    {islandBackConfig.enabled ? 'Activa' : 'Inactiva'}
-                  </span>
-                  {openAccordions.islandBack ? (
-                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
-                  ) : (
-                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                  )}
-                </div>
-              </button>
-              {openAccordions.islandBack && (
-                <div className={`p-2.5 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
-                  <IslandBackPanelConfigSection isLight={isLight} />
-                </div>
-              )}
-            </div>
+            <InspectorAccordion
+              id="islandBack"
+              title="Placa trasera exterior isla"
+              icon={<Layers size={14} />}
+              badge={islandBackConfig.enabled ? 'Activa' : 'Inactiva'}
+              badgeActive={islandBackConfig.enabled}
+              isOpen={!!openAccordions.islandBack}
+              onToggle={() => toggleAccordion('islandBack')}
+              isLight={isLight}
+              isHovered={hoveredRightAccordionId === 'islandBack'}
+              onHoverStart={() => setHoveredRightAccordionId('islandBack')}
+              hoverLayoutId="right-materials-acc-glass-pill"
+              bodyPaddingClass="p-2.5"
+            >
+              <IslandBackPanelConfigSection isLight={isLight} />
+            </InspectorAccordion>
 
             {/* 2. Acabados de Estancia */}
-            <div className={`relative rounded-xl border overflow-hidden transition-all ${
-              openAccordions.roomFinishes
-                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
-                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
-            }`}>
-              {openAccordions.roomFinishes && (
-                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
-              )}
-              <button
-                type="button"
-                onClick={() => toggleAccordion('roomFinishes')}
-                aria-expanded={!!openAccordions.roomFinishes}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
-                  openAccordions.roomFinishes
-                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
-                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Palette size={14} className={openAccordions.roomFinishes ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                  <span className={`text-xs font-medium truncate ${
-                    openAccordions.roomFinishes
-                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold')
-                      : (isLight ? 'text-slate-700' : 'text-slate-200')
-                  }`}>
-                    Acabados de Estancia
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                    isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300'
-                  }`}>
-                    Muros · Pisos
-                  </span>
-                  {openAccordions.roomFinishes ? (
-                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
-                  ) : (
-                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                  )}
-                </div>
-              </button>
-              {openAccordions.roomFinishes && (
-                <div className={`p-2.5 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
-                  <RoomFinishesSection isLight={isLight} />
-                </div>
-              )}
-            </div>
+            <InspectorAccordion
+              id="roomFinishes"
+              title="Acabados de Estancia"
+              icon={<Palette size={14} />}
+              badge="Muros · Pisos"
+              isOpen={!!openAccordions.roomFinishes}
+              onToggle={() => toggleAccordion('roomFinishes')}
+              isLight={isLight}
+              isHovered={hoveredRightAccordionId === 'roomFinishes'}
+              onHoverStart={() => setHoveredRightAccordionId('roomFinishes')}
+              hoverLayoutId="right-materials-acc-glass-pill"
+              bodyPaddingClass="p-2.5"
+            >
+              <RoomFinishesSection isLight={isLight} />
+            </InspectorAccordion>
 
             {/* 3. Decorativos de Cocina (Global) */}
-            <div className={`relative rounded-xl border overflow-hidden transition-all ${
-              openAccordions.globalDecoratives
-                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
-                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
-            }`}>
-              {openAccordions.globalDecoratives && (
-                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
-              )}
-              <button
-                type="button"
-                onClick={() => toggleAccordion('globalDecoratives')}
-                aria-expanded={!!openAccordions.globalDecoratives}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
-                  openAccordions.globalDecoratives
-                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]')
-                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Sparkles size={14} className={openAccordions.globalDecoratives ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                  <span className={`text-xs font-medium truncate ${
-                    openAccordions.globalDecoratives
-                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold')
-                      : (isLight ? 'text-slate-700' : 'text-slate-200')
-                  }`}>
-                    Decorativos de Cocina (Global)
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                    isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                  }`}>
-                    Toda la Cocina
-                  </span>
-                  {openAccordions.globalDecoratives ? (
-                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
-                  ) : (
-                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                  )}
-                </div>
-              </button>
-              {openAccordions.globalDecoratives && (
-                <div className={`p-2.5 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
-                  <TexturesSection 
-                    onSelectTexture={handleGlobalTextureSelect}
-                    title="Decorativos de Cocina (Global)"
-                    badgeText="Toda la Cocina"
-                    isLight={isLight}
-                  />
-                </div>
-              )}
-            </div>
+            <InspectorAccordion
+              id="globalDecoratives"
+              title="Decorativos de Cocina (Global)"
+              icon={<Sparkles size={14} />}
+              badge="Toda la Cocina"
+              badgeActive
+              isOpen={!!openAccordions.globalDecoratives}
+              onToggle={() => toggleAccordion('globalDecoratives')}
+              isLight={isLight}
+              isHovered={hoveredRightAccordionId === 'globalDecoratives'}
+              onHoverStart={() => setHoveredRightAccordionId('globalDecoratives')}
+              hoverLayoutId="right-materials-acc-glass-pill"
+              bodyPaddingClass="p-2.5"
+            >
+              <TexturesSection 
+                onSelectTexture={handleGlobalTextureSelect}
+                title="Decorativos de Cocina (Global)"
+                badgeText="Toda la Cocina"
+                isLight={isLight}
+              />
+            </InspectorAccordion>
           </div>
         )}
 
         {rightTab === 'engineering' && (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2" onMouseLeave={() => setHoveredRightAccordionId(null)}>
             {/* Encabezado contextual: Herrajes Globales */}
-            <div className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 mb-1 ${
+            <div className={`px-3 py-2.5 rounded-2xl border flex items-center justify-between gap-2 mb-0.5 ${
               isLight
-                ? 'bg-slate-50/80 border-slate-200/85'
+                ? 'bg-white/60 border-slate-200/75'
                 : 'bg-white/[0.04] border-white/10'
             }`}>
               <div className="flex items-center gap-1.5 min-w-0">
@@ -4324,541 +5450,399 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             </div>
 
             {/* 1. Sistema de Apertura (Perfil Gola) */}
-            <div className={`relative rounded-xl border overflow-hidden transition-all ${
-              openAccordions.gola
-                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
-                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
-            }`}>
-              {openAccordions.gola && (
-                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
-              )}
-              <button
-                type="button"
-                onClick={() => toggleAccordion('gola')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
-                  openAccordions.gola 
-                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
-                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ModuleMenuIcon kind="eng_gola" size={14} className={openAccordions.gola ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                  <span className={`text-xs font-medium truncate ${
-                    openAccordions.gola 
-                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
-                      : (isLight ? 'text-slate-700' : 'text-slate-200')
-                  }`}>
-                    Sistema de Apertura (Gola)
-                  </span>
+            <InspectorAccordion
+              id="gola"
+              title="Sistema de Apertura (Gola)"
+              icon={<ModuleMenuIcon kind="eng_gola" size={14} />}
+              badge={golaSystem === 'none' ? 'Sin Gola' : golaSystem === 'black' ? 'Negro Mate' : 'Gris Satinado'}
+              badgeActive={golaSystem !== 'none'}
+              isOpen={!!openAccordions.gola}
+              onToggle={() => toggleAccordion('gola')}
+              isLight={isLight}
+              isHovered={hoveredRightAccordionId === 'gola'}
+              onHoverStart={() => setHoveredRightAccordionId('gola')}
+              hoverLayoutId="right-engineering-acc-glass-pill"
+            >
+              <div className="flex flex-col gap-2">
+                <div className="grid grid-cols-3 gap-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                  {[
+                    { id: 'none', label: 'Sin Gola', colorDot: null },
+                    { id: 'aluminum', label: 'Gris Satinado', colorDot: 'bg-slate-300 border-slate-400' },
+                    { id: 'black', label: 'Negro Mate', colorDot: 'bg-zinc-900 border-zinc-700' },
+                  ].map((opt) => {
+                    const isActive = golaSystem === opt.id;
+                    const optKey = `gola:${opt.id}`;
+                    const isHoveredOpt = hoveredEngOptionKey === optKey;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                        onClick={() => setGolaSystem(opt.id as any)}
+                        className={`relative py-2 px-1 rounded-xl text-[11px] font-medium transition-colors cursor-pointer flex flex-col items-center justify-center gap-1 border overflow-hidden ${
+                          isActive
+                            ? isLight
+                              ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                              : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                            : isLight
+                              ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                              : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        {isHoveredOpt && !isActive && (
+                          <LiquidGlassPill layoutId="eng-gola-glass-pill" isLight={isLight} />
+                        )}
+                        {opt.colorDot && (
+                          <span className={`relative z-10 w-2.5 h-2.5 rounded-full border ${opt.colorDot}`} />
+                        )}
+                        <span className="relative z-10">{opt.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                    golaSystem !== 'none'
-                      ? (isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300')
-                      : (isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400')
-                  }`}>
-                    {golaSystem === 'none' ? 'Sin Gola' : golaSystem === 'black' ? 'Negro Mate' : 'Gris Satinado'}
-                  </span>
-                  {openAccordions.gola ? (
-                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
-                  ) : (
-                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                  )}
-                </div>
-              </button>
-
-              {openAccordions.gola && (
-                <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
-                  <div className="flex flex-col gap-2">
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[
-                        { id: 'none', label: 'Sin Gola', colorDot: null },
-                        { id: 'aluminum', label: 'Gris Satinado', colorDot: 'bg-slate-300 border-slate-400' },
-                        { id: 'black', label: 'Negro Mate', colorDot: 'bg-zinc-900 border-zinc-700' },
-                      ].map((opt) => (
-                        <button
-                          key={opt.id}
-                          onClick={() => setGolaSystem(opt.id as any)}
-                          className={`py-2 px-1 rounded-xl text-[11px] font-medium transition-all cursor-pointer flex flex-col items-center justify-center gap-1 border ${
-                            golaSystem === opt.id
-                              ? isLight
-                                ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                              : isLight
-                                ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                          }`}
-                        >
-                          {opt.colorDot && (
-                            <span className={`w-2.5 h-2.5 rounded-full border ${opt.colorDot}`} />
-                          )}
-                          <span>{opt.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <p className={`text-[11px] leading-relaxed mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                      {golaSystem === 'none'
-                        ? 'Los muebles se fabrican con tiradores tradicionales estándar y frentes a cota completa.'
-                        : `Perfil Provelcar x175 (L superior -35mm) y x176 (C intermedio 40mm) en acabado ${golaSystem === 'black' ? 'Negro Mate Anodizado' : 'Aluminio Gris Satinado / Claro'}. Descuenta alturas automáticamente y suprime tiradores convencionales.`}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
+                <p className={`text-[11px] leading-relaxed mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {golaSystem === 'none'
+                    ? 'Los muebles se fabrican con tiradores tradicionales estándar y frentes a cota completa.'
+                    : `Perfil Provelcar x175 (L superior -35mm) y x176 (C intermedio 40mm) en acabado ${golaSystem === 'black' ? 'Negro Mate Anodizado' : 'Aluminio Gris Satinado / Claro'}. Descuenta alturas automáticamente y suprime tiradores convencionales.`}
+                </p>
+              </div>
+            </InspectorAccordion>
 
             {/* 1.1 Zócalo & Perfilería de Piso */}
-            <div className={`relative rounded-xl border overflow-hidden transition-all ${
-              openAccordions.socle
-                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
-                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
-            }`}>
-              {openAccordions.socle && (
-                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
-              )}
-              <button
-                type="button"
-                onClick={() => toggleAccordion('socle')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
-                  openAccordions.socle 
-                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
-                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ModuleMenuIcon kind="eng_socle" size={14} className={openAccordions.socle ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                  <span className={`text-xs font-medium truncate ${
-                    openAccordions.socle 
-                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
-                      : (isLight ? 'text-slate-700' : 'text-slate-200')
-                  }`}>
-                    Zócalo & Perfilería
+            <InspectorAccordion
+              id="socle"
+              title="Zócalo & Perfilería"
+              icon={<ModuleMenuIcon kind="eng_socle" size={14} />}
+              badge={!showSocle ? 'Sin Zócalo' : `${socleFinish === 'black' ? 'Negro' : 'Gris'} (${socleHeight ?? 10}cm)`}
+              badgeActive={showSocle}
+              isOpen={!!openAccordions.socle}
+              onToggle={() => toggleAccordion('socle')}
+              isLight={isLight}
+              isHovered={hoveredRightAccordionId === 'socle'}
+              onHoverStart={() => setHoveredRightAccordionId('socle')}
+              hoverLayoutId="right-engineering-acc-glass-pill"
+            >
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className={`text-xs font-medium shrink-0 ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                    Zócalo Continuo
                   </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                    showSocle
-                      ? (isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300')
-                      : (isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400')
-                  }`}>
-                    {!showSocle ? 'Sin Zócalo' : `${socleFinish === 'black' ? 'Negro' : 'Gris'} (${socleHeight ?? 10}cm)`}
-                  </span>
-                  {openAccordions.socle ? (
-                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
-                  ) : (
-                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                  )}
-                </div>
-              </button>
-
-              {openAccordions.socle && (
-                <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className={`text-xs font-medium shrink-0 ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
-                        Zócalo Continuo
-                      </span>
-                      <div className="w-32">
-                        <ToggleBtn
-                          isLight={isLight}
-                          active={showSocle}
-                          onClick={() => setShowSocle(!showSocle)}
-                          label={showSocle ? `Activo (${socleHeight ?? 10}cm)` : "Oculto"}
-                        />
-                      </div>
-                    </div>
-
-                    {showSocle && (
-                      <div className={`flex flex-col gap-2 pt-2.5 border-t ${isLight ? 'border-slate-200/70' : 'border-white/10'}`}>
-                        <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                          Altura de Zócalo / Patas
-                        </label>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSocleHeight(10)}
-                            className={`py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 border ${
-                              (socleHeight ?? 10) === 10
-                                ? isLight
-                                  ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                                : isLight
-                                  ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                  : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                            }`}
-                          >
-                            <span>10 cm (100 mm)</span>
-                            <span className="text-[10px] font-normal opacity-75">Estándar Moderno</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSocleHeight(15)}
-                            className={`py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 border ${
-                              (socleHeight ?? 10) === 15
-                                ? isLight
-                                  ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                                : isLight
-                                  ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                  : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                            }`}
-                          >
-                            <span>15 cm (150 mm)</span>
-                            <span className="text-[10px] font-normal opacity-75">Estándar Europeo</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {showSocle && (
-                      <div className={`flex flex-col gap-2 pt-2.5 border-t ${isLight ? 'border-slate-200/70' : 'border-white/10'}`}>
-                        <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                          Acabado de Zócalo & Conectores
-                        </label>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSocleFinish('aluminum')}
-                            className={`py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-2 border ${
-                              socleFinish === 'aluminum'
-                                ? isLight
-                                  ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                                : isLight
-                                  ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                  : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                            }`}
-                          >
-                            <span className="w-3 h-3 rounded-full bg-slate-300 border border-slate-400 shrink-0" />
-                            Gris Satinado
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSocleFinish('black')}
-                            className={`py-2 px-2 rounded-xl text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-2 border ${
-                              socleFinish === 'black'
-                                ? isLight
-                                  ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                                : isLight
-                                  ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                  : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                            }`}
-                          >
-                            <span className="w-3 h-3 rounded-full bg-zinc-900 border border-zinc-700 shrink-0" />
-                            Negro Mate
-                          </button>
-                        </div>
-                        <p className={`text-[11px] leading-relaxed mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-                          Perfil continuo estándar de 3000mm (3m) con sello de agua inferior en acabado {socleFinish === 'black' ? 'Negro Mate' : 'Aluminio Satinado / Gris Claro'}. Los esquineros 90° y empalmes 180° se calibran automáticamente en el render y cotización.
-                        </p>
-                      </div>
-                    )}
+                  <div className="w-32">
+                    <ToggleBtn
+                      isLight={isLight}
+                      active={showSocle}
+                      onClick={() => setShowSocle(!showSocle)}
+                      label={showSocle ? `Activo (${socleHeight ?? 10}cm)` : "Oculto"}
+                    />
                   </div>
                 </div>
-              )}
-            </div>
+
+                {showSocle && (
+                  <div className={`flex flex-col gap-2 pt-2.5 border-t ${isLight ? 'border-slate-200/70' : 'border-white/10'}`}>
+                    <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      Altura de Zócalo / Patas
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                      {([
+                        { h: 10 as const, title: '10 cm (100 mm)', sub: 'Estándar Moderno' },
+                        { h: 15 as const, title: '15 cm (150 mm)', sub: 'Estándar Europeo' },
+                      ]).map((opt) => {
+                        const isActive = (socleHeight ?? 10) === opt.h;
+                        const optKey = `socleH:${opt.h}`;
+                        return (
+                          <button
+                            key={opt.h}
+                            type="button"
+                            onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                            onClick={() => setSocleHeight(opt.h)}
+                            className={`relative py-2 px-2 rounded-xl text-xs font-medium transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5 border overflow-hidden ${
+                              isActive
+                                ? isLight
+                                  ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                                : isLight
+                                  ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                  : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {hoveredEngOptionKey === optKey && !isActive && (
+                              <LiquidGlassPill layoutId="eng-socle-h-glass-pill" isLight={isLight} />
+                            )}
+                            <span className="relative z-10">{opt.title}</span>
+                            <span className="relative z-10 text-[10px] font-normal opacity-75">{opt.sub}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {showSocle && (
+                  <div className={`flex flex-col gap-2 pt-2.5 border-t ${isLight ? 'border-slate-200/70' : 'border-white/10'}`}>
+                    <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      Acabado de Zócalo & Conectores
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                      {([
+                        { id: 'aluminum' as const, label: 'Gris Satinado', dot: 'bg-slate-300 border-slate-400' },
+                        { id: 'black' as const, label: 'Negro Mate', dot: 'bg-zinc-900 border-zinc-700' },
+                      ]).map((opt) => {
+                        const isActive = socleFinish === opt.id;
+                        const optKey = `socleF:${opt.id}`;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                            onClick={() => setSocleFinish(opt.id)}
+                            className={`relative py-2 px-2 rounded-xl text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-2 border overflow-hidden ${
+                              isActive
+                                ? isLight
+                                  ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                                : isLight
+                                  ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                  : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {hoveredEngOptionKey === optKey && !isActive && (
+                              <LiquidGlassPill layoutId="eng-socle-f-glass-pill" isLight={isLight} />
+                            )}
+                            <span className={`relative z-10 w-3 h-3 rounded-full border shrink-0 ${opt.dot}`} />
+                            <span className="relative z-10">{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className={`text-[11px] leading-relaxed mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                      Perfil continuo estándar de 3000mm (3m) con sello de agua inferior en acabado {socleFinish === 'black' ? 'Negro Mate' : 'Aluminio Satinado / Gris Claro'}. Los esquineros 90° y empalmes 180° se calibran automáticamente en el render y cotización.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </InspectorAccordion>
 
             {/* 2. Tiradores & Pomos de Mueble */}
-            <div className={`relative rounded-xl border overflow-hidden transition-all ${
-              openAccordions.handles
-                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
-                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
-            }`}>
-              {openAccordions.handles && (
-                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
-              )}
-              <button
-                type="button"
-                onClick={() => toggleAccordion('handles')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
-                  openAccordions.handles 
-                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
-                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ModuleMenuIcon kind="eng_handles" size={14} className={openAccordions.handles ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                  <span className={`text-xs font-medium truncate ${
-                    openAccordions.handles 
-                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
-                      : (isLight ? 'text-slate-700' : 'text-slate-200')
-                  }`}>
-                    Tiradores & Pomos
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                    isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300'
-                  }`}>
-                    {golaSystem !== 'none'
-                      ? 'Gola Activo'
-                      : (HANDLE_CATALOG.find((h) => h.id === handleConfig?.model)?.name?.replace('Tirador ', '') || 'Sin Tirador')}
-                  </span>
-                  {openAccordions.handles ? (
-                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
-                  ) : (
-                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                  )}
-                </div>
-              </button>
-
-              {openAccordions.handles && (
-                <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
-                  <HandlesSection isLight={isLight} />
-                </div>
-              )}
-            </div>
+            <InspectorAccordion
+              id="handles"
+              title="Tiradores & Pomos"
+              icon={<ModuleMenuIcon kind="eng_handles" size={14} />}
+              badge={
+                golaSystem !== 'none'
+                  ? 'Gola Activo'
+                  : (HANDLE_CATALOG.find((h) => h.id === handleConfig?.model)?.name?.replace('Tirador ', '') || 'Sin Tirador')
+              }
+              isOpen={!!openAccordions.handles}
+              onToggle={() => toggleAccordion('handles')}
+              isLight={isLight}
+              isHovered={hoveredRightAccordionId === 'handles'}
+              onHoverStart={() => setHoveredRightAccordionId('handles')}
+              hoverLayoutId="right-engineering-acc-glass-pill"
+            >
+              <HandlesSection isLight={isLight} />
+            </InspectorAccordion>
 
             {/* 3. Tapacantos Industriales */}
-            <div className={`relative rounded-xl border overflow-hidden transition-all ${
-              openAccordions.tapacantos
-                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
-                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
-            }`}>
-              {openAccordions.tapacantos && (
-                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
-              )}
-              <button
-                type="button"
-                onClick={() => toggleAccordion('tapacantos')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
-                  openAccordions.tapacantos 
-                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
-                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ModuleMenuIcon kind="eng_tapacantos" size={14} className={openAccordions.tapacantos ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                  <span className={`text-xs font-medium truncate ${
-                    openAccordions.tapacantos 
-                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
-                      : (isLight ? 'text-slate-700' : 'text-slate-200')
-                  }`}>
-                    Tapacantos Industriales
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md tabular-nums ${
-                    isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300'
-                  }`}>
-                    G:{globalState.edgeBandingThicknessCabinets} / F:{globalState.edgeBandingThicknessFronts} mm
-                  </span>
-                  {openAccordions.tapacantos ? (
-                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
-                  ) : (
-                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                  )}
-                </div>
-              </button>
-
-              {openAccordions.tapacantos && (
-                <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
-                  <div className="flex flex-col gap-3">
-                    <div>
-                      <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tapacanto Gabinetes (mm)</label>
-                      <div className="grid grid-cols-4 gap-1.5 mt-1.5">
-                        {[0.5, 1.0, 1.5, 2.0].map((t) => (
-                          <button 
-                            key={t}
-                            onClick={() => globalState.setEdgeBandingThicknessCabinets(t as any)}
-                            className={`py-1.5 rounded-xl text-xs font-medium tabular-nums transition-all cursor-pointer border ${
-                              globalState.edgeBandingThicknessCabinets === t 
-                                ? isLight
-                                  ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                                : isLight
-                                  ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                  : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                            }`}
-                          >
-                            {t.toFixed(1)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    
-                    <div>
-                      <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tapacanto Frentes (mm)</label>
-                      <div className="grid grid-cols-4 gap-1.5 mt-1.5">
-                        {[0.5, 1.0, 1.5, 2.0].map((t) => (
-                          <button 
-                            key={t}
-                            onClick={() => globalState.setEdgeBandingThicknessFronts(t as any)}
-                            className={`py-1.5 rounded-xl text-xs font-medium tabular-nums transition-all cursor-pointer border ${
-                              globalState.edgeBandingThicknessFronts === t 
-                                ? isLight
-                                  ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                  : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                                : isLight
-                                  ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                  : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                            }`}
-                          >
-                            {t.toFixed(1)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+            <InspectorAccordion
+              id="tapacantos"
+              title="Tapacantos Industriales"
+              icon={<ModuleMenuIcon kind="eng_tapacantos" size={14} />}
+              badge={`G:${globalState.edgeBandingThicknessCabinets} / F:${globalState.edgeBandingThicknessFronts} mm`}
+              badgeTabular
+              isOpen={!!openAccordions.tapacantos}
+              onToggle={() => toggleAccordion('tapacantos')}
+              isLight={isLight}
+              isHovered={hoveredRightAccordionId === 'tapacantos'}
+              onHoverStart={() => setHoveredRightAccordionId('tapacantos')}
+              hoverLayoutId="right-engineering-acc-glass-pill"
+            >
+              <div className="flex flex-col gap-3">
+                <div>
+                  <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tapacanto Gabinetes (mm)</label>
+                  <div className="grid grid-cols-4 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {[0.5, 1.0, 1.5, 2.0].map((t) => {
+                      const isActive = globalState.edgeBandingThicknessCabinets === t;
+                      const optKey = `edgeCab:${t}`;
+                      return (
+                        <button 
+                          key={t}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setEdgeBandingThicknessCabinets(t as any)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium tabular-nums transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-edge-cab-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{t.toFixed(1)}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
-            </div>
+                
+                <div>
+                  <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tapacanto Frentes (mm)</label>
+                  <div className="grid grid-cols-4 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {[0.5, 1.0, 1.5, 2.0].map((t) => {
+                      const isActive = globalState.edgeBandingThicknessFronts === t;
+                      const optKey = `edgeFront:${t}`;
+                      return (
+                        <button 
+                          key={t}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setEdgeBandingThicknessFronts(t as any)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium tabular-nums transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-edge-front-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{t.toFixed(1)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </InspectorAccordion>
 
             {/* 4. Armado y Sujeción */}
-            <div className={`relative rounded-xl border overflow-hidden transition-all ${
-              openAccordions.assembly
-                ? isLight ? 'bg-white border-orange-300/80 shadow-xs' : 'bg-white/[0.04] border-orange-500/45'
-                : isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
-            }`}>
-              {openAccordions.assembly && (
-                <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10" />
-              )}
-              <button
-                type="button"
-                onClick={() => toggleAccordion('assembly')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
-                  openAccordions.assembly 
-                    ? (isLight ? 'bg-orange-50/45' : 'bg-orange-500/[0.07]') 
-                    : (isLight ? 'hover:bg-slate-50/60' : 'hover:bg-white/[0.02]')
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ModuleMenuIcon kind="eng_assembly" size={14} className={openAccordions.assembly ? 'text-orange-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                  <span className={`text-xs font-medium truncate ${
-                    openAccordions.assembly 
-                      ? (isLight ? 'text-slate-900 font-semibold' : 'text-white font-semibold') 
-                      : (isLight ? 'text-slate-700' : 'text-slate-200')
-                  }`}>
-                    Armado y Sujeción
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                    isLight ? 'bg-slate-100 text-slate-600' : 'bg-white/10 text-slate-300'
-                  }`}>
-                    {globalState.assemblyType === 'spax' ? 'Spax' : 'Minifix'}
-                  </span>
-                  {openAccordions.assembly ? (
-                    <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
-                  ) : (
-                    <ChevronRight size={14} strokeWidth={1.75} className="text-slate-400" />
-                  )}
-                </div>
-              </button>
-
-              {openAccordions.assembly && (
-                <div className={`p-3 border-t ${isLight ? 'border-slate-100 bg-slate-50/40' : 'border-white/5 bg-black/10'}`}>
-                  <div className="flex flex-col gap-3">
-                    <div>
-                      <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tipo de Ensamblaje Estructura</label>
-                      <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+            <InspectorAccordion
+              id="assembly"
+              title="Armado y Sujeción"
+              icon={<ModuleMenuIcon kind="eng_assembly" size={14} />}
+              badge={globalState.assemblyType === 'spax' ? 'Spax' : 'Minifix'}
+              isOpen={!!openAccordions.assembly}
+              onToggle={() => toggleAccordion('assembly')}
+              isLight={isLight}
+              isHovered={hoveredRightAccordionId === 'assembly'}
+              onHoverStart={() => setHoveredRightAccordionId('assembly')}
+              hoverLayoutId="right-engineering-acc-glass-pill"
+            >
+              <div className="flex flex-col gap-3">
+                <div>
+                  <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Tipo de Ensamblaje Estructura</label>
+                  <div className="grid grid-cols-2 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {([
+                      { id: 'spax' as const, label: 'Soberbio / Spax' },
+                      { id: 'minifix' as const, label: 'Minifix' },
+                    ]).map((opt) => {
+                      const isActive = globalState.assemblyType === opt.id;
+                      const optKey = `asm:${opt.id}`;
+                      return (
                         <button 
-                          onClick={() => globalState.setAssemblyType('spax')}
-                          className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                            globalState.assemblyType === 'spax' 
+                          key={opt.id}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setAssemblyType(opt.id)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
                               ? isLight
-                                ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
                                 : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
                               : isLight
-                                ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
                           }`}
                         >
-                          Soberbio / Spax
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-asm-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{opt.label}</span>
                         </button>
-                        <button 
-                          onClick={() => globalState.setAssemblyType('minifix')}
-                          className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                            globalState.assemblyType === 'minifix' 
-                              ? isLight
-                                ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                              : isLight
-                                ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                          }`}
-                        >
-                          Minifix
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Herrajes de Cajón</label>
-                      <div className="grid grid-cols-2 gap-1.5 mt-1.5">
-                        <button 
-                          onClick={() => globalState.setDrawerHardware('Provelcar')}
-                          className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                            globalState.drawerHardware === 'Provelcar' 
-                              ? isLight
-                                ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                              : isLight
-                                ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                          }`}
-                        >
-                          Provelcar
-                        </button>
-                        <button 
-                          onClick={() => globalState.setDrawerHardware('Hafele')}
-                          className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                            globalState.drawerHardware === 'Hafele' 
-                              ? isLight
-                                ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                              : isLight
-                                ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                          }`}
-                        >
-                          Häfele
-                        </button>
-                      </div>
-                    </div>
-                    
-                    <div>
-                      <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Armado de Cajón</label>
-                      <div className="grid grid-cols-2 gap-1.5 mt-1.5">
-                        <button 
-                          onClick={() => globalState.setDrawerAssemblyType('spax')}
-                          className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                            globalState.drawerAssemblyType === 'spax' 
-                              ? isLight
-                                ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                              : isLight
-                                ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                          }`}
-                        >
-                          Soberbio / Spax
-                        </button>
-                        <button 
-                          onClick={() => globalState.setDrawerAssemblyType('minifix')}
-                          className={`py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
-                            globalState.drawerAssemblyType === 'minifix' 
-                              ? isLight
-                                ? 'bg-orange-500/10 text-orange-700 border-orange-400/80 font-semibold'
-                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
-                              : isLight
-                                ? 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                          }`}
-                        >
-                          Minifix
-                        </button>
-                      </div>
-                    </div>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
-            </div>
+
+                <div>
+                  <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Herrajes de Cajón</label>
+                  <div className="grid grid-cols-2 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {([
+                      { id: 'Provelcar' as const, label: 'Provelcar' },
+                      { id: 'Hafele' as const, label: 'Häfele' },
+                    ]).map((opt) => {
+                      const isActive = globalState.drawerHardware === opt.id;
+                      const optKey = `hw:${opt.id}`;
+                      return (
+                        <button 
+                          key={opt.id}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setDrawerHardware(opt.id)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-hw-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                
+                <div>
+                  <label className={`text-[11px] uppercase tracking-wider font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Armado de Cajón</label>
+                  <div className="grid grid-cols-2 gap-1.5 mt-1.5" onMouseLeave={() => setHoveredEngOptionKey(null)}>
+                    {([
+                      { id: 'spax' as const, label: 'Soberbio / Spax' },
+                      { id: 'minifix' as const, label: 'Minifix' },
+                    ]).map((opt) => {
+                      const isActive = globalState.drawerAssemblyType === opt.id;
+                      const optKey = `dasm:${opt.id}`;
+                      return (
+                        <button 
+                          key={opt.id}
+                          type="button"
+                          onMouseEnter={() => setHoveredEngOptionKey(optKey)}
+                          onClick={() => globalState.setDrawerAssemblyType(opt.id)}
+                          className={`relative py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer border overflow-hidden ${
+                            isActive 
+                              ? isLight
+                                ? 'bg-orange-500/12 text-orange-700 border-orange-400/80 font-semibold'
+                                : 'bg-orange-500/20 text-orange-300 border-orange-500/60 font-semibold'
+                              : isLight
+                                ? 'bg-white/60 text-slate-700 border-slate-200/75 hover:text-slate-950'
+                                : 'bg-white/[0.03] text-slate-300 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {hoveredEngOptionKey === optKey && !isActive && (
+                            <LiquidGlassPill layoutId="eng-dasm-glass-pill" isLight={isLight} />
+                          )}
+                          <span className="relative z-10">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </InspectorAccordion>
           </div>
         )}
 
@@ -4907,8 +5891,9 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
           </button>
         </div>
       </footer>
+      </div>
 
-    </aside>
+    </motion.aside>
    </main>
 
    {/* Modal Guardar Proyecto */}
@@ -5051,6 +6036,12 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
   );
 }
 
+const ToolListHoverContext = React.createContext<{
+  hoveredKey: string | null;
+  setHoveredKey: (key: string | null) => void;
+  layoutId: string;
+} | null>(null);
+
 function ToolButton({
   active,
   onClick,
@@ -5068,6 +6059,10 @@ function ToolButton({
   previewToolId?: string;
   onHoverPreview?: (preview: HoveredModulePreview | null) => void;
 }) {
+  const hoverCtx = React.useContext(ToolListHoverContext);
+  const itemKey = previewToolId || label;
+  const isGlassHovered = Boolean(hoverCtx && hoverCtx.hoveredKey === itemKey);
+
   return (
     <button
       onClick={() => {
@@ -5075,6 +6070,7 @@ function ToolButton({
         onClick();
       }}
       onMouseEnter={(e) => {
+        hoverCtx?.setHoveredKey(itemKey);
         if (!previewToolId || !onHoverPreview) return;
         const rect = e.currentTarget.getBoundingClientRect();
         onHoverPreview({
@@ -5088,18 +6084,29 @@ function ToolButton({
           onHoverPreview(null);
         }
       }}
-      className={`flex items-center gap-2 2xl:gap-2.5 px-2 2xl:px-2.5 py-1.5 2xl:py-2 rounded-xl text-[11px] 2xl:text-xs transition-all border cursor-pointer ${
-        active 
+      className={`relative flex items-center gap-2 2xl:gap-2.5 px-2 2xl:px-2.5 py-1.5 2xl:py-2 rounded-xl text-[11px] 2xl:text-xs transition-colors border cursor-pointer overflow-hidden ${
+        active
           ? isLight
-            ? 'bg-orange-500/10 border-orange-400/80 text-orange-700 font-semibold'
-            : 'bg-orange-500/15 border-orange-500/70 text-orange-300 font-semibold'
-          : isLight 
-            ? 'bg-white border-slate-200/80 text-slate-700 font-medium hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300' 
-            : 'bg-white/[0.03] border-white/10 text-slate-300 hover:bg-white/[0.07] hover:text-white hover:border-white/20 font-normal'
+            ? 'bg-orange-500/12 border-orange-400/80 text-orange-700 font-semibold'
+            : 'bg-orange-500/18 border-orange-500/70 text-orange-300 font-semibold'
+          : isLight
+            ? 'bg-white/60 border-slate-200/70 text-slate-700 font-medium hover:text-slate-950 hover:border-slate-300/80'
+            : 'bg-white/[0.03] border-white/10 text-slate-300 hover:text-white hover:border-white/20 font-normal'
       }`}
     >
-      <span className={`shrink-0 ${active ? 'text-orange-500' : isLight ? 'text-slate-400' : 'text-slate-400'}`}>{icon}</span>
-      <span className="text-left leading-tight truncate">{label}</span>
+      {isGlassHovered && hoverCtx && (
+        <motion.span
+          layoutId={hoverCtx.layoutId}
+          transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+          className={`pointer-events-none absolute inset-0 rounded-xl border ${
+            isLight
+              ? 'bg-white/90 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+              : 'bg-white/[0.12] border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.28),inset_0_1px_1px_rgba(255,255,255,0.2)]'
+          }`}
+        />
+      )}
+      <span className={`relative z-10 shrink-0 ${active ? 'text-orange-500' : isGlassHovered ? (isLight ? 'text-orange-500' : 'text-orange-400') : 'text-slate-400'}`}>{icon}</span>
+      <span className="relative z-10 text-left leading-tight truncate">{label}</span>
     </button>
   );
 }
@@ -5114,9 +6121,13 @@ interface ModuleCategoryAccordionProps {
   hasActiveTool: boolean;
   isLight: boolean;
   children: React.ReactNode;
+  isHovered?: boolean;
+  onHoverStart?: () => void;
+  hoverLayoutId?: string;
 }
 
 function ModuleCategoryAccordion({
+  id,
   title,
   count,
   icon,
@@ -5125,70 +6136,240 @@ function ModuleCategoryAccordion({
   hasActiveTool,
   isLight,
   children,
+  isHovered,
+  onHoverStart,
+  hoverLayoutId,
 }: ModuleCategoryAccordionProps) {
+  const [hoveredToolKey, setHoveredToolKey] = React.useState<string | null>(null);
+
   return (
-    <div className={`relative rounded-xl border transition-all overflow-hidden ${
+    <div className={`relative rounded-2xl border transition-all overflow-hidden ${
       hasActiveTool
         ? isLight
-          ? 'border-orange-400/85 bg-orange-500/[0.05] shadow-xs'
-          : 'border-orange-500/60 bg-orange-500/10'
+          ? 'border-orange-400/85 bg-orange-500/[0.06] shadow-xs'
+          : 'border-orange-500/60 bg-orange-500/12'
         : isOpen
           ? isLight
-            ? 'border-orange-300/80 bg-white shadow-xs'
-            : 'border-orange-500/45 bg-white/[0.04]'
+            ? 'border-orange-300/75 bg-white/85 shadow-xs'
+            : 'border-orange-500/45 bg-white/[0.06]'
           : isLight
-            ? 'border-slate-200/85 bg-white/95 hover:border-slate-300'
-            : 'border-white/10 bg-white/[0.03] hover:border-white/20'
+            ? 'border-slate-200/75 bg-white/65 hover:border-slate-300/90'
+            : 'border-white/10 bg-white/[0.04] hover:border-white/20'
     }`}>
       {(isOpen || hasActiveTool) && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10"
+          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-20"
         />
       )}
       <button
         type="button"
         onClick={onToggle}
-        className={`w-full flex items-center justify-between px-2.5 2xl:px-3 py-1.5 xl:py-2 2xl:py-2.5 text-[11px] 2xl:text-xs font-medium cursor-pointer select-none transition-colors ${
+        onMouseEnter={onHoverStart}
+        className={`relative w-full flex items-center justify-between px-2.5 2xl:px-3 py-1.5 xl:py-2 2xl:py-2.5 text-[11px] 2xl:text-xs font-medium cursor-pointer select-none transition-colors ${
           hasActiveTool
             ? isLight
-              ? 'text-orange-700 font-semibold bg-orange-50/55'
-              : 'text-orange-300 font-semibold bg-orange-500/10'
+              ? 'text-orange-700 font-semibold'
+              : 'text-orange-300 font-semibold'
             : isOpen
               ? isLight
-                ? 'text-slate-900 font-semibold bg-orange-50/45'
-                : 'text-white font-semibold bg-orange-500/[0.07]'
+                ? 'text-slate-900 font-semibold'
+                : 'text-white font-semibold'
               : isLight
-                ? 'text-slate-700 hover:bg-slate-50/70'
-                : 'text-slate-200 hover:bg-white/[0.04]'
+                ? 'text-slate-700 hover:text-slate-950'
+                : 'text-slate-200 hover:text-white'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0 pr-1">
-          <span className={`shrink-0 ${hasActiveTool || isOpen ? 'text-orange-500' : isLight ? 'text-slate-400' : 'text-slate-400'}`}>
+        {isHovered && hoverLayoutId && (
+          <motion.span
+            layoutId={hoverLayoutId}
+            transition={{ type: 'spring', stiffness: 430, damping: 30, mass: 0.75 }}
+            className={`pointer-events-none absolute inset-0.5 rounded-xl border ${
+              isLight
+                ? 'bg-white/90 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                : 'bg-white/[0.11] border-white/20 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_1px_rgba(255,255,255,0.18)]'
+            }`}
+          />
+        )}
+        <div className="relative z-10 flex items-center gap-2.5 min-w-0 pr-1">
+          <span className={`shrink-0 transition-colors ${hasActiveTool || isOpen || isHovered ? 'text-orange-500' : 'text-slate-400'}`}>
             {icon}
           </span>
           <span className="truncate">{title}</span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="relative z-10 flex items-center gap-1.5 shrink-0">
           <span className={`min-w-[22px] h-[22px] px-1.5 inline-flex items-center justify-center rounded-full text-[11px] font-medium tabular-nums ${
             hasActiveTool
               ? isLight ? 'bg-orange-500/15 text-orange-700' : 'bg-orange-500/25 text-orange-300'
               : isOpen
-                ? isLight ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/20 text-orange-300'
-                : isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
+                ? isLight ? 'bg-orange-500/12 text-orange-700' : 'bg-orange-500/20 text-orange-300'
+                : isLight ? 'bg-slate-200/70 text-slate-600' : 'bg-white/10 text-slate-300'
           }`}>
             {count}
           </span>
         </div>
       </button>
 
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            key={`${id}-body`}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <ToolListHoverContext.Provider
+              value={{
+                hoveredKey: hoveredToolKey,
+                setHoveredKey: setHoveredToolKey,
+                layoutId: `left-tool-glass-pill-${id}`,
+              }}
+            >
+              <div
+                onMouseLeave={() => setHoveredToolKey(null)}
+                className={`p-2 flex flex-col gap-1.5 border-t ${
+                  isLight ? 'border-orange-100/80 bg-slate-50/55' : 'border-orange-500/15 bg-black/20'
+                }`}
+              >
+                {children}
+              </div>
+            </ToolListHoverContext.Provider>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+interface InspectorAccordionProps {
+  id: string;
+  title: string;
+  icon: React.ReactNode;
+  badge: string;
+  badgeActive?: boolean;
+  badgeTabular?: boolean;
+  isOpen: boolean;
+  onToggle: () => void;
+  isLight: boolean;
+  isHovered?: boolean;
+  onHoverStart?: () => void;
+  hoverLayoutId?: string;
+  bodyPaddingClass?: string;
+  children: React.ReactNode;
+}
+
+function InspectorAccordion({
+  id,
+  title,
+  icon,
+  badge,
+  badgeActive = false,
+  badgeTabular = false,
+  isOpen,
+  onToggle,
+  isLight,
+  isHovered,
+  onHoverStart,
+  hoverLayoutId,
+  bodyPaddingClass = 'p-3',
+  children,
+}: InspectorAccordionProps) {
+  return (
+    <div
+      className={`relative rounded-2xl border transition-all overflow-hidden ${
+        isOpen
+          ? isLight
+            ? 'border-orange-300/75 bg-white/85 shadow-xs'
+            : 'border-orange-500/45 bg-white/[0.06]'
+          : isLight
+            ? 'border-slate-200/75 bg-white/65 hover:border-slate-300/90'
+            : 'border-white/10 bg-white/[0.04] hover:border-white/20'
+      }`}
+    >
       {isOpen && (
-        <div className={`p-2 flex flex-col gap-1.5 border-t ${
-          isLight ? 'border-orange-100/80 bg-slate-50/60' : 'border-orange-500/15 bg-black/20'
-        }`}>
-          {children}
-        </div>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-20"
+        />
       )}
+      <button
+        type="button"
+        onClick={onToggle}
+        onMouseEnter={onHoverStart}
+        aria-expanded={isOpen}
+        className={`relative w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+          isOpen
+            ? isLight
+              ? 'text-slate-900 font-semibold'
+              : 'text-white font-semibold'
+            : isLight
+              ? 'text-slate-700 hover:text-slate-950'
+              : 'text-slate-200 hover:text-white'
+        }`}
+      >
+        {isHovered && hoverLayoutId && (
+          <motion.span
+            layoutId={hoverLayoutId}
+            transition={{ type: 'spring', stiffness: 430, damping: 30, mass: 0.75 }}
+            className={`pointer-events-none absolute inset-0.5 rounded-xl border ${
+              isLight
+                ? 'bg-white/90 border-white shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95)]'
+                : 'bg-white/[0.11] border-white/20 shadow-[0_6px_18px_rgba(0,0,0,0.32),inset_0_1px_1px_rgba(255,255,255,0.18)]'
+            }`}
+          />
+        )}
+        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+          <span className={`shrink-0 transition-colors ${isOpen || isHovered ? 'text-orange-500' : 'text-slate-400'}`}>
+            {icon}
+          </span>
+          <span className="text-xs font-medium truncate">{title}</span>
+        </div>
+        <div className="relative z-10 flex items-center gap-1.5 shrink-0 ml-2">
+          <span
+            className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+              badgeTabular ? 'tabular-nums' : 'uppercase tracking-wide'
+            } ${
+              badgeActive
+                ? isLight
+                  ? 'bg-orange-500/12 text-orange-700'
+                  : 'bg-orange-500/20 text-orange-300'
+                : isLight
+                  ? 'bg-slate-200/70 text-slate-600'
+                  : 'bg-white/10 text-slate-300'
+            }`}
+          >
+            {badge}
+          </span>
+          {isOpen ? (
+            <ChevronDown size={14} strokeWidth={1.75} className="text-orange-500" />
+          ) : (
+            <ChevronRight size={14} strokeWidth={1.75} className={isHovered ? 'text-orange-500' : 'text-slate-400'} />
+          )}
+        </div>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            key={`${id}-inspector-body`}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div
+              className={`${bodyPaddingClass} border-t ${
+                isLight ? 'border-orange-100/80 bg-slate-50/55' : 'border-orange-500/15 bg-black/20'
+              }`}
+            >
+              {children}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -5235,6 +6416,7 @@ type ModuleMenuIconKind =
   | 'wall_wine_rack'
   | 'wall_hood_new_flow'
   | 'wall_door_shelf'
+  | 'wall_over_fridge'
   | 'island_2_pot_drawers'
   | 'island_4_drawers'
   | 'island_2_drawers_1_pot'
@@ -5624,6 +6806,14 @@ function ModuleMenuIcon({ kind, size = 14, className }: { kind: ModuleMenuIconKi
           <rect x="4.5" y="4" width="15" height="10.5" rx="1.2" />
           <path d="M15.8 8.2V11.2" />
           <path d="M4.5 14.5V19H19.5V14.5" />
+        </svg>
+      );
+    case 'wall_over_fridge':
+      return (
+        <svg {...common}>
+          <rect x="4.5" y="3" width="15" height="5.5" rx="1" />
+          <path d="M12 3V8.5" />
+          <path d="M4.5 8.5V21M19.5 8.5V21" />
         </svg>
       );
 
@@ -6247,6 +7437,7 @@ function MultiSelectBatchPanel({
     finishes: true,
     extras: false,
   });
+  const [hoveredBatchSection, setHoveredBatchSection] = useState<'dimensions' | 'move' | 'finishes' | 'extras' | null>(null);
 
   const selectedEntries = useMemo(() => {
     const idSet = new Set(selectedCabinetIds);
@@ -6640,6 +7831,7 @@ function MultiSelectBatchPanel({
             ];
 
       if (groupMoveConstraint.mode === 'wall_axis') {
+        const cabCoverExt = getCabinetCoverExtents(cab);
         const startClamped = constrainInsideRoomAndWalls(
           cab.position,
           cab.rotation || 0,
@@ -6650,7 +7842,8 @@ function MultiSelectBatchPanel({
           roomPoly,
           architecturalElements,
           wallDecorations,
-          adminTextures
+          adminTextures,
+          cabCoverExt
         );
         const startOffset = Math.hypot(startClamped[0] - cab.position[0], startClamped[2] - cab.position[2]);
         const verifyClamped = constrainInsideRoomAndWalls(
@@ -6663,7 +7856,8 @@ function MultiSelectBatchPanel({
           roomPoly,
           architecturalElements,
           wallDecorations,
-          adminTextures
+          adminTextures,
+          cabCoverExt
         );
         const nextOffset = Math.hypot(verifyClamped[0] - nextPos[0], verifyClamped[2] - nextPos[2]);
         if (nextOffset > Math.max(1.0, startOffset + 0.5)) {
@@ -6672,17 +7866,10 @@ function MultiSelectBatchPanel({
         }
       }
 
-      const candBox = getCabinetBox2D({
-        position: nextPos,
-        width: cab.width,
-        depth: cab.depth,
-        height: cab.height,
-        rotation: cab.rotation || 0,
-        type: cab.type,
-      });
+      const candidateCab = { ...cab, position: nextPos };
       const collides = cabinets.some((other) => {
         if (selectedSet.has(other.id)) return false;
-        return checkOBBCollision(candBox, getCabinetBox2D(other), 0.6).colliding;
+        return checkCabinetPairCollision(candidateCab, other, 0.6).colliding;
       });
       if (collides) {
         setMoveError('Movimiento detenido: el grupo colisionaría con otro mueble no seleccionado.');
@@ -6870,8 +8057,10 @@ function MultiSelectBatchPanel({
     return editableCabs.every((c) => getCabPartColor(c)?.toLowerCase() === first.toLowerCase()) ? first : null;
   })();
 
-  const sectionCardCls = `rounded-xl border overflow-hidden ${
-    isLight ? 'bg-white/95 border-slate-200/85' : 'bg-white/[0.03] border-white/10'
+  const sectionCardCls = `relative rounded-2xl border overflow-hidden transition-all ${
+    isLight
+      ? 'bg-white/65 border-slate-200/75 hover:border-slate-300/90'
+      : 'bg-white/[0.04] border-white/10 hover:border-white/20'
   }`;
 
   const heightSliderVal = Math.max(
@@ -6884,7 +8073,7 @@ function MultiSelectBatchPanel({
   );
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2.5" onMouseLeave={() => setHoveredBatchSection(null)}>
       {/* Cabecera Selección Múltiple */}
       <div className={`p-3 rounded-xl border flex flex-col gap-2.5 ${
         isLight
@@ -7030,25 +8219,27 @@ function MultiSelectBatchPanel({
       <div className={sectionCardCls}>
         <button
           type="button"
+          onMouseEnter={() => setHoveredBatchSection('dimensions')}
           onClick={() => setOpenSections((s) => ({ ...s, dimensions: !s.dimensions }))}
-          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
-            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
-          }`}
+          className="relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          {hoveredBatchSection === 'dimensions' && (
+            <LiquidGlassPill layoutId="multi-select-acc-glass-pill" isLight={isLight} insetClass="inset-0.5" spring="accordion" />
+          )}
+          <div className="relative z-10 flex items-center gap-2 min-w-0">
             <Ruler size={14} className="text-orange-500 shrink-0" />
             <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
               Alto y Profundidad
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="relative z-10 flex items-center gap-1.5 shrink-0">
             <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold ${
               isLight ? 'bg-slate-100 text-slate-500' : 'bg-white/10 text-slate-400'
             }`}>
               <Lock size={9} />
               Ancho fijo
             </span>
-            {openSections.dimensions ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+            {openSections.dimensions ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className={hoveredBatchSection === 'dimensions' ? 'text-orange-500' : 'text-slate-400'} />}
           </div>
         </button>
 
@@ -7252,18 +8443,20 @@ function MultiSelectBatchPanel({
       <div className={sectionCardCls}>
         <button
           type="button"
+          onMouseEnter={() => setHoveredBatchSection('move')}
           onClick={() => setOpenSections((s) => ({ ...s, move: !s.move }))}
-          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
-            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
-          }`}
+          className="relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          {hoveredBatchSection === 'move' && (
+            <LiquidGlassPill layoutId="multi-select-acc-glass-pill" isLight={isLight} insetClass="inset-0.5" spring="accordion" />
+          )}
+          <div className="relative z-10 flex items-center gap-2 min-w-0">
             <Move3D size={14} className="text-orange-500 shrink-0" />
             <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
               Mover en Bloque
             </span>
           </div>
-          {openSections.move ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+          {openSections.move ? <ChevronDown size={14} className="relative z-10 text-orange-500" /> : <ChevronRight size={14} className={`relative z-10 ${hoveredBatchSection === 'move' ? 'text-orange-500' : 'text-slate-400'}`} />}
         </button>
 
         {openSections.move && (
@@ -7426,18 +8619,20 @@ function MultiSelectBatchPanel({
       <div className={sectionCardCls}>
         <button
           type="button"
+          onMouseEnter={() => setHoveredBatchSection('finishes')}
           onClick={() => setOpenSections((s) => ({ ...s, finishes: !s.finishes }))}
-          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
-            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
-          }`}
+          className="relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          {hoveredBatchSection === 'finishes' && (
+            <LiquidGlassPill layoutId="multi-select-acc-glass-pill" isLight={isLight} insetClass="inset-0.5" spring="accordion" />
+          )}
+          <div className="relative z-10 flex items-center gap-2 min-w-0">
             <Palette size={14} className="text-orange-500 shrink-0" />
             <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
               Acabados en Bloque
             </span>
           </div>
-          {openSections.finishes ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+          {openSections.finishes ? <ChevronDown size={14} className="relative z-10 text-orange-500" /> : <ChevronRight size={14} className={`relative z-10 ${hoveredBatchSection === 'finishes' ? 'text-orange-500' : 'text-slate-400'}`} />}
         </button>
 
         {openSections.finishes && (
@@ -7483,18 +8678,20 @@ function MultiSelectBatchPanel({
       <div className={sectionCardCls}>
         <button
           type="button"
+          onMouseEnter={() => setHoveredBatchSection('extras')}
           onClick={() => setOpenSections((s) => ({ ...s, extras: !s.extras }))}
-          className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
-            isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.03]'
-          }`}
+          className="relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          {hoveredBatchSection === 'extras' && (
+            <LiquidGlassPill layoutId="multi-select-acc-glass-pill" isLight={isLight} insetClass="inset-0.5" spring="accordion" />
+          )}
+          <div className="relative z-10 flex items-center gap-2 min-w-0">
             <Sliders size={14} className="text-orange-500 shrink-0" />
             <span className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
               Veta, Tiradores y Apertura
             </span>
           </div>
-          {openSections.extras ? <ChevronDown size={14} className="text-orange-500" /> : <ChevronRight size={14} className="text-slate-400" />}
+          {openSections.extras ? <ChevronDown size={14} className="relative z-10 text-orange-500" /> : <ChevronRight size={14} className={`relative z-10 ${hoveredBatchSection === 'extras' ? 'text-orange-500' : 'text-slate-400'}`} />}
         </button>
 
         {openSections.extras && (

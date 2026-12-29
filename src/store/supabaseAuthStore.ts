@@ -1,5 +1,12 @@
 import { create } from 'zustand';
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  SubscriptionPlanId,
+  SubscriptionPlanStatus,
+  UltraTeamRole,
+  inferPlanFromRole,
+  isValidSubscriptionPlanId,
+} from '../types/subscriptionPlans';
 
 export type UserRole = 'superadmin' | 'tenant_admin' | 'designer' | 'operator' | 'free_user';
 
@@ -21,6 +28,10 @@ export interface UserProfile {
   email: string;
   full_name: string;
   role: UserRole;
+  plan?: SubscriptionPlanId;
+  plan_status?: SubscriptionPlanStatus;
+  trial_ends_at?: string;
+  ultra_team_role?: UltraTeamRole;
   avatar_url?: string;
   tenant?: TenantInfo;
 }
@@ -92,13 +103,19 @@ export const useSupabaseAuthStore = create<SupabaseAuthState>((set, get) => ({
 
       if (profileErr || !profile) {
         console.warn('Perfil no encontrado, usando datos de sesión básica', profileErr);
+        const fallbackRole = (session.user.user_metadata?.role as UserRole) || 'designer';
+        const metaPlan = session.user.user_metadata?.plan;
         set({
           user: {
             id: session.user.id,
             tenant_id: '',
             email: session.user.email || '',
             full_name: session.user.user_metadata?.full_name || session.user.email?.split('@')[0] || 'Usuario',
-            role: (session.user.user_metadata?.role as UserRole) || 'designer',
+            role: fallbackRole,
+            plan: isValidSubscriptionPlanId(metaPlan) ? metaPlan : inferPlanFromRole(fallbackRole),
+            plan_status: (session.user.user_metadata?.plan_status as SubscriptionPlanStatus) || 'active',
+            trial_ends_at: session.user.user_metadata?.trial_ends_at,
+            ultra_team_role: session.user.user_metadata?.ultra_team_role as UltraTeamRole | undefined,
           },
           tenant: null,
           isLoading: false
@@ -107,6 +124,8 @@ export const useSupabaseAuthStore = create<SupabaseAuthState>((set, get) => ({
       }
 
       const tenantData = (profile as any).tenants as TenantInfo | null;
+      const metaPlan = session.user.user_metadata?.plan;
+      const resolvedRole = profile.role as UserRole;
 
       set({
         user: {
@@ -114,7 +133,11 @@ export const useSupabaseAuthStore = create<SupabaseAuthState>((set, get) => ({
           tenant_id: profile.tenant_id,
           email: profile.email,
           full_name: profile.full_name,
-          role: profile.role as UserRole,
+          role: resolvedRole,
+          plan: isValidSubscriptionPlanId(metaPlan) ? metaPlan : inferPlanFromRole(resolvedRole),
+          plan_status: (session.user.user_metadata?.plan_status as SubscriptionPlanStatus) || 'active',
+          trial_ends_at: session.user.user_metadata?.trial_ends_at,
+          ultra_team_role: session.user.user_metadata?.ultra_team_role as UltraTeamRole | undefined,
           avatar_url: profile.avatar_url,
         },
         tenant: tenantData,

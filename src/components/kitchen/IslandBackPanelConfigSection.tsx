@@ -59,15 +59,61 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
       const fullName = `${t.brand ? t.brand + ' ' : ''}${t.name}`;
       return {
         id: t.id,
+        rawName: t.name,
         name: fullName,
         shortName: ribbedSpec ? ribbedSpec.name.replace(/^Tableado\s+/i, '').trim() : fullName,
         code: t.code,
         url: effectiveUrl,
         category: t.category,
         brand: t.brand || t.providerName,
+        providerName: t.providerName,
+        finish: t.finish,
+        thicknessMm: t.thicknessMm || (t.category === 'hpl_autor' ? 0.9 : (t.name.includes('15') ? 15 : 18)),
         ribbedSpec,
       };
     });
+
+  const getDisplayFinishName = (tex: any): string => {
+    if (!tex) return '';
+    if (tex.ribbedSpec?.name) {
+      return String(tex.ribbedSpec.name).replace(/^Tableado\s+/i, '').trim();
+    }
+    const base = String(tex.rawName || tex.name || '').trim();
+    if (!base) return '';
+    const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const candidatePrefixes = [
+      tex.brand,
+      tex.providerName,
+      'Masisa Chile',
+      'Masisa',
+      'Arauco / Vesto',
+      'Arauco Soluciones',
+      'Arauco',
+      'Vesto',
+      'Rehau Rauvisio',
+      'Rauvisio',
+      'Rehau',
+      'Abet Laminati',
+      'Abet',
+    ]
+      .filter((p): p is string => Boolean(p && p.trim()))
+      .sort((a, b) => b.length - a.length);
+
+    let cleaned = base;
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const prefix of candidatePrefixes) {
+        const regex = new RegExp(`^${escapeRegExp(prefix.trim())}(?:\\s*[-–—:/|·]+\\s*|\\s+)`, 'i');
+        if (regex.test(cleaned)) {
+          cleaned = cleaned.replace(regex, '').trim();
+          changed = true;
+          break;
+        }
+      }
+    }
+    return cleaned || base;
+  };
 
   const combinedMap = new Map<string, any>();
   DEFAULT_TEXTURES.forEach((t) => combinedMap.set(t.id, t));
@@ -501,20 +547,20 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
 
             {isCountertopMat ? (
               <div
-                className={`p-3 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                className={`p-3 rounded-xl border flex flex-col gap-2.5 ${
                   isLight
                     ? 'bg-white border-slate-300 shadow-sm'
                     : 'bg-white/5 border-white/10'
                 }`}
               >
-                <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="flex items-start gap-3 min-w-0">
                   <div
-                    className="w-10 h-10 rounded-md border border-slate-400 shadow-inner flex items-center justify-center font-bold text-[10px] shrink-0"
+                    className="w-10 h-10 rounded-lg border border-slate-400 shadow-inner flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5"
                     style={{ backgroundColor: selectedProduct.colorHex || '#F4F5F8' }}
                   />
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 space-y-0.5">
                     <span
-                      className={`text-xs font-bold block truncate ${
+                      className={`text-xs font-bold leading-snug line-clamp-2 break-words ${
                         isLight ? 'text-slate-900' : 'text-white'
                       }`}
                       title={selectedProduct.name}
@@ -522,30 +568,35 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                       {selectedProduct.name}
                     </span>
                     <span
-                      className={`text-[10px] uppercase tracking-wider font-semibold block truncate ${
+                      className={`text-[10.5px] font-medium block leading-snug ${
                         isLight ? 'text-cyan-700' : 'text-cyan-400'
                       }`}
                     >
-                      {selectedProduct.brand} • {selectedProduct.materialType === 'quarzo' ? 'Cuarzo' : 'Piedra Sinterizada'} ({selectedProduct.thicknessMm}mm)
+                      {selectedProduct.brand} · {selectedProduct.materialType === 'quarzo' ? 'Cuarzo' : 'Piedra Sinterizada'} ({selectedProduct.thicknessMm} mm)
                     </span>
                   </div>
                 </div>
 
-                <span
-                  className={`text-[10px] px-2.5 py-1 rounded font-bold uppercase tracking-wider border shrink-0 text-center self-start sm:self-auto ${
-                    isLight
-                      ? 'bg-orange-50 border-orange-300 text-orange-700'
-                      : 'bg-orange-500/10 border-orange-500/30 text-orange-400'
-                  }`}
-                >
-                  Sincronizado
-                </span>
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-white/10">
+                  <span className={`text-[10px] font-medium ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    Vinculado a cubierta principal
+                  </span>
+                  <span
+                    className={`text-[10px] px-2.5 py-0.5 rounded-md font-bold uppercase tracking-wider border shrink-0 ${
+                      isLight
+                        ? 'bg-orange-50 border-orange-300 text-orange-700'
+                        : 'bg-orange-500/10 border-orange-500/30 text-orange-400'
+                    }`}
+                  >
+                    Sincronizado
+                  </span>
+                </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2.5">
                 {/* Visualizador del decorativo actual */}
                 <div
-                  className={`p-2.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                  className={`p-3 rounded-xl border flex flex-col gap-2.5 ${
                     isLight
                       ? 'bg-white border-slate-300 shadow-sm'
                       : 'bg-white/5 border-white/10'
@@ -558,38 +609,46 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                     const swatchVal = activeRibbedSpec
                       ? (matchedTex?.url || getRibbedPreviewUrl(activeRibbedSpec.id))
                       : islandBackConfig.decorativeColor;
-                    const displayName =
+                    const displayName = matchedTex
+                      ? getDisplayFinishName(matchedTex)
+                      : activeRibbedSpec
+                        ? activeRibbedSpec.name.replace(/^Tableado\s+/i, '').trim()
+                        : islandBackConfig.decorativeColor;
+                    const fullTitle =
                       matchedTex?.name ||
                       (activeRibbedSpec ? `${activeRibbedSpec.brand} ${activeRibbedSpec.name}` : islandBackConfig.decorativeColor);
+                    const subDetail = activeRibbedSpec
+                      ? `${activeRibbedSpec.brand} · Ripado Vertical ${activeRibbedSpec.thicknessMm} mm (${activeRibbedSpec.slatWidthMm}/${activeRibbedSpec.grooveWidthMm} mm)`
+                      : `${matchedTex?.brand ? `${matchedTex.brand} · ` : ''}${
+                          islandBackConfig.decorativeMaterial === 'hpl'
+                            ? `HPL ${matchedTex?.thicknessMm || 0.9} mm`
+                            : `Melamina ${matchedTex?.thicknessMm || 18} mm`
+                        }`;
                     return (
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="flex items-start gap-3 min-w-0">
                         <div
-                          className="w-8 h-8 rounded border border-slate-400 shadow-inner bg-cover bg-center shrink-0"
+                          className="w-10 h-10 rounded-lg border border-slate-300 dark:border-white/20 shadow-inner bg-cover bg-center shrink-0 mt-0.5"
                           style={
                             swatchVal.startsWith('#')
                               ? { backgroundColor: swatchVal }
                               : { backgroundImage: `url('${swatchVal}')` }
                           }
                         />
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 space-y-0.5">
                           <span
-                            className={`text-xs font-bold block ${
-                              activeRibbedSpec ? 'leading-snug line-clamp-2' : 'truncate'
-                            } ${
+                            className={`text-xs font-bold leading-snug line-clamp-2 break-words ${
                               isLight ? 'text-slate-900' : 'text-white'
                             }`}
-                            title={displayName}
+                            title={fullTitle}
                           >
                             {displayName}
                           </span>
                           <span
-                            className={`text-[10px] uppercase tracking-wider font-semibold block truncate ${
+                            className={`text-[10.5px] font-medium block leading-snug ${
                               isLight ? 'text-slate-500' : 'text-slate-400'
                             }`}
                           >
-                            {activeRibbedSpec
-                              ? `RIPADO VERTICAL (${activeRibbedSpec.thicknessMm} mm · ${activeRibbedSpec.slatWidthMm}/${activeRibbedSpec.grooveWidthMm} mm)`
-                              : `${islandBackConfig.decorativeMaterial.toUpperCase()} (18 mm)`}
+                            {subDetail}
                           </span>
                         </div>
                       </div>
@@ -597,15 +656,16 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                   })()}
 
                   <button
+                    type="button"
                     onClick={() => setShowTexturePicker(!showTexturePicker)}
-                    className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer border shrink-0 w-full sm:w-auto ${
+                    className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer border w-full ${
                       isLight
                         ? 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-300'
                         : 'bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 border-orange-500/30'
                     }`}
                   >
                     <Palette size={13} />
-                    <span>{showTexturePicker ? 'Cerrar' : 'Elegir'}</span>
+                    <span>{showTexturePicker ? 'Cerrar catálogo' : 'Elegir terminación'}</span>
                     {showTexturePicker ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                   </button>
                 </div>
@@ -613,146 +673,132 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                 {/* Desplegable de selección de texturas */}
                 {showTexturePicker && (
                   <div
-                    className={`p-3 rounded-lg border max-h-72 overflow-y-auto ${
+                    className={`p-3 rounded-xl border max-h-88 overflow-y-auto overflow-x-hidden ${
                       isLight
-                        ? 'bg-orange-50/50 border-orange-300 shadow-inner'
+                        ? 'bg-orange-50/45 border-orange-300/90 shadow-inner'
                         : 'bg-black/40 border-orange-500/30'
                     }`}
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5 pb-2 border-b border-orange-200 dark:border-white/10">
+                    <div className="flex flex-col gap-2 mb-3 pb-2.5 border-b border-orange-200/80 dark:border-white/10">
                       <span
-                        className={`text-[10px] font-bold uppercase tracking-wider ${
+                        className={`text-[11px] font-bold uppercase tracking-wider ${
                           isLight ? 'text-slate-700' : 'text-slate-300'
                         }`}
                       >
                         Seleccionar Terminación:
                       </span>
-                      <div className="flex gap-1">
-                        <button
-                          onClick={() => setPickerTab('abet')}
-                          className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                            pickerTab === 'abet'
-                              ? 'bg-orange-500 text-black shadow-sm'
-                              : isLight
-                                ? 'bg-white text-slate-700 border border-slate-300'
-                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                          }`}
-                        >
-                          Abet HPL ({abetTextures.length})
-                        </button>
-                        <button
-                          onClick={() => setPickerTab('masisa')}
-                          className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                            pickerTab === 'masisa'
-                              ? 'bg-orange-500 text-black shadow-sm'
-                              : isLight
-                                ? 'bg-white text-slate-700 border border-slate-300'
-                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                          }`}
-                        >
-                          Masisa ({masisaTextures.length})
-                        </button>
-                        <button
-                          onClick={() => setPickerTab('ripados')}
-                          className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                            pickerTab === 'ripados'
-                              ? 'bg-orange-500 text-black shadow-sm'
-                              : isLight
-                                ? 'bg-white text-slate-700 border border-slate-300'
-                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                          }`}
-                        >
-                          Ripados ({ribbedTextures.length})
-                        </button>
-                        <button
-                          onClick={() => setPickerTab('all')}
-                          className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                            pickerTab === 'all'
-                              ? 'bg-orange-500 text-black shadow-sm'
-                              : isLight
-                                ? 'bg-white text-slate-700 border border-slate-300'
-                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                          }`}
-                        >
-                          Todas ({allTextures.length})
-                        </button>
+                      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Marcas de terminaciones">
+                        {[
+                          { id: 'abet' as const, label: 'Abet HPL' },
+                          { id: 'masisa' as const, label: 'Masisa' },
+                          { id: 'ripados' as const, label: 'Ripados' },
+                          { id: 'all' as const, label: 'Todas' },
+                        ].map((tab) => {
+                          const isActive = pickerTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              onClick={() => setPickerTab(tab.id)}
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap leading-none ${
+                                isActive
+                                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                                  : isLight
+                                    ? 'bg-white text-slate-700 border-slate-200/90 hover:border-orange-300 hover:bg-orange-50/40'
+                                    : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/15'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
-                    <div className={pickerTab === 'ripados' ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-3 gap-2'}>
+                    <div className="grid grid-cols-2 gap-2.5">
                       {displayedTextures.map((tex) => {
                         const isHPL = tex.name.toLowerCase().includes('abet') || tex.name.toLowerCase().includes('hpl') || tex.name.toLowerCase().includes('laminati');
                         const isRibbed = tex.category === 'revestimientos_ripados';
                         const isSelected = isRibbed
                           ? activeRibbedSpec?.id === tex.id
                           : islandBackConfig.decorativeColor === tex.url;
+                        const displayName = getDisplayFinishName(tex);
+                        const cardSubtitle = isRibbed && tex.ribbedSpec
+                          ? `${tex.ribbedSpec.thicknessMm} mm · ${tex.ribbedSpec.slatWidthMm}/${tex.ribbedSpec.grooveWidthMm} mm`
+                          : isHPL
+                            ? `HPL ${tex.thicknessMm || 0.9} mm`
+                            : `${tex.thicknessMm ? `${tex.thicknessMm} mm ` : ''}${tex.finish || 'Melamina'}`.trim();
                         return (
                           <button
                             key={tex.id}
+                            type="button"
                             onClick={() => handleSelectTexture(tex.url, tex.name, tex.category)}
-                            className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border transition-all cursor-pointer ${
+                            className={`flex flex-col p-2 rounded-xl border transition-all cursor-pointer text-left h-full ${
                               isSelected
-                                ? 'border-orange-500 bg-orange-500/20 shadow-[0_0_8px_rgba(249,115,22,0.3)] ring-1 ring-orange-500'
+                                ? 'border-2 border-orange-500 bg-orange-500/10 shadow-sm ring-2 ring-orange-500/20'
                                 : isLight
-                                  ? 'bg-white border-slate-300 hover:border-orange-400'
-                                  : 'bg-white/5 border-white/10 hover:border-white/20'
+                                  ? 'bg-white border-slate-200/90 hover:border-orange-400 shadow-2xs'
+                                  : 'bg-white/5 border-white/10 hover:border-orange-500/50'
                             }`}
                             title={`${tex.name} (${isRibbed ? (tex.ribbedSpec?.finish || 'Revestimiento Ripado Vertical') : isHPL ? 'Laminado HPL Abet' : 'Melamina'})`}
                           >
                             <div
-                              className="w-full aspect-square rounded border border-slate-300 bg-cover bg-center relative"
+                              className={`w-full aspect-[4/3] rounded-lg border bg-cover bg-center relative overflow-hidden flex items-center justify-center ${
+                                isLight ? 'border-slate-200/90' : 'border-white/15'
+                              }`}
                               style={
                                 tex.url.startsWith('#')
                                   ? { backgroundColor: tex.url }
                                   : { backgroundImage: `url('${tex.url}')` }
                               }
                             >
-                              <span className={`absolute bottom-0.5 right-0.5 text-[7px] font-black uppercase px-1 rounded ${
-                                isRibbed ? 'bg-emerald-500 text-black' : isHPL ? 'bg-orange-500 text-black' : 'bg-slate-800/80 text-white'
-                              }`}>
-                                {isRibbed ? (tex.ribbedSpec?.profile === 'micro_ripado' ? 'MICRO' : 'RIP') : isHPL ? 'HPL' : 'MEL'}
-                              </span>
-                            </div>
-                            {isRibbed ? (
-                              <div className="w-full text-center space-y-0.5">
-                                <span
-                                  className={`text-[9px] font-bold uppercase tracking-tight leading-tight line-clamp-2 block w-full ${
-                                    isSelected
-                                      ? isLight
-                                        ? 'text-orange-900 font-extrabold'
-                                        : 'text-orange-300 font-extrabold'
-                                      : isLight
-                                        ? 'text-slate-800'
-                                        : 'text-slate-200'
-                                  }`}
-                                >
-                                  {tex.shortName || tex.name}
-                                </span>
-                                {tex.ribbedSpec && (
-                                  <span
-                                    className={`text-[8px] font-mono block truncate ${
-                                      isLight ? 'text-slate-500' : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {tex.ribbedSpec.thicknessMm}mm · {tex.ribbedSpec.slatWidthMm}/{tex.ribbedSpec.grooveWidthMm}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
                               <span
-                                className={`text-[9px] font-bold uppercase tracking-wider truncate w-full text-center ${
-                                  isSelected
-                                    ? isLight
-                                      ? 'text-orange-900 font-extrabold'
-                                      : 'text-orange-300 font-extrabold'
-                                    : isLight
-                                      ? 'text-slate-700'
-                                      : 'text-slate-300'
+                                className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-md text-[9.5px] font-mono font-bold uppercase tracking-wide shadow-sm whitespace-nowrap leading-none ${
+                                  isRibbed
+                                    ? 'bg-emerald-600 text-white'
+                                    : isHPL
+                                      ? 'bg-orange-500 text-white'
+                                      : 'bg-slate-900/85 text-white'
                                 }`}
                               >
-                                {tex.name}
+                                {isRibbed ? (tex.ribbedSpec?.profile === 'micro_ripado' ? 'MICRO' : 'RIP') : isHPL ? 'HPL' : 'MEL'}
                               </span>
-                            )}
+
+                              {tex.url.toUpperCase() === '#FFFFFF' && !isSelected && (
+                                <span className="text-[10px] font-extrabold text-slate-300 tracking-wider">BLANCO</span>
+                              )}
+
+                              {isSelected && (
+                                <div className="w-7 h-7 rounded-full bg-orange-600 text-white flex items-center justify-center shadow-lg border-2 border-white">
+                                  <Check size={15} strokeWidth={3} />
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex flex-col items-start w-full px-0.5 min-w-0 mt-1.5">
+                              <span
+                                className={`text-[11.5px] font-bold leading-snug line-clamp-2 break-words w-full text-left ${
+                                  isSelected
+                                    ? isLight
+                                      ? 'text-orange-900'
+                                      : 'text-orange-300'
+                                    : isLight
+                                      ? 'text-slate-900'
+                                      : 'text-white'
+                                }`}
+                              >
+                                {displayName}
+                              </span>
+                              <span
+                                className={`text-[10px] font-medium truncate w-full text-left mt-0.5 ${
+                                  isLight ? 'text-slate-500' : 'text-slate-400'
+                                }`}
+                              >
+                                {cardSubtitle}
+                              </span>
+                            </div>
                           </button>
                         );
                       })}
@@ -1202,129 +1248,139 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
 
                   {/* Selector de textura propio cuando el retorno es Melamina / HPL independiente */}
                   {stepReturnMaterialMode === 'decorative' && (
-                    <div className="flex flex-col gap-2 mt-1">
+                    <div className="flex flex-col gap-2.5 mt-1">
                       <div
-                        className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded-lg border ${
+                        className={`flex flex-col gap-2.5 p-2.5 rounded-xl border ${
                           isLight
                             ? 'bg-white border-slate-300'
                             : 'bg-black/30 border-white/10'
                         }`}
                       >
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <div
-                            className="w-7 h-7 rounded-md border border-slate-400 shrink-0 bg-cover bg-center"
-                            style={
-                              stepReturnColor.startsWith('#')
-                                ? { backgroundColor: stepReturnColor }
-                                : { backgroundImage: `url('${stepReturnColor}')` }
-                            }
-                          />
-                          <div className="min-w-0 flex-1">
-                            <span
-                              className={`text-[11px] font-bold block truncate ${
-                                isLight ? 'text-slate-900' : 'text-white'
-                              }`}
-                            >
-                              {allTextures.find((t) => t.url === stepReturnColor)?.name || stepReturnColor}
-                            </span>
-                            <span
-                              className={`text-[9px] uppercase tracking-wider font-semibold block truncate ${
-                                isLight ? 'text-slate-500' : 'text-slate-400'
-                              }`}
-                            >
-                              {stepReturnMat.toUpperCase()} (Retorno 18 mm)
-                            </span>
-                          </div>
-                        </div>
+                        {(() => {
+                          const matchedStepTex = allTextures.find((t) => t.url === stepReturnColor);
+                          const stepDisplayName = matchedStepTex
+                            ? getDisplayFinishName(matchedStepTex)
+                            : stepReturnColor;
+                          return (
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <div
+                                className="w-9 h-9 rounded-lg border border-slate-300 dark:border-white/20 shrink-0 bg-cover bg-center mt-0.5"
+                                style={
+                                  stepReturnColor.startsWith('#')
+                                    ? { backgroundColor: stepReturnColor }
+                                    : { backgroundImage: `url('${stepReturnColor}')` }
+                                }
+                              />
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <span
+                                  className={`text-xs font-bold leading-snug line-clamp-2 break-words ${
+                                    isLight ? 'text-slate-900' : 'text-white'
+                                  }`}
+                                  title={matchedStepTex?.name || stepReturnColor}
+                                >
+                                  {stepDisplayName}
+                                </span>
+                                <span
+                                  className={`text-[10px] font-medium block leading-snug ${
+                                    isLight ? 'text-slate-500' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {matchedStepTex?.brand ? `${matchedStepTex.brand} · ` : ''}{stepReturnMat === 'hpl' ? 'HPL' : 'Melamina'} (Retorno 18 mm)
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         <button
                           type="button"
                           onClick={() => setShowStepReturnPicker(!showStepReturnPicker)}
-                          className={`flex items-center justify-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer border shrink-0 ${
+                          className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer border w-full ${
                             isLight
                               ? 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-300'
                               : 'bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 border-orange-500/30'
                           }`}
                         >
                           <Palette size={12} />
-                          <span>{showStepReturnPicker ? 'Cerrar' : 'Elegir'}</span>
+                          <span>{showStepReturnPicker ? 'Cerrar catálogo' : 'Elegir terminación'}</span>
                           {showStepReturnPicker ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                         </button>
                       </div>
 
                       {showStepReturnPicker && (
                         <div
-                          className={`p-2.5 rounded-lg border max-h-60 overflow-y-auto ${
+                          className={`p-3 rounded-xl border max-h-72 overflow-y-auto overflow-x-hidden ${
                             isLight
-                              ? 'bg-orange-50/50 border-orange-300 shadow-inner'
+                              ? 'bg-orange-50/45 border-orange-300/90 shadow-inner'
                               : 'bg-black/40 border-orange-500/30'
                           }`}
                         >
-                          <div className="flex gap-1 mb-2 pb-1.5 border-b border-orange-200 dark:border-white/10">
-                            <button
-                              type="button"
-                              onClick={() => setStepReturnPickerTab('abet')}
-                              className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                                stepReturnPickerTab === 'abet'
-                                  ? 'bg-orange-500 text-black shadow-sm'
-                                  : isLight
-                                    ? 'bg-white text-slate-700 border border-slate-300'
-                                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                          <div className="flex flex-col gap-2 mb-3 pb-2.5 border-b border-orange-200/80 dark:border-white/10">
+                            <span
+                              className={`text-[11px] font-bold uppercase tracking-wider ${
+                                isLight ? 'text-slate-700' : 'text-slate-300'
                               }`}
                             >
-                              Abet HPL ({abetTextures.length})
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setStepReturnPickerTab('masisa')}
-                              className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                                stepReturnPickerTab === 'masisa'
-                                  ? 'bg-orange-500 text-black shadow-sm'
-                                  : isLight
-                                    ? 'bg-white text-slate-700 border border-slate-300'
-                                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                              }`}
-                            >
-                              Masisa ({masisaTextures.length})
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setStepReturnPickerTab('all')}
-                              className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                                stepReturnPickerTab === 'all'
-                                  ? 'bg-orange-500 text-black shadow-sm'
-                                  : isLight
-                                    ? 'bg-white text-slate-700 border border-slate-300'
-                                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                              }`}
-                            >
-                              Todas ({allTextures.length})
-                            </button>
+                              Seleccionar Terminación:
+                            </span>
+                            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Marcas de terminaciones retorno">
+                              {[
+                                { id: 'abet' as const, label: 'Abet HPL' },
+                                { id: 'masisa' as const, label: 'Masisa' },
+                                { id: 'all' as const, label: 'Todas' },
+                              ].map((tab) => {
+                                const isActive = stepReturnPickerTab === tab.id;
+                                return (
+                                  <button
+                                    key={tab.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={isActive}
+                                    onClick={() => setStepReturnPickerTab(tab.id)}
+                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap leading-none ${
+                                      isActive
+                                        ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                                        : isLight
+                                          ? 'bg-white text-slate-700 border-slate-200/90 hover:border-orange-300 hover:bg-orange-50/40'
+                                          : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/15'
+                                    }`}
+                                  >
+                                    {tab.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
 
-                          <div className="grid grid-cols-3 gap-1.5">
+                          <div className="grid grid-cols-2 gap-2.5">
                             {stepReturnDisplayedTextures.map((tex) => {
                               const isSelected = stepReturnColor === tex.url;
                               const isHPL =
                                 tex.name.toLowerCase().includes('abet') ||
                                 tex.name.toLowerCase().includes('hpl') ||
                                 tex.name.toLowerCase().includes('laminati');
+                              const displayName = getDisplayFinishName(tex);
+                              const cardSubtitle = isHPL
+                                ? `HPL ${tex.thicknessMm || 0.9} mm`
+                                : `${tex.thicknessMm ? `${tex.thicknessMm} mm ` : ''}${tex.finish || 'Melamina'}`.trim();
                               return (
                                 <button
                                   type="button"
                                   key={`ret-${tex.id}`}
                                   onClick={() => handleSelectStepReturnTexture(tex.url, tex.name)}
-                                  className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border transition-all cursor-pointer ${
+                                  className={`flex flex-col p-2 rounded-xl border transition-all cursor-pointer text-left h-full ${
                                     isSelected
-                                      ? 'border-orange-500 bg-orange-500/20 ring-1 ring-orange-500'
+                                      ? 'border-2 border-orange-500 bg-orange-500/10 shadow-sm ring-2 ring-orange-500/20'
                                       : isLight
-                                        ? 'bg-white border-slate-300 hover:border-orange-400'
-                                        : 'bg-white/5 border-white/10 hover:border-white/20'
+                                        ? 'bg-white border-slate-200/90 hover:border-orange-400 shadow-2xs'
+                                        : 'bg-white/5 border-white/10 hover:border-orange-500/50'
                                   }`}
                                   title={tex.name}
                                 >
                                   <div
-                                    className="w-full aspect-square rounded border border-slate-300 bg-cover bg-center relative"
+                                    className={`w-full aspect-[4/3] rounded-lg border bg-cover bg-center relative overflow-hidden flex items-center justify-center ${
+                                      isLight ? 'border-slate-200/90' : 'border-white/15'
+                                    }`}
                                     style={
                                       tex.url.startsWith('#')
                                         ? { backgroundColor: tex.url }
@@ -1332,26 +1388,45 @@ export function IslandBackPanelConfigSection({ isLight = false }: { isLight?: bo
                                     }
                                   >
                                     <span
-                                      className={`absolute bottom-0.5 right-0.5 text-[7px] font-black uppercase px-1 rounded ${
-                                        isHPL ? 'bg-orange-500 text-black' : 'bg-slate-800/80 text-white'
+                                      className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-md text-[9.5px] font-mono font-bold uppercase tracking-wide shadow-sm whitespace-nowrap leading-none ${
+                                        isHPL ? 'bg-orange-500 text-white' : 'bg-slate-900/85 text-white'
                                       }`}
                                     >
                                       {isHPL ? 'HPL' : 'MEL'}
                                     </span>
+
+                                    {tex.url.toUpperCase() === '#FFFFFF' && !isSelected && (
+                                      <span className="text-[10px] font-extrabold text-slate-300 tracking-wider">BLANCO</span>
+                                    )}
+
+                                    {isSelected && (
+                                      <div className="w-7 h-7 rounded-full bg-orange-600 text-white flex items-center justify-center shadow-lg border-2 border-white">
+                                        <Check size={15} strokeWidth={3} />
+                                      </div>
+                                    )}
                                   </div>
-                                  <span
-                                    className={`text-[9px] font-bold uppercase tracking-wider truncate w-full text-center ${
-                                      isSelected
-                                        ? isLight
-                                          ? 'text-orange-900 font-extrabold'
-                                          : 'text-orange-300 font-extrabold'
-                                        : isLight
-                                          ? 'text-slate-700'
-                                          : 'text-slate-300'
-                                    }`}
-                                  >
-                                    {tex.name}
-                                  </span>
+                                  <div className="flex flex-col items-start w-full px-0.5 min-w-0 mt-1.5">
+                                    <span
+                                      className={`text-[11.5px] font-bold leading-snug line-clamp-2 break-words w-full text-left ${
+                                        isSelected
+                                          ? isLight
+                                            ? 'text-orange-900'
+                                            : 'text-orange-300'
+                                          : isLight
+                                            ? 'text-slate-900'
+                                            : 'text-white'
+                                      }`}
+                                    >
+                                      {displayName}
+                                    </span>
+                                    <span
+                                      className={`text-[10px] font-medium truncate w-full text-left mt-0.5 ${
+                                        isLight ? 'text-slate-500' : 'text-slate-400'
+                                      }`}
+                                    >
+                                      {cardSubtitle}
+                                    </span>
+                                  </div>
                                 </button>
                               );
                             })}

@@ -1,4 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  LiquidGlassHoverGroup,
+  LiquidGlassPill,
+  getLiquidGlassHoverSurfaceClass,
+  useLiquidGlassHover,
+} from '../common/LiquidGlassHover';
 import { useKitchenStore, CabinetType, getCabinetLabel } from '../../store/kitchenStore';
 import { useStore, PartType } from '../../store';
 import { useAdminStore, isSupplyOfferValid, getEffectiveSupplyPrice } from '../../store/adminStore';
@@ -46,48 +53,63 @@ function AccordionSection({
   isLight
 }: AccordionSectionProps) {
   const isDimensions = id === 'dimensions';
+  const { isHovered, onMouseEnter, layoutId } = useLiquidGlassHover(id);
   return (
     <div 
       id={`accordion-${id}`}
-      className={`relative rounded-xl border transition-all overflow-hidden ${
+      className={`relative rounded-2xl border transition-all overflow-hidden ${
         isOpen
           ? isLight
-            ? 'bg-white border-orange-300/80 shadow-xs'
-            : 'bg-white/[0.04] border-orange-500/45'
+            ? 'border-orange-300/75 bg-white/85 shadow-xs'
+            : 'border-orange-500/45 bg-white/[0.06]'
           : isLight
-            ? 'bg-white/95 border-slate-200/85'
-            : 'bg-white/[0.03] border-white/10'
+            ? 'border-slate-200/75 bg-white/65 hover:border-slate-300/90'
+            : 'border-white/10 bg-white/[0.04] hover:border-white/20'
       }`}
     >
       {isOpen && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-10"
+          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] bg-orange-500 z-20"
         />
       )}
       <button
         type="button"
         onClick={onToggle}
-        className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
+        onMouseEnter={onMouseEnter}
+        aria-expanded={isOpen}
+        className={`relative w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer select-none ${
           isOpen
-            ? (isLight ? 'bg-orange-50/45 border-b border-orange-100/80' : 'bg-orange-500/[0.07] border-b border-orange-500/15')
-            : (isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.03]')
+            ? isLight
+              ? 'text-slate-900 font-semibold'
+              : 'text-white font-semibold'
+            : isLight
+              ? 'text-slate-700 hover:text-slate-950'
+              : 'text-slate-200 hover:text-white'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0 pr-2">
+        {isHovered && layoutId && (
+          <LiquidGlassPill
+            layoutId={layoutId}
+            isLight={isLight}
+            insetClass="inset-0.5"
+            spring="accordion"
+          />
+        )}
+        <div className="relative z-10 flex items-center gap-2.5 min-w-0 pr-2">
           {!isDimensions && (
-            <Icon size={15} className={`shrink-0 ${isOpen ? 'text-orange-500' : isLight ? 'text-slate-400' : 'text-slate-400'}`} />
+            <Icon size={15} className={`shrink-0 transition-colors ${isOpen || isHovered ? 'text-orange-500' : 'text-slate-400'}`} />
           )}
           <span className={`truncate ${
             isDimensions
-              ? `text-[11px] font-semibold uppercase tracking-wider ${isOpen ? (isLight ? 'text-slate-800' : 'text-white') : (isLight ? 'text-slate-500' : 'text-slate-400')}`
+              ? `text-[11px] font-semibold uppercase tracking-wider ${isOpen || isHovered ? (isLight ? 'text-slate-900' : 'text-white') : (isLight ? 'text-slate-500' : 'text-slate-400')}`
               : `text-xs ${isOpen ? (isLight ? 'font-semibold text-slate-900' : 'font-semibold text-white') : (isLight ? 'font-medium text-slate-700' : 'font-medium text-slate-200')}`
           }`}>
             {title}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 ml-1">
+        <div className="relative z-10 flex items-center gap-1.5 shrink-0 ml-1">
           {badge && !isDimensions && (
             <div className="text-[10px]">
               {badge}
@@ -96,16 +118,29 @@ function AccordionSection({
           {isOpen ? (
             <ChevronDown size={14} className="text-orange-500" />
           ) : (
-            <ChevronRight size={14} className={isLight ? "text-slate-400" : "text-slate-500"} />
+            <ChevronRight size={14} className={`transition-colors ${isHovered ? 'text-orange-500' : isLight ? 'text-slate-400' : 'text-slate-500'}`} />
           )}
         </div>
       </button>
 
-      {isOpen && (
-        <div className="p-3 flex flex-col gap-3">
-          {children}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            key={`${id}-module-body`}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className={`p-3 flex flex-col gap-3 border-t ${
+              isLight ? 'border-orange-100/80 bg-slate-50/55' : 'border-orange-500/15 bg-black/20'
+            }`}>
+              {children}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -1106,10 +1141,10 @@ export function KitchenModuleContextMenu({
   const is4Drawers = variant === '4_drawers';
   const is2PotDrawers = variant === '2_pot_drawers';
   const is1Door1Drawer = variant === '1_door_1_drawer';
-  const is2Doors = variant === '2_doors' || variant === 'tall_2_doors' || variant === 'wall_2_doors' || variant === 'base_sink_2_doors' || variant === 'sink_2_doors';
+  const is2Doors = variant === '2_doors' || variant === 'tall_2_doors' || variant === 'wall_2_doors' || variant === 'base_sink_2_doors' || variant === 'sink_2_doors' || (variant === 'wall_over_fridge' && activeCabinet.overFridgeFrontType !== 'lift_up');
   const is1Door = variant === '1_door' || variant === 'wall_1_door' || variant === 'tall_1_door';
   const isSplit2Doors = variant === 'tall_split_2_doors';
-  const isLiftUp = variant === 'wall_lift_up';
+  const isLiftUp = variant === 'wall_lift_up' || (variant === 'wall_over_fridge' && activeCabinet.overFridgeFrontType === 'lift_up');
   const isLiftUpDouble = variant === 'wall_lift_up_double';
   const isOvenMicro = variant === 'tall_oven_micro';
   const isSpiceRack = variant === 'spice_rack';
@@ -1683,6 +1718,11 @@ export function KitchenModuleContextMenu({
       </div>
 
       <div className="flex flex-col gap-2 overflow-y-auto flex-1 min-h-0">
+        <LiquidGlassHoverGroup
+          layoutId="module-context-acc-glass-pill"
+          isLight={isLight}
+          className="flex flex-col gap-2"
+        >
 
         {/* ACORDEÓN 1: DIMENSIONES Y POSICIÓN */}
         <AccordionSection
@@ -2160,30 +2200,43 @@ export function KitchenModuleContextMenu({
           )}
 
           {/* ELEVACIÓN EN MURO (MUEBLES AÉREOS) */}
-          {activeCabinet.type === 'wall' && (
-            <div className={`flex flex-col gap-1.5 p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/30 border-white/5'}`}>
-              <div className={`flex justify-between items-center text-xs tracking-wider ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
-                <span className={isLight ? "font-bold text-slate-800" : "font-semibold"}>Elevación en Muro (Cota Inf.)</span>
-                <span className={`font-mono font-bold text-xs ${isLight ? 'text-orange-600' : 'text-orange-500'}`}>
-                  {Math.round(activeCabinet.position[1] - activeCabinet.height / 2)} cm
-                </span>
+          {activeCabinet.type === 'wall' && (() => {
+            const isOverFridge = activeCabinet.variant === 'wall_over_fridge';
+            const bottomCm = Math.round(activeCabinet.position[1] - activeCabinet.height / 2);
+            const topCrownCm = Math.round(bottomCm + activeCabinet.height);
+            return (
+              <div className={`flex flex-col gap-1.5 p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/30 border-white/5'}`}>
+                <div className={`flex justify-between items-center text-xs tracking-wider ${isLight ? 'text-slate-900' : 'text-slate-300'}`}>
+                  <span className={isLight ? "font-bold text-slate-800" : "font-semibold"}>
+                    {isOverFridge ? 'Altura Libre Refrigerador (Cota Inf.)' : 'Elevación en Muro (Cota Inf.)'}
+                  </span>
+                  <span className={`font-mono font-bold text-xs ${isLight ? 'text-orange-600' : 'text-orange-500'}`}>
+                    {bottomCm} cm
+                  </span>
+                </div>
+                <input 
+                  type="range" 
+                  min={isOverFridge ? 150 : 110} 
+                  max={isOverFridge ? 210 : 180} 
+                  step={isOverFridge ? 1 : 2}
+                  value={bottomCm} 
+                  onChange={(e) => {
+                    const newBottom = Number(e.target.value);
+                    updateCabinet(activeCabinet.id, {
+                      position: [activeCabinet.position[0], newBottom + activeCabinet.height / 2, activeCabinet.position[2]]
+                    });
+                  }}
+                  className="w-full cursor-pointer accent-orange-500" 
+                />
+                {isOverFridge && (
+                  <div className={`flex items-center justify-between text-[10px] pt-1 border-t border-dashed ${isLight ? 'border-slate-200 text-slate-600' : 'border-white/10 text-zinc-400'}`}>
+                    <span>Coronación superior (Alto laterales al piso)</span>
+                    <span className={`font-mono font-bold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>{topCrownCm} cm</span>
+                  </div>
+                )}
               </div>
-              <input 
-                type="range" 
-                min={110} 
-                max={180} 
-                step={2}
-                value={Math.round(activeCabinet.position[1] - activeCabinet.height / 2)} 
-                onChange={(e) => {
-                  const newBottom = Number(e.target.value);
-                  updateCabinet(activeCabinet.id, {
-                    position: [activeCabinet.position[0], newBottom + activeCabinet.height / 2, activeCabinet.position[2]]
-                  });
-                }}
-                className="w-full cursor-pointer accent-orange-500" 
-              />
-            </div>
-          )}
+            );
+          })()}
 
           {/* DIMENSIONES DEL MÓDULO (PRECISIÓN MM Y TECLADO) */}
           <div className="flex flex-col gap-2.5">
@@ -2253,6 +2306,7 @@ export function KitchenModuleContextMenu({
                 applianceConstraint?.fixedWidthCm !== undefined ? applianceConstraint.fixedWidthCm :
                 activeCabinet.variant === "spice_rack" ? 15 : 
                 activeCabinet.variant === 'tall_terminal_shelves' ? 40 :
+                activeCabinet.variant === 'wall_over_fridge' ? 65 :
                 activeCabinet.variant?.includes('wine_rack') ? 15 :
                 activeCabinet.variant?.startsWith('wall_corner_blind') ? 60 :
                 (activeCabinet.variant?.startsWith('corner_blind') ? 80 :
@@ -2331,6 +2385,8 @@ export function KitchenModuleContextMenu({
                   ? applianceConstraint.fixedHeightCm
                   : applianceConstraint?.maxHeightCm !== undefined
                   ? applianceConstraint.maxHeightCm
+                  : activeCabinet.variant === 'wall_over_fridge'
+                  ? 70
                   : (activeCabinet.type === 'closet' ? 260 : (activeCabinet.type === 'tall' ? 240 : (activeCabinet.type === 'wall' ? 120 : 100)))
               }
               stepMm={1}
@@ -2364,6 +2420,14 @@ export function KitchenModuleContextMenu({
               }
               onChangeCm={(val) => {
                 if (isHeightLocked) return;
+                if (activeCabinet.variant === 'wall_over_fridge') {
+                  const currentBottom = activeCabinet.position[1] - activeCabinet.height / 2;
+                  updateCabinet(activeCabinet.id, {
+                    height: val,
+                    position: [activeCabinet.position[0], currentBottom + val / 2, activeCabinet.position[2]],
+                  });
+                  return;
+                }
                 updateCabinet(activeCabinet.id, { height: val });
               }}
             />
@@ -2383,8 +2447,8 @@ export function KitchenModuleContextMenu({
                   : 'Profundidad'
               }
               valueCm={activeCabinet.depth}
-              minCm={isCornerLMod ? cornerLMinD : (applianceConstraint?.fixedDepthCm !== undefined ? applianceConstraint.fixedDepthCm : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.isPeninsulaConnector ? 55 : ((isSinkMod || isCooktopMod) ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25))))))}
-              maxCm={isCornerLMod ? cornerLMaxD : (applianceConstraint?.fixedDepthCm !== undefined ? applianceConstraint.fixedDepthCm : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80))))}
+              minCm={isCornerLMod ? cornerLMinD : (applianceConstraint?.fixedDepthCm !== undefined ? applianceConstraint.fixedDepthCm : (activeCabinet.variant === 'tall_terminal_shelves' ? 15 : (activeCabinet.variant === 'wall_over_fridge' ? 55 : (activeCabinet.isPeninsulaConnector ? 55 : ((isSinkMod || isCooktopMod) ? 55 : (activeCabinet.type === 'closet' ? 40 : (activeCabinet.type === 'island' ? 30 : 25)))))))}
+              maxCm={isCornerLMod ? cornerLMaxD : (applianceConstraint?.fixedDepthCm !== undefined ? applianceConstraint.fixedDepthCm : (activeCabinet.variant === 'tall_terminal_shelves' ? 50 : (activeCabinet.variant === 'wall_over_fridge' ? 75 : (activeCabinet.type === 'closet' ? 80 : (activeCabinet.type === 'island' ? 120 : 80)))))}
               stepMm={1}
               clampMinCm={activeAccessoryBounds.minDepthMm ? activeAccessoryBounds.minDepthMm / 10 : undefined}
               onMinLimitBlocked={
@@ -2444,6 +2508,55 @@ export function KitchenModuleContextMenu({
               );
             })()}
           </div>
+
+          {/* CONFIGURACIÓN DE FRENTE — AÉREO SOBRE REFRIGERADOR */}
+          {activeCabinet.variant === 'wall_over_fridge' && (
+            <div className={`p-3 rounded-xl border flex flex-col gap-2 ${
+              isLight ? 'bg-orange-50/70 border-orange-200' : 'bg-orange-500/10 border-orange-500/20'
+            }`}>
+              <div className="flex items-center justify-between">
+                <span className={`text-[11px] font-bold uppercase tracking-wider ${
+                  isLight ? 'text-orange-950' : 'text-orange-200'
+                }`}>
+                  Tipo de Frente (Sobre Refrigerador)
+                </span>
+                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                  isLight ? 'bg-orange-100 text-orange-800' : 'bg-orange-500/20 text-orange-300'
+                }`}>
+                  {activeCabinet.overFridgeFrontType === 'lift_up' ? 'Elevable' : '2 Puertas'}
+                </span>
+              </div>
+              <p className={`text-[11px] leading-tight ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>
+                Selecciona el sistema de apertura del mueble aéreo sobre el refrigerador:
+              </p>
+              <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-lg border ${
+                isLight ? 'bg-white border-orange-200' : 'bg-[#1c1c1f] border-white/5'
+              }`}>
+                <button
+                  type="button"
+                  onClick={() => updateCabinet(activeCabinet.id, { overFridgeFrontType: '2_doors', openElements: {} })}
+                  className={`py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    (!activeCabinet.overFridgeFrontType || activeCabinet.overFridgeFrontType === '2_doors')
+                      ? 'bg-orange-600 text-white shadow-sm'
+                      : (isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:bg-white/5')
+                  }`}
+                >
+                  2 Puertas Batientes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateCabinet(activeCabinet.id, { overFridgeFrontType: 'lift_up', openElements: {} })}
+                  className={`py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    activeCabinet.overFridgeFrontType === 'lift_up'
+                      ? 'bg-orange-600 text-white shadow-sm'
+                      : (isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-zinc-400 hover:bg-white/5')
+                  }`}
+                >
+                  1 Puerta Elevable
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* CONFIGURACIÓN INFERIOR TORRE HORNO + MICRO */}
           {activeCabinet.variant === 'tall_oven_micro' && (
@@ -3968,10 +4081,11 @@ export function KitchenModuleContextMenu({
                     key={preset.id}
                     type="button"
                     onClick={() => {
+                      const defaultExtend = activeCabinet.variant === 'wall_over_fridge';
                       updateCabinet(activeCabinet.id, {
                         leftCoverPanel: preset.l ? {
                           enabled: true,
-                          extendToFloor: activeCabinet.leftCoverPanel?.extendToFloor ?? false,
+                          extendToFloor: activeCabinet.leftCoverPanel?.extendToFloor ?? defaultExtend,
                           color: activeCabinet.leftCoverPanel?.color,
                           material: activeCabinet.leftCoverPanel?.material,
                           thickness: activeCabinet.leftCoverPanel?.thickness,
@@ -3979,7 +4093,7 @@ export function KitchenModuleContextMenu({
                         } : { enabled: false },
                         rightCoverPanel: preset.r ? {
                           enabled: true,
-                          extendToFloor: activeCabinet.rightCoverPanel?.extendToFloor ?? false,
+                          extendToFloor: activeCabinet.rightCoverPanel?.extendToFloor ?? defaultExtend,
                           color: activeCabinet.rightCoverPanel?.color,
                           material: activeCabinet.rightCoverPanel?.material,
                           thickness: activeCabinet.rightCoverPanel?.thickness,
@@ -4017,7 +4131,7 @@ export function KitchenModuleContextMenu({
                       updateCabinet(activeCabinet.id, {
                         leftCoverPanel: enabled ? {
                           enabled: true,
-                          extendToFloor: activeCabinet.leftCoverPanel?.extendToFloor ?? false,
+                          extendToFloor: activeCabinet.leftCoverPanel?.extendToFloor ?? (activeCabinet.variant === 'wall_over_fridge'),
                           color: activeCabinet.leftCoverPanel?.color,
                           material: activeCabinet.leftCoverPanel?.material,
                           thickness: activeCabinet.leftCoverPanel?.thickness,
@@ -4081,11 +4195,11 @@ export function KitchenModuleContextMenu({
                     </button>
                   </div>
 
-                  {/* Extensión al suelo para muebles de piso */}
-                  {(activeCabinet.type === 'base' || activeCabinet.type === 'tall' || activeCabinet.type === 'island' || activeCabinet.type === 'closet') && (
+                  {/* Extensión al suelo para muebles de piso y aéreo sobre refrigerador */}
+                  {(activeCabinet.type === 'base' || activeCabinet.type === 'tall' || activeCabinet.type === 'island' || activeCabinet.type === 'closet' || activeCabinet.variant === 'wall_over_fridge') && (
                     <label className="flex items-center justify-between gap-2 p-1.5 rounded bg-white/60 dark:bg-black/20 border border-slate-200 dark:border-white/5 cursor-pointer">
                       <span className={`text-[10px] font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                        Extender hasta el piso (Tapa zócalo)
+                        {activeCabinet.variant === 'wall_over_fridge' ? 'Extender hasta el piso (Lateral refrigerador)' : 'Extender hasta el piso (Tapa zócalo)'}
                       </span>
                       <input
                         type="checkbox"
@@ -4123,7 +4237,7 @@ export function KitchenModuleContextMenu({
                       updateCabinet(activeCabinet.id, {
                         rightCoverPanel: enabled ? {
                           enabled: true,
-                          extendToFloor: activeCabinet.rightCoverPanel?.extendToFloor ?? false,
+                          extendToFloor: activeCabinet.rightCoverPanel?.extendToFloor ?? (activeCabinet.variant === 'wall_over_fridge'),
                           color: activeCabinet.rightCoverPanel?.color,
                           material: activeCabinet.rightCoverPanel?.material,
                           thickness: activeCabinet.rightCoverPanel?.thickness,
@@ -4187,11 +4301,11 @@ export function KitchenModuleContextMenu({
                     </button>
                   </div>
 
-                  {/* Extensión al suelo para muebles de piso */}
-                  {(activeCabinet.type === 'base' || activeCabinet.type === 'tall' || activeCabinet.type === 'island' || activeCabinet.type === 'closet') && (
+                  {/* Extensión al suelo para muebles de piso y aéreo sobre refrigerador */}
+                  {(activeCabinet.type === 'base' || activeCabinet.type === 'tall' || activeCabinet.type === 'island' || activeCabinet.type === 'closet' || activeCabinet.variant === 'wall_over_fridge') && (
                     <label className="flex items-center justify-between gap-2 p-1.5 rounded bg-white/60 dark:bg-black/20 border border-slate-200 dark:border-white/5 cursor-pointer">
                       <span className={`text-[10px] font-medium ${isLight ? 'text-slate-700' : 'text-zinc-300'}`}>
-                        Extender hasta el piso (Tapa zócalo)
+                        {activeCabinet.variant === 'wall_over_fridge' ? 'Extender hasta el piso (Lateral refrigerador)' : 'Extender hasta el piso (Tapa zócalo)'}
                       </span>
                       <input
                         type="checkbox"
@@ -4873,18 +4987,15 @@ export function KitchenModuleContextMenu({
             })()}
           </div>
         </AccordionSection>
+        </LiquidGlassHoverGroup>
 
         {/* Pie de acciones equilibrado */}
         <div className={`grid grid-cols-2 gap-2 pt-2 mt-1 border-t ${isLight ? 'border-slate-100' : 'border-white/10'}`}>
           <button 
             onClick={handleClearOverrides}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl text-center cursor-pointer transition-all text-xs font-medium border ${
-              isLight
-                ? 'bg-white hover:bg-slate-50 border-slate-200/90 text-slate-700'
-                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-slate-200'
-            }`}
+            className={`group flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl text-center cursor-pointer transition-all text-xs font-medium border ${getLiquidGlassHoverSurfaceClass(isLight)}`}
           >
-            <RefreshCw size={13} strokeWidth={1.75} className="text-slate-400" />
+            <RefreshCw size={13} strokeWidth={1.75} className="text-slate-400 transition-colors group-hover:text-orange-500" />
             <span>Revertir Global</span>
           </button>
           <button 

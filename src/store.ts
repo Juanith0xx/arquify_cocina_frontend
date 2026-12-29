@@ -73,6 +73,8 @@ export interface ClosetState {
   showBottomWall: boolean;
   hplBalancer: boolean;
   setHplBalancer: (val: boolean) => void;
+  hplSameMaterialEdgeBanding: boolean;
+  setHplSameMaterialEdgeBanding: (val: boolean) => void;
   showLeftWall: boolean;
   showRightWall: boolean;
   showBackWall: boolean;
@@ -297,6 +299,7 @@ export const useStore = create<ClosetState>((set, get) => {
   showTopWall: true,
   showBottomWall: true,
   hplBalancer: true,
+  hplSameMaterialEdgeBanding: false,
   showLeftWall: true,
   showRightWall: true,
   showBackWall: true,
@@ -484,6 +487,7 @@ export const useStore = create<ClosetState>((set, get) => {
   toggleTopWall: () => set((state) => ({ showTopWall: !state.showTopWall })),
   toggleBottomWall: () => set((state) => ({ showBottomWall: !state.showBottomWall })),
   setHplBalancer: (val) => set({ hplBalancer: val }),
+  setHplSameMaterialEdgeBanding: (val) => set({ hplSameMaterialEdgeBanding: val }),
   toggleLeftWall: () => set((state) => ({ showLeftWall: !state.showLeftWall })),
   toggleRightWall: () => set((state) => ({ showRightWall: !state.showRightWall })),
   toggleBackWall: () => set((state) => ({ showBackWall: !state.showBackWall })),
@@ -558,6 +562,7 @@ export const useStore = create<ClosetState>((set, get) => {
       showTopWall: state.showTopWall,
       showBottomWall: state.showBottomWall,
       hplBalancer: state.hplBalancer,
+      hplSameMaterialEdgeBanding: state.hplSameMaterialEdgeBanding,
       showLeftWall: state.showLeftWall,
       showRightWall: state.showRightWall,
       showBackWall: state.showBackWall,
