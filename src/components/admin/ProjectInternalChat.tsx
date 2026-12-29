@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   useUltraTeamStore,
+  ProjectChatMessage,
   ProjectChatTag,
   ActorIdentity,
 } from '../../store/ultraTeamStore';
@@ -70,6 +71,8 @@ const TAG_META: Record<
   },
 };
 
+const EMPTY_MESSAGES: ProjectChatMessage[] = [];
+
 export function ProjectInternalChat({
   projectId,
   projectName,
@@ -80,7 +83,7 @@ export function ProjectInternalChat({
   variant = 'modal',
 }: ProjectInternalChatProps) {
   const messages = useUltraTeamStore(
-    (s) => s.chatMessagesByProject[projectId] || []
+    (s) => s.chatMessagesByProject[projectId] ?? EMPTY_MESSAGES
   );
   const addProjectChatMessage = useUltraTeamStore(
     (s) => s.addProjectChatMessage
