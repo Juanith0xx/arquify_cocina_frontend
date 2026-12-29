@@ -3462,7 +3462,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
             }`}>
               <div
                 onMouseLeave={() => setHoveredDockItemId(null)}
-                className={`pointer-events-auto max-w-full flex flex-wrap xl:flex-nowrap items-center justify-center gap-0.5 px-1.5 2xl:px-2 py-1 2xl:py-1.5 rounded-2xl xl:rounded-full border backdrop-blur-2xl transition-all select-none ${
+                className={`pointer-events-auto max-w-full flex flex-wrap items-center justify-center gap-0.5 px-1.5 2xl:px-2 py-1 2xl:py-1.5 rounded-[22px] border backdrop-blur-2xl transition-all select-none ${
                   isLight
                     ? 'bg-white/80 border-white/85 ring-1 ring-inset ring-white/90 shadow-[0_14px_38px_rgba(15,23,42,0.12)]'
                     : 'bg-zinc-950/74 border-white/15 ring-1 ring-inset ring-white/10 shadow-[0_18px_46px_rgba(0,0,0,0.55)]'
@@ -3817,7 +3817,7 @@ export function KitchenConfigurator({ onNavigate }: { onNavigate: () => void }) 
                   <span className="relative z-10">Rayos X</span>
                 </button>
 
-                <div className={`h-4 w-px mx-1 ${isLight ? 'bg-slate-300/70' : 'bg-white/15'}`} />
+                <div className={`hidden 2xl:block h-4 w-px mx-1 ${isLight ? 'bg-slate-300/70' : 'bg-white/15'}`} />
 
                 {/* 5.5 Editor de Cotización y Modalidad de Compra */}
                 <button
