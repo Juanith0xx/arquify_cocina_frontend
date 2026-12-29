@@ -2723,8 +2723,9 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
     const m2PorPlacaHPL = 3.05 * 1.30; // 3.965 m²
 
     // Agrupación por material / decorativo y espesor para cálculo multidecorativo exacto
+    const useSameHplEdge = Boolean(state.hplSameMaterialEdgeBanding);
     const melDoorsByColor: Record<string, { m2: number; name: string; thicknessMm: number }> = {};
-    const hplDoorsByColor: Record<string, { m2Hpl: number; m2Mdf: number; name: string }> = {};
+    const hplDoorsByColor: Record<string, { m2Hpl: number; m2Mdf: number; name: string; edgeMeters: number; maxSubThickMm: number }> = {};
     const mdfSustratoByThickness: Record<number, number> = {};
     let totalHplBalancerM2 = 0;
     const structByColor: Record<string, { m2: number; name: string; thicknessMm: number }> = {};
@@ -2751,17 +2752,30 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
       const colorName = getColorName(colorVal);
       const useBalancer = cab?.hplBalancer ?? state.hplBalancer ?? true;
 
+      // Calcular metros lineales de canto de la pieza
+      const cantosL = (p.edgeL1 ? 1 : 0) + (p.edgeL2 ? 1 : 0);
+      const cantosW = (p.edgeW1 ? 1 : 0) + (p.edgeW2 ? 1 : 0);
+      const extraMeters = (p.extraEdgeMeters || 0) * p.qty;
+      const meters = ((((cantosL * p.length) + (cantosW * p.width)) * p.qty) / 1000) + extraMeters;
+
       if (isBack) {
         backsM2 += pArea;
       } else if (isHPL) {
         // Norma de fabricación: el laminado HPL se corta 1 cm (10mm) más ancho y más largo para prensado y refilado
         const hplSingleFaceArea = (((p.length + 10) * (p.width + 10)) * p.qty) / 1000000;
         if (!hplDoorsByColor[colorVal]) {
-          hplDoorsByColor[colorVal] = { m2Hpl: 0, m2Mdf: 0, name: colorName };
+          hplDoorsByColor[colorVal] = { m2Hpl: 0, m2Mdf: 0, name: colorName, edgeMeters: 0, maxSubThickMm: partThickMm };
         }
         // Si hplBalancer es false, el mismo HPL decorativo va en ambas caras (frente + trascara)
         hplDoorsByColor[colorVal].m2Hpl += useBalancer ? hplSingleFaceArea : (hplSingleFaceArea * 2);
         hplDoorsByColor[colorVal].m2Mdf += pArea;
+        hplDoorsByColor[colorVal].maxSubThickMm = Math.max(hplDoorsByColor[colorVal].maxSubThickMm, partThickMm);
+        if (useSameHplEdge && meters > 0) {
+          const stripWidthMm = Math.max(21, partThickMm + 6);
+          const edgeStripAreaM2 = ((stripWidthMm + 3.2) * (meters * 1.10)) / 1000;
+          hplDoorsByColor[colorVal].m2Hpl += edgeStripAreaM2;
+          hplDoorsByColor[colorVal].edgeMeters += meters;
+        }
         if (useBalancer) {
           totalHplBalancerM2 += hplSingleFaceArea;
         }
@@ -2780,12 +2794,8 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
         structByColor[key].m2 += pArea;
       }
 
-      // Tapacantos
-      const cantosL = (p.edgeL1 ? 1 : 0) + (p.edgeL2 ? 1 : 0);
-      const cantosW = (p.edgeW1 ? 1 : 0) + (p.edgeW2 ? 1 : 0);
-      const extraMeters = (p.extraEdgeMeters || 0) * p.qty;
-      const meters = ((((cantosL * p.length) + (cantosW * p.width)) * p.qty) / 1000) + extraMeters;
-      if (meters > 0) {
+      // Tapacantos PVC (excluir piezas HPL cuando el usuario eligió tiras del mismo laminado HPL)
+      if (meters > 0 && !(isHPL && useSameHplEdge)) {
         if (isFrontOrCover) {
           if (!cantosFrontByColor[colorVal]) {
             cantosFrontByColor[colorVal] = { meters: 0, name: colorName };
@@ -2821,13 +2831,27 @@ export function generateKitchenHardwareList(cabinets: CabinetType[]) {
       if (item.m2Hpl > 0) {
         const reqHpl = Math.max(1, Math.ceil((item.m2Hpl * 1.15) / m2PorPlacaHPL));
         const effHpl = ((item.m2Hpl / (reqHpl * m2PorPlacaHPL)) * 100).toFixed(1);
+        const stripW = Math.max(21, item.maxSubThickMm + 6);
+        const edgeMetersWithWaste = item.edgeMeters > 0 ? Math.ceil(item.edgeMeters * 1.10) : 0;
+        const stripsCount = edgeMetersWithWaste > 0 ? Math.ceil((edgeMetersWithWaste * 1000) / 3020) : 0;
         hardware.push({
           Categoria: 'Tableros',
           Item: `Plancha Laminado HPL Puertas (${item.name})`,
           Cantidad: reqHpl,
           Unidad: 'Planchas (3050x1300x0.9mm)',
-          Detalles: `Enchape HPL (+1cm sobremedida refilado). Área corte: ${item.m2Hpl.toFixed(2)} m² | Efic.: ${effHpl}%`
+          Detalles: `Enchape HPL (+1cm sobremedida refilado)${
+            stripsCount > 0 ? ` + ${stripsCount} tira(s) canto HPL (${edgeMetersWithWaste} ml, 3020×${stripW}mm)` : ''
+          }. Área corte: ${item.m2Hpl.toFixed(2)} m² | Efic.: ${effHpl}%`
         });
+        if (stripsCount > 0) {
+          hardware.push({
+            Categoria: 'Insumos',
+            Item: `Canto Tiras Mismo Laminado HPL (${item.name})`,
+            Cantidad: stripsCount,
+            Unidad: `Tiras (3020x${stripW}mm)`,
+            Detalles: `Cortado desde la misma plancha HPL (${edgeMetersWithWaste} ml con +10% refilado, incluido en optimización de corte, sin tapacanto PVC)`
+          });
+        }
         totalMdfSustratoM2 += item.m2Mdf;
       }
     });

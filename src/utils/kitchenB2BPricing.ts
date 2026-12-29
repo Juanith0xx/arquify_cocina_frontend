@@ -232,10 +232,12 @@ export function calculateKitchenDualQuote(
   const hardwareList = generateKitchenHardwareList(cabinets);
 
   // 2. M² NETOS DE PANELES MANUFACTURADOS (SIN MERMAS)
+  const useSameHplEdge = Boolean(state.hplSameMaterialEdgeBanding);
   let netPanelsAreaM2 = 0;
   let totalPartsCount = 0;
   let thinEdgeMm = 0;
   let thickEdgeMm = 0;
+  let hplSameEdgeMm = 0;
 
   parts.forEach((p) => {
     const areaPieceM2 = (p.length * p.width * p.qty) / 1000000;
@@ -261,7 +263,9 @@ export function calculateKitchenDualQuote(
         !nameLower.includes('contrafrente') &&
         !nameLower.includes('amarre') &&
         !nameLower.includes('caja'));
-    if (isFront) {
+    if (Boolean(p.isHpl) && useSameHplEdge) {
+      hplSameEdgeMm += totalEdgeMm;
+    } else if (isFront) {
       thickEdgeMm += totalEdgeMm;
     } else {
       thinEdgeMm += totalEdgeMm;
@@ -488,6 +492,7 @@ export function calculateKitchenDualQuote(
     colorName: string;
     hplCutAreaM2: number;
     mdfAreaM2: number;
+    hplEdgeMeters: number;
   }
 
   const melamineGroups: Record<string, MelamineBoardGroup> = {};
@@ -513,10 +518,23 @@ export function calculateKitchenDualQuote(
     } else if (isHpl) {
       const hplSingleFaceM2 = (((p.length + 10) * (p.width + 10)) * p.qty) / 1000000;
       if (!hplGroups[colorVal]) {
-        hplGroups[colorVal] = { colorVal, colorName, hplCutAreaM2: 0, mdfAreaM2: 0 };
+        hplGroups[colorVal] = { colorVal, colorName, hplCutAreaM2: 0, mdfAreaM2: 0, hplEdgeMeters: 0 };
       }
       hplGroups[colorVal].hplCutAreaM2 += useBalancer ? hplSingleFaceM2 : (hplSingleFaceM2 * 2);
       hplGroups[colorVal].mdfAreaM2 += areaPieceM2;
+      if (useSameHplEdge) {
+        const edgeMm =
+          (p.edgeL1 ? p.length : 0) +
+          (p.edgeL2 ? p.length : 0) +
+          (p.edgeW1 ? p.width : 0) +
+          (p.edgeW2 ? p.width : 0);
+        const totalEdgeMm = (edgeMm * p.qty) + ((p.extraEdgeMeters || 0) * p.qty * 1000);
+        if (totalEdgeMm > 0) {
+          const stripWidthMm = Math.max(21, partThickMm + 6);
+          hplGroups[colorVal].hplCutAreaM2 += ((stripWidthMm + 3.2) * (totalEdgeMm * 1.10)) / 1_000_000;
+          hplGroups[colorVal].hplEdgeMeters += totalEdgeMm / 1000;
+        }
+      }
       if (useBalancer) {
         hplBalancerCutAreaM2 += hplSingleFaceM2;
       }
@@ -619,7 +637,9 @@ export function calculateKitchenDualQuote(
     boardB2BItems.push({
       category: 'tableros',
       name: `Laminado HPL Alta Presión — ${grp.colorName}`,
-      detail: `${grp.hplCutAreaM2.toFixed(2)} m² corte HPL (+10mm refilado) · Plancha ${sheetW.toFixed(2)}×${sheetH.toFixed(2)} m`,
+      detail: `${grp.hplCutAreaM2.toFixed(2)} m² corte HPL (+10mm refilado${
+        grp.hplEdgeMeters > 0 ? ` + tiras canto HPL ${Math.ceil(grp.hplEdgeMeters * 1.1)} ml` : ''
+      }) · Plancha ${sheetW.toFixed(2)}×${sheetH.toFixed(2)} m`,
       qty: qtySheets,
       unit: 'Planchas HPL',
       unitCostClp: unitPriceClp,
@@ -723,6 +743,7 @@ export function calculateKitchenDualQuote(
   // 6. COSTO DE TAPACANTOS (respetando espesores elegidos para cascos y frentes + 10% merma)
   const thinMeters = Math.round((thinEdgeMm / 1000) * 1.1);
   const thickMeters = Math.round((thickEdgeMm / 1000) * 1.1);
+  const hplSameEdgeMeters = Math.round((hplSameEdgeMm / 1000) * 1.1);
   const edgeBandingTotalMeters = thinMeters + thickMeters;
 
   const cabEdgeThickness = state.edgeBandingThicknessCabinets ?? 1.0;
@@ -748,7 +769,7 @@ export function calculateKitchenDualQuote(
     ? Math.round(thinMeters * thinEdgeServiceRate)
     : 0;
   const thickEdgeServiceCostClp = isCutAndEdgeMode
-    ? Math.round(thickMeters * thickEdgeServiceRate)
+    ? Math.round((thickMeters + hplSameEdgeMeters) * thickEdgeServiceRate)
     : 0;
   const subtotalEdgeBandingServiceClp = thinEdgeServiceCostClp + thickEdgeServiceCostClp;
   const subtotalManufacturingClp = isCutAndEdgeMode
@@ -765,8 +786,13 @@ export function calculateKitchenDualQuote(
     const detailsLower = (hw.Detalles || '').toLowerCase();
     const itemAndDetails = `${itemLower} ${detailsLower}`;
 
-    // Los tableros, planchas y paneles de cubierta auxiliar se cuantifican en sus respectivas categorías
-    if (catLower === 'tableros' || itemLower.includes('plancha') || catLower === 'cubierta auxiliar') {
+    // Los tableros, planchas, paneles de cubierta auxiliar y tiras de canto del mismo HPL se cuantifican en sus respectivas categorías
+    if (
+      catLower === 'tableros' ||
+      itemLower.includes('plancha') ||
+      catLower === 'cubierta auxiliar' ||
+      itemLower.includes('canto tiras mismo laminado hpl')
+    ) {
       return;
     }
 
@@ -1106,13 +1132,15 @@ export function calculateKitchenDualQuote(
       });
     }
 
+    const thickServiceMeters = thickMeters + hplSameEdgeMeters;
+    const totalServiceEdgeMeters = thinMeters + thickServiceMeters;
     if (Math.abs(cabEdgeThickness - frontEdgeThickness) < 0.01) {
-      if (edgeBandingTotalMeters > 0) {
+      if (totalServiceEdgeMeters > 0) {
         b2bManufacturingItems.push({
           category: 'manufactura',
           name: `Servicio de Enchapado de Tapacanto (${cabEdgeThickness.toFixed(1)} mm)`,
-          detail: `${thinMeters} ml cascos + ${thickMeters} ml frentes (+10% merma) a $${thinEdgeServiceRate.toLocaleString('es-CL')}/ml`,
-          qty: edgeBandingTotalMeters,
+          detail: `${thinMeters} ml cascos + ${thickMeters} ml frentes PVC${hplSameEdgeMeters > 0 ? ` + ${hplSameEdgeMeters} ml tiras HPL` : ''} (+10% merma) a $${thinEdgeServiceRate.toLocaleString('es-CL')}/ml`,
+          qty: totalServiceEdgeMeters,
           unit: 'ml',
           unitCostClp: thinEdgeServiceRate,
           totalCostClp: subtotalEdgeBandingServiceClp,
@@ -1130,12 +1158,12 @@ export function calculateKitchenDualQuote(
           totalCostClp: thinEdgeServiceCostClp,
         });
       }
-      if (thickMeters > 0) {
+      if (thickServiceMeters > 0) {
         b2bManufacturingItems.push({
           category: 'manufactura',
           name: `Servicio de Enchapado de Tapacanto (${frontEdgeThickness.toFixed(1)} mm — Frentes)`,
-          detail: `Enchapado puertas y frentes (+10% merma) a $${thickEdgeServiceRate.toLocaleString('es-CL')}/ml`,
-          qty: thickMeters,
+          detail: `Enchapado puertas y frentes${hplSameEdgeMeters > 0 ? ` (incluye ${hplSameEdgeMeters} ml tiras mismo HPL)` : ''} (+10% merma) a $${thickEdgeServiceRate.toLocaleString('es-CL')}/ml`,
+          qty: thickServiceMeters,
           unit: 'ml',
           unitCostClp: thickEdgeServiceRate,
           totalCostClp: thickEdgeServiceCostClp,

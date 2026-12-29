@@ -314,6 +314,8 @@ export function KitchenBlueprint({
   }
 
   const boardGroups: Record<string, BoardGroupDef> = {};
+  const useSameHplEdge = Boolean(state.hplSameMaterialEdgeBanding);
+  const hplEdgeMmByGroup: Record<string, { edgeMm: number; maxSubThickMm: number; color: string }> = {};
 
   allParts.forEach((p, pIdx) => {
     const cab = kState.cabinets.find(c => c.id === p.moduleId);
@@ -397,6 +399,29 @@ export function KitchenBlueprint({
         allowRotation: false // Respetar orientación de diseño en laminado Abet
       });
 
+      // Acumular metros lineales de canto HPL cuando el usuario elige el mismo laminado como tapacanto
+      if (useSameHplEdge) {
+        const cantosL = (p.edgeL1 ? 1 : 0) + (p.edgeL2 ? 1 : 0);
+        const cantosW = (p.edgeW1 ? 1 : 0) + (p.edgeW2 ? 1 : 0);
+        const extraEdgeMm = (p.extraEdgeMeters || 0) * p.qty * 1000;
+        const pieceEdgeMm = (((cantosL * p.length) + (cantosW * p.width)) * p.qty) + extraEdgeMm;
+        if (pieceEdgeMm > 0) {
+          const subThickForEdge = Math.round(p.thickness || thicknessMm);
+          if (!hplEdgeMmByGroup[groupKey]) {
+            hplEdgeMmByGroup[groupKey] = {
+              edgeMm: 0,
+              maxSubThickMm: subThickForEdge,
+              color: p.material || '#FFFFFF',
+            };
+          }
+          hplEdgeMmByGroup[groupKey].edgeMm += pieceEdgeMm;
+          hplEdgeMmByGroup[groupKey].maxSubThickMm = Math.max(
+            hplEdgeMmByGroup[groupKey].maxSubThickMm,
+            subThickForEdge
+          );
+        }
+      }
+
       // 1.5 Contrabalanceador HPL Blanco 0.9mm (cuando hplBalancer está activo)
       if (useBalancer) {
         const balKey = 'HPL_BALANCER_BLANCO_09MM';
@@ -473,6 +498,51 @@ export function KitchenBlueprint({
       });
     }
   });
+
+  // Inyectar tiras continuas de canto HPL en la optimización de corte de cada plancha HPL Abet
+  if (useSameHplEdge) {
+    Object.entries(hplEdgeMmByGroup).forEach(([gKey, edgeInfo]) => {
+      const targetGroup = boardGroups[gKey];
+      if (!targetGroup || edgeInfo.edgeMm <= 0) return;
+
+      const requiredEdgeMm = Math.ceil(edgeInfo.edgeMm * 1.10); // +10% holgura de refilado y puntas
+      const stripWidthMm = Math.max(21, Math.round(edgeInfo.maxSubThickMm + 6)); // 24mm para 18mm, 21mm para 15mm
+      const usableStripLenMm = Math.max(500, (targetGroup.w || 3050) - 30); // 3020 mm útiles en plancha 3050mm
+      const fullStrips = Math.floor(requiredEdgeMm / usableStripLenMm);
+      const remainderMm = requiredEdgeMm % usableStripLenMm;
+
+      if (fullStrips > 0) {
+        targetGroup.parts.push({
+          id: `p-hpl-edge-full-${gKey}`,
+          name: `Tira Canto HPL (${stripWidthMm}mm · faja continua)`,
+          width: stripWidthMm,
+          length: usableStripLenMm,
+          color: edgeInfo.color,
+          qty: fullStrips,
+          edgeL1: false,
+          edgeL2: false,
+          edgeW1: false,
+          edgeW2: false,
+          allowRotation: false,
+        });
+      }
+      if (remainderMm > 0) {
+        targetGroup.parts.push({
+          id: `p-hpl-edge-rem-${gKey}`,
+          name: `Tira Canto HPL (${stripWidthMm}mm · tramo cierre)`,
+          width: stripWidthMm,
+          length: Math.max(300, Math.round(remainderMm)),
+          color: edgeInfo.color,
+          qty: 1,
+          edgeL1: false,
+          edgeL2: false,
+          edgeW1: false,
+          edgeW2: false,
+          allowRotation: true,
+        });
+      }
+    });
+  }
 
   // Cubiertas / Mesas Auxiliares de Madera (Panel Lenga 32mm Ignis Terra 2400 x 1000 mm)
   const auxCountertopsForNesting = kState.auxiliaryCountertops || [];

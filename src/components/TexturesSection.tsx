@@ -35,6 +35,7 @@ export const TexturesSection = ({
   const state = useStore();
   const effectiveTargetPart: PartType = activePart ?? state.targetPart;
   const adminTextures = useAdminStore((s) => s.textures);
+  const adminSupplies = useAdminStore((s) => s.supplies);
   const currentUser = useAdminStore((s) => s.currentUser);
   const supabaseUser = useSupabaseAuthStore((s) => s.user);
   const supabaseTenant = useSupabaseAuthStore((s) => s.tenant);
@@ -1099,6 +1100,78 @@ export const TexturesSection = ({
                 </div>
               </div>
             )}
+
+            {/* Opción de Canto con Mismo Laminado HPL Abet (tiras continuas en optimización de corte) */}
+            {activeBrandTab.id === 'abet' && (() => {
+              const selectedAbetTex = activeBrandTab.textures.find((t) => isTextureSelected(t.url));
+              const texId = selectedAbetTex?.id;
+              const linkedAbetSupplies = texId
+                ? adminSupplies.filter((s) => Boolean(s.notes && s.notes.includes(`[TEX:${texId}|TC:`)))
+                : [];
+              const hasExplicitConfig = linkedAbetSupplies.length > 0;
+              const hasSameHplEnabled = linkedAbetSupplies.some((s) =>
+                Boolean(s.notes && s.notes.includes(`[TEX:${texId}|TC:HPL_SAME]`))
+              );
+              const canSelectSameHpl = !hasExplicitConfig || hasSameHplEnabled;
+
+              return (
+                <div className={`p-3 rounded-xl border flex flex-col gap-2 shadow-2xs ${
+                  isLight ? 'bg-orange-50/70 border-orange-200/90' : 'bg-orange-950/20 border-orange-500/30'
+                }`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[10.5px] uppercase font-extrabold tracking-tight leading-snug ${
+                      isLight ? 'text-orange-950' : 'text-orange-300'
+                    }`}>
+                      CANTO / TAPACANTO HPL ABET
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-orange-200/80 text-orange-900 border border-orange-300/80 whitespace-nowrap shrink-0">
+                      {state.hplSameMaterialEdgeBanding ? 'Tiras HPL' : 'PVC'}
+                    </span>
+                  </div>
+                  <p className={`text-[11px] leading-snug ${isLight ? 'text-orange-900/80' : 'text-zinc-300'}`}>
+                    {state.hplSameMaterialEdgeBanding
+                      ? 'Se cortarán tiras continuas del mismo laminado HPL (3020 × 24 mm) e ingresarán automáticamente en la optimización de corte.'
+                      : 'Puedes enchapar los cantos con tapacanto PVC estándar o con tiras cortadas del mismo laminado HPL Abet.'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 mt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => state.setHplSameMaterialEdgeBanding(false)}
+                      className={`py-2 px-2 rounded-xl text-[11px] leading-tight font-bold transition-all cursor-pointer flex items-center justify-center text-center ${
+                        !state.hplSameMaterialEdgeBanding
+                          ? 'bg-orange-600 text-white shadow-xs font-extrabold border border-orange-700'
+                          : isLight
+                            ? 'bg-white text-slate-700 border border-slate-300 hover:border-slate-400'
+                            : 'bg-white/5 text-zinc-300 border border-white/10 hover:border-orange-500/50'
+                      }`}
+                    >
+                      <span>Tapacanto PVC</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canSelectSameHpl}
+                      title={
+                        canSelectSameHpl
+                          ? 'Enchapar cantos usando tiras del mismo laminado HPL Abet en la optimización de corte'
+                          : 'Este decorativo HPL tiene solo tapacantos PVC habilitados en Back Office'
+                      }
+                      onClick={() => state.setHplSameMaterialEdgeBanding(true)}
+                      className={`py-2 px-2 rounded-xl text-[11px] leading-tight font-bold transition-all flex items-center justify-center text-center ${
+                        !canSelectSameHpl
+                          ? 'opacity-45 cursor-not-allowed bg-zinc-200 dark:bg-zinc-800 text-zinc-500 border border-zinc-300 dark:border-zinc-700'
+                          : state.hplSameMaterialEdgeBanding
+                            ? 'bg-orange-600 text-white shadow-xs font-extrabold border border-orange-700 cursor-pointer'
+                            : isLight
+                              ? 'bg-white text-slate-700 border border-slate-300 hover:border-slate-400 cursor-pointer'
+                              : 'bg-white/5 text-zinc-300 border border-white/10 hover:border-orange-500/50 cursor-pointer'
+                      }`}
+                    >
+                      <span>Mismo Laminado HPL</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         );
       })()}
