@@ -32,8 +32,10 @@ export interface ProjectChatMessage {
 export interface UltraTeamMember {
   id: string;
   tenantKey: string;
+  companyName?: string;
   fullName: string;
   email: string;
+  password?: string;
   role: UltraTeamRole;
   isActive: boolean;
   createdAt: string;
@@ -320,7 +322,20 @@ interface UltraTeamState {
   // Team management (Superadmin / Dueño)
   ensureOwnerInitialized: (tenantKey: string, ownerName: string, ownerEmail: string) => void;
   toggleRoleEnabled: (tenantKey: string, role: UltraTeamRole, enabled: boolean) => void;
-  addTeamMember: (tenantKey: string, member: { fullName: string; email: string; role: UltraTeamRole }) => void;
+  addTeamMember: (
+    tenantKey: string,
+    member: {
+      fullName: string;
+      email: string;
+      password: string;
+      role: UltraTeamRole;
+      companyName?: string;
+    }
+  ) => { success: boolean; error?: string };
+  updateTeamMemberPassword: (
+    memberId: string,
+    newPassword: string
+  ) => { success: boolean; error?: string };
   toggleTeamMemberActive: (memberId: string) => void;
   removeTeamMember: (memberId: string) => void;
 
@@ -531,13 +546,33 @@ export const useUltraTeamStore = create<UltraTeamState>()(
       addTeamMember: (tenantKey, member) => {
         const cleanKey = (tenantKey || 'ultra_default').trim().toLowerCase();
         const cleanEmail = member.email.trim().toLowerCase();
-        if (!cleanEmail || !member.fullName.trim()) return;
+        const cleanName = member.fullName.trim();
+        const cleanPassword = (member.password || '').trim();
+
+        if (!cleanName || !cleanEmail) {
+          return { success: false, error: 'Ingresa el nombre completo y correo del miembro.' };
+        }
+        if (cleanPassword.length < 4) {
+          return { success: false, error: 'La contraseña asignada debe tener al menos 4 caracteres.' };
+        }
+
+        const existing = get().teamMembers.find(
+          (m) => m.email.trim().toLowerCase() === cleanEmail
+        );
+        if (existing) {
+          return {
+            success: false,
+            error: 'Ya existe un miembro registrado con ese correo electrónico.',
+          };
+        }
 
         const newMember: UltraTeamMember = {
           id: `utm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           tenantKey: cleanKey,
-          fullName: member.fullName.trim(),
+          companyName: member.companyName?.trim() || undefined,
+          fullName: cleanName,
           email: cleanEmail,
+          password: cleanPassword,
           role: member.role,
           isActive: true,
           createdAt: new Date().toISOString(),
@@ -557,6 +592,23 @@ export const useUltraTeamStore = create<UltraTeamState>()(
             teamMembers: [newMember, ...prev.teamMembers],
           };
         });
+
+        return { success: true };
+      },
+
+      updateTeamMemberPassword: (memberId, newPassword) => {
+        const cleanPassword = (newPassword || '').trim();
+        if (cleanPassword.length < 4) {
+          return { success: false, error: 'La contraseña debe tener al menos 4 caracteres.' };
+        }
+        set((prev) => ({
+          teamMembers: prev.teamMembers.map((m) =>
+            m.id === memberId && m.role !== 'superadmin_dueno'
+              ? { ...m, password: cleanPassword }
+              : m
+          ),
+        }));
+        return { success: true };
       },
 
       toggleTeamMemberActive: (memberId) => {

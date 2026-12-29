@@ -15,6 +15,9 @@ import {
   Plus,
   Trash2,
   Eye,
+  EyeOff,
+  Key,
+  Copy,
   Lock,
   Play,
   FileText,
@@ -115,6 +118,7 @@ export function UltraTeamWorkspace({
     ensureOwnerInitialized,
     toggleRoleEnabled,
     addTeamMember,
+    updateTeamMemberPassword,
     toggleTeamMemberActive,
     removeTeamMember,
     ensureProjectWorkflow,
@@ -142,7 +146,13 @@ export function UltraTeamWorkspace({
   // Team creation form (Superadmin / Dueño)
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberEmail, setNewMemberEmail] = useState('');
-  const [newMemberRole, setNewMemberRole] = useState<UltraTeamRole>('bodega');
+  const [newMemberPassword, setNewMemberPassword] = useState('');
+  const [showNewMemberPassword, setShowNewMemberPassword] = useState(false);
+  const [newMemberRole, setNewMemberRole] = useState<UltraTeamRole>('jefe_diseno');
+  const [memberFormError, setMemberFormError] = useState<string | null>(null);
+  const [editingPasswordMemberId, setEditingPasswordMemberId] = useState<string | null>(null);
+  const [editingPasswordValue, setEditingPasswordValue] = useState('');
+  const [revealedPasswordIds, setRevealedPasswordIds] = useState<Record<string, boolean>>({});
 
   // Warehouse: add custom material + OC reception drawer
   const [showAddMat, setShowAddMat] = useState(false);
@@ -221,8 +231,10 @@ export function UltraTeamWorkspace({
   }, [purchaseOrders, isPlatformSuperAdmin, cleanTenantKey, companyProjectIds]);
 
   useEffect(() => {
-    ensureOwnerInitialized(cleanTenantKey, actorName, actorEmail);
-  }, [cleanTenantKey, actorName, actorEmail, ensureOwnerInitialized]);
+    if (activeRole === 'superadmin_dueno') {
+      ensureOwnerInitialized(cleanTenantKey, actorName, actorEmail);
+    }
+  }, [activeRole, cleanTenantKey, actorName, actorEmail, ensureOwnerInitialized]);
 
   useEffect(() => {
     if (!perms.allowedSections.includes(activeSection)) {
@@ -419,15 +431,56 @@ export function UltraTeamWorkspace({
 
   const handleAddMemberSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMemberName.trim() || !newMemberEmail.trim()) return;
-    addTeamMember(cleanTenantKey, {
+    setMemberFormError(null);
+    if (!newMemberName.trim() || !newMemberEmail.trim() || !newMemberPassword.trim()) {
+      setMemberFormError('Completa nombre, correo y contraseña para crear el acceso.');
+      return;
+    }
+    const res = addTeamMember(cleanTenantKey, {
       fullName: newMemberName,
       email: newMemberEmail,
+      password: newMemberPassword,
       role: newMemberRole,
+      companyName: companyName || actorName,
     });
+    if (!res.success) {
+      setMemberFormError(res.error || 'No se pudo agregar el miembro.');
+      return;
+    }
+    const createdEmail = newMemberEmail.trim().toLowerCase();
     setNewMemberName('');
     setNewMemberEmail('');
-    showNotice('Miembro agregado y perfil activado en el equipo Ultra.');
+    setNewMemberPassword('');
+    setShowNewMemberPassword(false);
+    showNotice(
+      `Acceso creado para ${createdEmail}. Ya puede ingresar desde "Iniciar Sesión" con su correo y la contraseña asignada.`
+    );
+  };
+
+  const handleSaveMemberPassword = (memberId: string) => {
+    setMemberFormError(null);
+    const res = updateTeamMemberPassword(memberId, editingPasswordValue);
+    if (!res.success) {
+      setMemberFormError(res.error || 'No se pudo actualizar la contraseña.');
+      return;
+    }
+    setEditingPasswordMemberId(null);
+    setEditingPasswordValue('');
+    showNotice('Contraseña del miembro actualizada correctamente.');
+  };
+
+  const handleCopyMemberAccess = async (fullName: string, email: string, password?: string) => {
+    if (!password) {
+      showNotice('Este miembro aún no tiene contraseña asignada. Haz clic en "Asignar clave".');
+      return;
+    }
+    const text = `Acceso Arquify (${companyName || actorName})\nUsuario: ${fullName}\nCorreo: ${email}\nContraseña: ${password}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showNotice(`Credenciales de ${email} copiadas al portapapeles.`);
+    } catch {
+      showNotice(`Correo: ${email} · Contraseña: ${password}`);
+    }
   };
 
   const cardBg = isLight
@@ -710,14 +763,26 @@ export function UltraTeamWorkspace({
 
           {/* Asignar miembros del equipo */}
           <div className={`rounded-2xl border p-5 space-y-4 ${cardBg}`}>
-            <h3 className="text-sm font-extrabold flex items-center gap-2">
-              <Plus size={16} className="text-orange-500" />
-              <span>Miembros del Equipo Ultra</span>
-            </h3>
+            <div>
+              <h3 className="text-sm font-extrabold flex items-center gap-2">
+                <Plus size={16} className="text-orange-500" />
+                <span>Miembros del Equipo Ultra</span>
+              </h3>
+              <p className={`text-xs mt-0.5 ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                Crea las credenciales de acceso para tu equipo. Cada miembro ingresará en <strong>Iniciar Sesión</strong> usando su correo y la contraseña que tú le asignes aquí.
+              </p>
+            </div>
+
+            {memberFormError && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/35 text-red-400 text-xs font-semibold flex items-center gap-2">
+                <AlertTriangle size={14} className="shrink-0" />
+                <span>{memberFormError}</span>
+              </div>
+            )}
 
             <form
               onSubmit={handleAddMemberSubmit}
-              className="grid grid-cols-1 md:grid-cols-4 gap-3"
+              className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3"
             >
               <input
                 type="text"
@@ -726,7 +791,7 @@ export function UltraTeamWorkspace({
                 onChange={(e) => setNewMemberName(e.target.value)}
                 placeholder="Nombre completo (ej. Carlos Soto)"
                 className={`px-3 py-2 rounded-xl border text-xs outline-none focus:border-violet-500 ${
-                  isLight ? 'bg-white border-zinc-300' : 'bg-zinc-950 border-zinc-700 text-white'
+                  isLight ? 'bg-white border-zinc-300 text-zinc-900' : 'bg-zinc-950 border-zinc-700 text-white'
                 }`}
               />
               <input
@@ -736,14 +801,37 @@ export function UltraTeamWorkspace({
                 onChange={(e) => setNewMemberEmail(e.target.value)}
                 placeholder="correo@empresa.cl"
                 className={`px-3 py-2 rounded-xl border text-xs outline-none focus:border-violet-500 ${
-                  isLight ? 'bg-white border-zinc-300' : 'bg-zinc-950 border-zinc-700 text-white'
+                  isLight ? 'bg-white border-zinc-300 text-zinc-900' : 'bg-zinc-950 border-zinc-700 text-white'
                 }`}
               />
+              <div className="relative">
+                <input
+                  type={showNewMemberPassword ? 'text' : 'password'}
+                  required
+                  minLength={4}
+                  value={newMemberPassword}
+                  onChange={(e) => setNewMemberPassword(e.target.value)}
+                  placeholder="Contraseña asignada (mín. 4)"
+                  className={`w-full pl-3 pr-8 py-2 rounded-xl border text-xs font-mono outline-none focus:border-violet-500 ${
+                    isLight ? 'bg-white border-zinc-300 text-zinc-900' : 'bg-zinc-950 border-zinc-700 text-white'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewMemberPassword((v) => !v)}
+                  className={`absolute inset-y-0 right-2 flex items-center cursor-pointer ${
+                    isLight ? 'text-zinc-400 hover:text-zinc-700' : 'text-zinc-500 hover:text-zinc-200'
+                  }`}
+                  title={showNewMemberPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                  {showNewMemberPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                </button>
+              </div>
               <select
                 value={newMemberRole}
                 onChange={(e) => setNewMemberRole(e.target.value as UltraTeamRole)}
                 className={`px-3 py-2 rounded-xl border text-xs font-semibold outline-none focus:border-violet-500 cursor-pointer ${
-                  isLight ? 'bg-white border-zinc-300' : 'bg-zinc-950 border-zinc-700 text-white'
+                  isLight ? 'bg-white border-zinc-300 text-zinc-900' : 'bg-zinc-950 border-zinc-700 text-white'
                 }`}
               >
                 {ULTRA_TEAM_ROLES.filter((r) => r.id !== 'superadmin_dueno').map((r) => (
@@ -764,44 +852,161 @@ export function UltraTeamWorkspace({
               {tenantMembers.map((m) => {
                 const rp = getUltraRolePermissions(m.role);
                 const isOwner = m.role === 'superadmin_dueno';
+                const isEditingPass = editingPasswordMemberId === m.id;
+                const isRevealed = Boolean(revealedPasswordIds[m.id]);
+                const hasPassword = Boolean(m.password && m.password.trim().length >= 4);
                 return (
                   <div
                     key={m.id}
-                    className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${subCardBg}`}
+                    className={`p-3 rounded-xl border flex flex-col gap-2.5 ${subCardBg}`}
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div>
-                        <div className="text-xs font-bold flex items-center gap-2">
-                          <span>{m.fullName}</span>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${rp.badgeClass}`}
-                          >
-                            {rp.shortLabel}
-                          </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div>
+                          <div className="text-xs font-bold flex flex-wrap items-center gap-2">
+                            <span>{m.fullName}</span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${rp.badgeClass}`}
+                            >
+                              {rp.shortLabel}
+                            </span>
+                            {!isOwner && (
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold border inline-flex items-center gap-1 ${
+                                  hasPassword
+                                    ? isLight
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                      : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                                    : isLight
+                                    ? 'bg-amber-50 text-amber-700 border-amber-300'
+                                    : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                                }`}
+                              >
+                                <Key size={10} />
+                                {hasPassword ? 'Acceso habilitado' : 'Sin clave asignada'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 flex flex-wrap items-center gap-2 mt-0.5">
+                            <span>{m.email}</span>
+                            {!isOwner && hasPassword && (
+                              <span className="inline-flex items-center gap-1 font-mono text-[10px]">
+                                <span>· Clave:</span>
+                                <strong>{isRevealed ? m.password : '••••••'}</strong>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedPasswordIds((prev) => ({
+                                      ...prev,
+                                      [m.id]: !prev[m.id],
+                                    }))
+                                  }
+                                  className="text-violet-500 hover:text-violet-400 cursor-pointer ml-0.5"
+                                  title={isRevealed ? 'Ocultar clave' : 'Ver clave'}
+                                >
+                                  {isRevealed ? <EyeOff size={11} /> : <Eye size={11} />}
+                                </button>
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-zinc-500">{m.email}</div>
                       </div>
+                      {!isOwner && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {hasPassword && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMemberAccess(m.fullName, m.email, m.password)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
+                                isLight
+                                  ? 'bg-white hover:bg-zinc-100 text-zinc-700 border-zinc-300'
+                                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-700'
+                              }`}
+                              title="Copiar correo y contraseña para compartir"
+                            >
+                              <Copy size={11} /> Copiar acceso
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMemberFormError(null);
+                              if (isEditingPass) {
+                                setEditingPasswordMemberId(null);
+                                setEditingPasswordValue('');
+                              } else {
+                                setEditingPasswordMemberId(m.id);
+                                setEditingPasswordValue(m.password || '');
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
+                              isLight
+                                ? 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-300'
+                                : 'bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border-violet-500/35'
+                            }`}
+                          >
+                            <Key size={11} /> {hasPassword ? 'Cambiar clave' : 'Asignar clave'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleTeamMemberActive(m.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                              m.isActive
+                                ? isLight
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                  : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                                : isLight
+                                ? 'bg-zinc-200 text-zinc-600 border-zinc-300'
+                                : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                            }`}
+                          >
+                            {m.isActive ? 'Activo' : 'Suspendido'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeTeamMember(m.id)}
+                            className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                            title="Eliminar miembro"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    {!isOwner && (
-                      <div className="flex items-center gap-2">
+
+                    {!isOwner && isEditingPass && (
+                      <div
+                        className={`pt-2.5 border-t flex flex-wrap items-center gap-2 ${
+                          isLight ? 'border-zinc-200' : 'border-zinc-800'
+                        }`}
+                      >
+                        <input
+                          type="text"
+                          value={editingPasswordValue}
+                          onChange={(e) => setEditingPasswordValue(e.target.value)}
+                          placeholder="Nueva contraseña (mín. 4 caracteres)"
+                          className={`flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border text-xs font-mono outline-none focus:border-violet-500 ${
+                            isLight ? 'bg-white border-zinc-300 text-zinc-900' : 'bg-zinc-950 border-zinc-700 text-white'
+                          }`}
+                        />
                         <button
                           type="button"
-                          onClick={() => toggleTeamMemberActive(m.id)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                            m.isActive
-                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                              : 'bg-zinc-800 text-zinc-400 border-zinc-700'
-                          }`}
+                          onClick={() => handleSaveMemberPassword(m.id)}
+                          className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                         >
-                          {m.isActive ? 'Activo' : 'Suspendido'}
+                          <Check size={12} /> Guardar clave
                         </button>
                         <button
                           type="button"
-                          onClick={() => removeTeamMember(m.id)}
-                          className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
-                          title="Eliminar miembro"
+                          onClick={() => {
+                            setEditingPasswordMemberId(null);
+                            setEditingPasswordValue('');
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                            isLight ? 'text-zinc-600 hover:bg-zinc-200' : 'text-zinc-400 hover:bg-zinc-800'
+                          }`}
                         >
-                          <Trash2 size={13} />
+                          Cancelar
                         </button>
                       </div>
                     )}

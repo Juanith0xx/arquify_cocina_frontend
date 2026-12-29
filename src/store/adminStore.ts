@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { getSupabase } from '../lib/supabase';
 import { useSupabaseAuthStore } from './supabaseAuthStore';
+import { useUltraTeamStore } from './ultraTeamStore';
 import { useKitchenStore } from './kitchenStore';
 import { useStore as useClosetStore } from '../store';
 import {
@@ -4235,6 +4236,97 @@ export const useAdminStore = create<AdminState>((set, get) => {
           tenant: null,
         });
         get().logAccess('kitchen');
+        useUltraTeamStore.getState().setPreviewRole(null);
+        return { success: true };
+      }
+
+      // 1.5 Miembros del Equipo Ultra creados por el Superadmin / Dueño con contraseña asignada
+      const ultraState = useUltraTeamStore.getState();
+      const matchedUltraMember = (ultraState.teamMembers || []).find(
+        (m) =>
+          m &&
+          m.role !== 'superadmin_dueno' &&
+          m.email &&
+          m.email.trim().toLowerCase() === cleanUser
+      );
+
+      if (matchedUltraMember) {
+        if (!matchedUltraMember.isActive) {
+          return {
+            success: false,
+            error: 'Tu acceso en el equipo se encuentra suspendido. Contacta al administrador de tu empresa.',
+          };
+        }
+
+        const tenantRoles = ultraState.enabledRolesByTenant?.[matchedUltraMember.tenantKey];
+        if (tenantRoles && tenantRoles[matchedUltraMember.role] === false) {
+          return {
+            success: false,
+            error: 'El perfil asignado a tu cuenta está desactivado actualmente por el administrador de tu empresa.',
+          };
+        }
+
+        const expectedMemberPass = (matchedUltraMember.password || '').trim();
+        if (!expectedMemberPass) {
+          return {
+            success: false,
+            error: 'Esta cuenta aún no tiene contraseña asignada. Solicítala al administrador de tu empresa.',
+          };
+        }
+
+        if (cleanPass !== expectedMemberPass) {
+          return {
+            success: false,
+            error: 'Contraseña incorrecta. Verifica la clave asignada por el administrador de tu empresa.',
+          };
+        }
+
+        const ownerMember = (ultraState.teamMembers || []).find(
+          (m) => m.tenantKey === matchedUltraMember.tenantKey && m.role === 'superadmin_dueno'
+        );
+        const resolvedCompanyName =
+          matchedUltraMember.companyName || ownerMember?.fullName || 'Empresa Ultra';
+
+        const memberSession: AdminSessionUser = {
+          id: matchedUltraMember.id,
+          email: matchedUltraMember.email,
+          full_name: matchedUltraMember.fullName,
+          role: 'operator',
+          plan: 'ultra',
+          planStatus: 'active',
+          ultraTeamRole: matchedUltraMember.role,
+          tenant_id: matchedUltraMember.tenantKey,
+          tenant_name: resolvedCompanyName,
+        };
+
+        persist({
+          isAuthenticated: true,
+          adminEmail: matchedUltraMember.email,
+          currentUser: memberSession,
+        });
+
+        useSupabaseAuthStore.setState({
+          user: {
+            id: matchedUltraMember.id,
+            email: matchedUltraMember.email,
+            full_name: matchedUltraMember.fullName,
+            role: 'operator',
+            plan: 'ultra',
+            plan_status: 'active',
+            ultra_team_role: matchedUltraMember.role,
+            tenant_id: matchedUltraMember.tenantKey,
+          },
+          tenant: {
+            id: matchedUltraMember.tenantKey,
+            name: resolvedCompanyName,
+            slug: matchedUltraMember.tenantKey,
+            currency: 'CLP',
+            default_margin_pct: 35,
+          },
+        });
+
+        useUltraTeamStore.getState().setPreviewRole(null);
+        get().logAccess('kitchen');
         return { success: true };
       }
 
@@ -4488,6 +4580,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
     logout: () => {
       persist({ isAuthenticated: false, adminEmail: null, currentUser: null });
       useSupabaseAuthStore.setState({ user: null, tenant: null });
+      useUltraTeamStore.getState().setPreviewRole(null);
     },
 
     projects: initial.projects,
