@@ -19,6 +19,42 @@ export interface UltraTeamRoleSpec {
   functions: string[];
 }
 
+export type UltraWorkspaceSectionId =
+  | 'team_hub'
+  | 'gantt_design'
+  | 'designer_projects'
+  | 'sales_crm'
+  | 'workshop_ops'
+  | 'procurement_oc'
+  | 'warehouse_stock';
+
+export interface UltraTeamRolePermissions {
+  id: UltraTeamRole;
+  shortLabel: string;
+  summary: string;
+  badgeClass: string;
+  defaultSection: UltraWorkspaceSectionId;
+  allowedSections: UltraWorkspaceSectionId[];
+  canManageTeam: boolean;
+  canViewAllProjects: boolean;
+  onlyOwnProjects: boolean;
+  onlyProductionProjects: boolean;
+  canDesign3D: boolean;
+  canViewTechnicalPlans: boolean;
+  canApproveDesignVb: boolean;
+  canManageGantt: boolean;
+  canViewClientSalePrices: boolean;
+  canViewCostAndMargins: boolean;
+  canViewCrmAndQuotes: boolean;
+  canManageWorkshopStage: boolean;
+  canManagePurchaseOrders: boolean;
+  canEditSupplyPrices: boolean;
+  canManageCompanyTextures: boolean;
+  canManageWarehouseStock: boolean;
+  canReceivePurchaseOrders: boolean;
+  canUseProjectChat: boolean;
+}
+
 export interface PlanFeatureItem {
   text: string;
   included: boolean;
@@ -80,7 +116,7 @@ export const ULTRA_TEAM_ROLES: UltraTeamRoleSpec[] = [
   {
     id: 'administrativo_compras',
     label: '3. Administrativo / compras',
-    functions: ['Generar OC', 'Actualizar valores de insumos'],
+    functions: ['Generar OC', 'Actualizar precios de insumos de la empresa', 'Cargar texturas propias (melaminas/laminados)'],
   },
   {
     id: 'bodega',
@@ -99,10 +135,210 @@ export const ULTRA_TEAM_ROLES: UltraTeamRoleSpec[] = [
   },
   {
     id: 'superadmin_dueno',
-    label: '7. Superadministrador / dueño',
-    functions: ['Acceso total', 'Dashboards'],
+    label: '7. Superadministrador / dueño de empresa',
+    functions: ['Acceso total a su empresa', 'Equipo, insumos y texturas propias'],
   },
 ];
+
+export const ULTRA_ROLE_PERMISSIONS: Record<UltraTeamRole, UltraTeamRolePermissions> = {
+  jefe_taller: {
+    id: 'jefe_taller',
+    shortLabel: 'Jefe de taller',
+    summary: 'Solo proyectos confirmados/en producción, planos técnicos, avance de taller y chat interno.',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+    defaultSection: 'workshop_ops',
+    allowedSections: ['workshop_ops'],
+    canManageTeam: false,
+    canViewAllProjects: false,
+    onlyOwnProjects: false,
+    onlyProductionProjects: true,
+    canDesign3D: false,
+    canViewTechnicalPlans: true,
+    canApproveDesignVb: false,
+    canManageGantt: false,
+    canViewClientSalePrices: false,
+    canViewCostAndMargins: false,
+    canViewCrmAndQuotes: false,
+    canManageWorkshopStage: true,
+    canManagePurchaseOrders: false,
+    canEditSupplyPrices: false,
+    canManageCompanyTextures: false,
+    canManageWarehouseStock: false,
+    canReceivePurchaseOrders: false,
+    canUseProjectChat: true,
+  },
+  jefe_diseno: {
+    id: 'jefe_diseno',
+    shortLabel: 'Jefe de diseño',
+    summary: 'Revisa todos los diseños del equipo, otorga VB técnico y gestiona la carta Gantt.',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
+    defaultSection: 'gantt_design',
+    allowedSections: ['gantt_design', 'designer_projects'],
+    canManageTeam: false,
+    canViewAllProjects: true,
+    onlyOwnProjects: false,
+    onlyProductionProjects: false,
+    canDesign3D: true,
+    canViewTechnicalPlans: true,
+    canApproveDesignVb: true,
+    canManageGantt: true,
+    canViewClientSalePrices: false,
+    canViewCostAndMargins: false,
+    canViewCrmAndQuotes: false,
+    canManageWorkshopStage: false,
+    canManagePurchaseOrders: false,
+    canEditSupplyPrices: false,
+    canManageCompanyTextures: false,
+    canManageWarehouseStock: false,
+    canReceivePurchaseOrders: false,
+    canUseProjectChat: true,
+  },
+  administrativo_compras: {
+    id: 'administrativo_compras',
+    shortLabel: 'Compras',
+    summary: 'Recibe faltantes de bodega, emite Órdenes de Compra (OC) y actualiza costos de insumos.',
+    badgeClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35',
+    defaultSection: 'procurement_oc',
+    allowedSections: ['procurement_oc'],
+    canManageTeam: false,
+    canViewAllProjects: true,
+    onlyOwnProjects: false,
+    onlyProductionProjects: false,
+    canDesign3D: false,
+    canViewTechnicalPlans: false,
+    canApproveDesignVb: false,
+    canManageGantt: false,
+    canViewClientSalePrices: false,
+    canViewCostAndMargins: false,
+    canViewCrmAndQuotes: false,
+    canManageWorkshopStage: false,
+    canManagePurchaseOrders: true,
+    canEditSupplyPrices: true,
+    canManageCompanyTextures: true,
+    canManageWarehouseStock: false,
+    canReceivePurchaseOrders: false,
+    canUseProjectChat: true,
+  },
+  bodega: {
+    id: 'bodega',
+    shortLabel: 'Bodega',
+    summary: 'Vista acotada: listado de materiales por proyecto, estado de stock/faltantes, recepción de OC y chat.',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+    defaultSection: 'warehouse_stock',
+    allowedSections: ['warehouse_stock'],
+    canManageTeam: false,
+    canViewAllProjects: true,
+    onlyOwnProjects: false,
+    onlyProductionProjects: false,
+    canDesign3D: false,
+    canViewTechnicalPlans: false,
+    canApproveDesignVb: false,
+    canManageGantt: false,
+    canViewClientSalePrices: false,
+    canViewCostAndMargins: false,
+    canViewCrmAndQuotes: false,
+    canManageWorkshopStage: false,
+    canManagePurchaseOrders: false,
+    canEditSupplyPrices: false,
+    canManageCompanyTextures: false,
+    canManageWarehouseStock: true,
+    canReceivePurchaseOrders: true,
+    canUseProjectChat: true,
+  },
+  disenador: {
+    id: 'disenador',
+    shortLabel: 'Diseñador',
+    summary: 'Diseña en 3D/2D sus proyectos asignados, consulta planos/renders y coordina vía chat interno.',
+    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35',
+    defaultSection: 'designer_projects',
+    allowedSections: ['designer_projects'],
+    canManageTeam: false,
+    canViewAllProjects: false,
+    onlyOwnProjects: true,
+    onlyProductionProjects: false,
+    canDesign3D: true,
+    canViewTechnicalPlans: true,
+    canApproveDesignVb: false,
+    canManageGantt: false,
+    canViewClientSalePrices: false,
+    canViewCostAndMargins: false,
+    canViewCrmAndQuotes: false,
+    canManageWorkshopStage: false,
+    canManagePurchaseOrders: false,
+    canEditSupplyPrices: false,
+    canManageCompanyTextures: false,
+    canManageWarehouseStock: false,
+    canReceivePurchaseOrders: false,
+    canUseProjectChat: true,
+  },
+  vendedores: {
+    id: 'vendedores',
+    shortLabel: 'Vendedores',
+    summary: 'Cotiza a clientes, gestiona CRM y valida confirmación/VB desde Jefe de diseño.',
+    badgeClass: 'bg-pink-500/15 text-pink-300 border-pink-500/35',
+    defaultSection: 'sales_crm',
+    allowedSections: ['sales_crm'],
+    canManageTeam: false,
+    canViewAllProjects: true,
+    onlyOwnProjects: false,
+    onlyProductionProjects: false,
+    canDesign3D: false,
+    canViewTechnicalPlans: false,
+    canApproveDesignVb: false,
+    canManageGantt: false,
+    canViewClientSalePrices: true,
+    canViewCostAndMargins: false,
+    canViewCrmAndQuotes: true,
+    canManageWorkshopStage: false,
+    canManagePurchaseOrders: false,
+    canEditSupplyPrices: false,
+    canManageCompanyTextures: false,
+    canManageWarehouseStock: false,
+    canReceivePurchaseOrders: false,
+    canUseProjectChat: true,
+  },
+  superadmin_dueno: {
+    id: 'superadmin_dueno',
+    shortLabel: 'Superadmin / Dueño',
+    summary: 'Acceso total: gestiona el equipo Ultra, activa perfiles, dashboards y todas las áreas conectadas.',
+    badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/35',
+    defaultSection: 'team_hub',
+    allowedSections: [
+      'team_hub',
+      'gantt_design',
+      'designer_projects',
+      'sales_crm',
+      'workshop_ops',
+      'procurement_oc',
+      'warehouse_stock',
+    ],
+    canManageTeam: true,
+    canViewAllProjects: true,
+    onlyOwnProjects: false,
+    onlyProductionProjects: false,
+    canDesign3D: true,
+    canViewTechnicalPlans: true,
+    canApproveDesignVb: true,
+    canManageGantt: true,
+    canViewClientSalePrices: true,
+    canViewCostAndMargins: true,
+    canViewCrmAndQuotes: true,
+    canManageWorkshopStage: true,
+    canManagePurchaseOrders: true,
+    canEditSupplyPrices: true,
+    canManageCompanyTextures: true,
+    canManageWarehouseStock: true,
+    canReceivePurchaseOrders: true,
+    canUseProjectChat: true,
+  },
+};
+
+export function getUltraRolePermissions(role?: UltraTeamRole | string | null): UltraTeamRolePermissions {
+  if (role && role in ULTRA_ROLE_PERMISSIONS) {
+    return ULTRA_ROLE_PERMISSIONS[role as UltraTeamRole];
+  }
+  return ULTRA_ROLE_PERMISSIONS.superadmin_dueno;
+}
 
 export const SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
   {
@@ -284,23 +520,74 @@ export function getUltraTeamRoleLabel(role?: UltraTeamRole | string | null): str
   return found ? found.label : String(role);
 }
 
+export function buildUltraCompanyTenantId(seed?: string | null): string {
+  const raw = (seed || 'empresa')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '')
+    .slice(0, 32);
+  return `ultra-co-${raw || 'empresa'}`;
+}
+
 export interface UserPlanAccessInput {
   currentUser?: {
+    id?: string;
     role?: string;
     email?: string;
     plan?: SubscriptionPlanId | string;
     planStatus?: SubscriptionPlanStatus | string;
     trialEndsAt?: string;
     ultraTeamRole?: UltraTeamRole | string;
+    tenant_id?: string;
+    isPlatformAdmin?: boolean;
   } | null;
   supabaseUser?: {
+    id?: string;
     role?: string;
     email?: string;
     plan?: SubscriptionPlanId | string;
     plan_status?: SubscriptionPlanStatus | string;
     trial_ends_at?: string;
     ultra_team_role?: UltraTeamRole | string;
+    tenant_id?: string;
   } | null;
+}
+
+/**
+ * Identifica exclusivamente al Super Mega Administrador de la plataforma Arquify.
+ * Nunca retorna true para cuentas de empresa Ultra ni cuentas vinculadas a un tenant_id.
+ */
+export function isPlatformMasterAdmin({
+  currentUser,
+  supabaseUser,
+}: UserPlanAccessInput): boolean {
+  const curTenant = (currentUser?.tenant_id || '').trim();
+  const supaTenant = (supabaseUser?.tenant_id || '').trim();
+  if (curTenant || supaTenant) return false;
+
+  if (currentUser?.plan === 'ultra' || supabaseUser?.plan === 'ultra') {
+    return false;
+  }
+
+  if (currentUser?.isPlatformAdmin) return true;
+
+  const curId = (currentUser?.id || '').trim();
+  const supaId = (supabaseUser?.id || '').trim();
+  if (curId === 'superadmin-master' || supaId === 'superadmin-master') {
+    return true;
+  }
+
+  const effectiveRole = (currentUser?.role || supabaseUser?.role || '') as string;
+  const email = (currentUser?.email || supabaseUser?.email || '').trim().toLowerCase();
+  if (effectiveRole === 'superadmin') return true;
+  if (!currentUser && !supabaseUser) return false;
+  if (!effectiveRole && (email === 'marcelo@robfu.cl' || email === 'marcelo@robfu.com')) {
+    return true;
+  }
+  return false;
 }
 
 export interface ResolvedUserPlanAccess {
@@ -310,6 +597,7 @@ export interface ResolvedUserPlanAccess {
   trialEndsAt?: string;
   isTrialExpired: boolean;
   isSuperAdmin: boolean;
+  isPlatformSuperAdmin: boolean;
   isFreePlan: boolean;
   canDownloadPlansAndQr: boolean;
   canEditPriceMargins: boolean;
@@ -323,8 +611,8 @@ export function resolveUserPlanAccess({
   supabaseUser,
 }: UserPlanAccessInput): ResolvedUserPlanAccess {
   const effectiveRole = (currentUser?.role || supabaseUser?.role || 'designer') as UserRole;
-  const email = (currentUser?.email || supabaseUser?.email || '').trim().toLowerCase();
-  const isSuperAdmin = effectiveRole === 'superadmin' || email.includes('marcelo@robfu');
+  const isPlatformSuperAdmin = isPlatformMasterAdmin({ currentUser, supabaseUser });
+  const isSuperAdmin = isPlatformSuperAdmin;
 
   const rawPlan = currentUser?.plan ?? supabaseUser?.plan;
   const effectivePlan: SubscriptionPlanId = isSuperAdmin
@@ -366,6 +654,7 @@ export function resolveUserPlanAccess({
     trialEndsAt,
     isTrialExpired,
     isSuperAdmin,
+    isPlatformSuperAdmin,
     isFreePlan: isPlanRestricted,
     canDownloadPlansAndQr: isSuperAdmin || (!isPlanRestricted && caps.canDownloadPlansAndQr),
     canEditPriceMargins: isSuperAdmin || (!isPlanRestricted && caps.canEditPriceMargins),

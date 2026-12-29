@@ -22,6 +22,7 @@ import {
   SubscriptionPlanId,
   SubscriptionPlanStatus,
   UltraTeamRole,
+  buildUltraCompanyTenantId,
   computeTrialEndDateIso,
   getDefaultRoleForPlan,
   getDefaultTokensForPlan,
@@ -63,6 +64,8 @@ export interface ProjectItem {
   userRubro?: string;
   userCity?: string;
   thumbnail?: string;
+  tenantId?: string;
+  tenantName?: string;
   aiRenders?: ProjectAiRender[];
 }
 
@@ -290,6 +293,7 @@ export interface AdminSessionUser {
   commune?: string;
   country?: string;
   rubro?: 'Diseñador' | 'Arquitecto' | 'Mueblista' | 'Inmobiliaria / Constructora' | 'Particular' | string;
+  isPlatformAdmin?: boolean;
   avatar_url?: string;
 }
 
@@ -310,6 +314,8 @@ export interface RegisteredFreeUser {
   planStatus?: SubscriptionPlanStatus;
   trialEndsAt?: string;
   ultraTeamRole?: UltraTeamRole;
+  tenantId?: string;
+  tenantName?: string;
   password?: string;
   createdAt: string;
 }
@@ -370,6 +376,8 @@ export interface AdminState {
     password?: string;
     plan?: SubscriptionPlanId;
     ultraTeamRole?: UltraTeamRole;
+    tenantId?: string;
+    tenantName?: string;
   }) => { success: boolean; user?: AdminSessionUser; error?: string };
   updateUserPlanAndRole: (
     email: string,
@@ -379,6 +387,8 @@ export interface AdminState {
       planStatus?: SubscriptionPlanStatus;
       trialEndsAt?: string | null;
       ultraTeamRole?: UltraTeamRole | null;
+      tenantId?: string | null;
+      tenantName?: string | null;
       tokens?: number;
     }
   ) => void;
@@ -3682,6 +3692,14 @@ export const useAdminStore = create<AdminState>((set, get) => {
       const assignedUltraRole: UltraTeamRole | undefined =
         selectedPlan === 'ultra' ? (data.ultraTeamRole || 'superadmin_dueno') : undefined;
       const initialTokens = getDefaultTokensForPlan(selectedPlan);
+      const assignedTenantName =
+        selectedPlan === 'ultra'
+          ? (data.tenantName?.trim() || `${data.firstName.trim()} ${data.lastName.trim()}`.trim() || cleanEmail.split('@')[0])
+          : data.tenantName?.trim() || undefined;
+      const assignedTenantId =
+        selectedPlan === 'ultra'
+          ? (data.tenantId?.trim() || buildUltraCompanyTenantId(assignedTenantName || cleanEmail))
+          : data.tenantId?.trim() || undefined;
 
       const existing = get().registeredUsers.find(
         (u) => u && u.email && u.email.trim().toLowerCase() === cleanEmail
@@ -3697,16 +3715,26 @@ export const useAdminStore = create<AdminState>((set, get) => {
         const effectiveStatus: SubscriptionPlanStatus = existing.planStatus || assignedStatus;
         const effectiveTrialEnd = existing.trialEndsAt ?? (effectivePlan === 'pro' ? assignedTrialEnd : undefined);
         const effectiveUltraRole = existing.ultraTeamRole ?? (effectivePlan === 'ultra' ? assignedUltraRole : undefined);
+        const effectiveTenantName =
+          existing.tenantName ||
+          (effectivePlan === 'ultra' ? assignedTenantName || existing.fullName || fullName : undefined);
+        const effectiveTenantId =
+          existing.tenantId ||
+          (effectivePlan === 'ultra'
+            ? assignedTenantId || buildUltraCompanyTenantId(effectiveTenantName || existing.email)
+            : undefined);
 
         const userSession: AdminSessionUser = {
           id: existing.id,
           email: existing.email,
           full_name: existing.fullName || fullName,
-          role: effectiveRole,
+          role: effectivePlan === 'ultra' && effectiveRole === 'superadmin' ? 'tenant_admin' : effectiveRole,
           plan: effectivePlan,
           planStatus: effectiveStatus,
           trialEndsAt: effectiveTrialEnd,
           ultraTeamRole: effectiveUltraRole,
+          tenant_id: effectiveTenantId,
+          tenant_name: effectiveTenantName,
           phone: existing.phone || data.phone.trim(),
           address: existing.address || data.address.trim(),
           city: existing.city || data.city.trim(),
@@ -3721,14 +3749,22 @@ export const useAdminStore = create<AdminState>((set, get) => {
             id: existing.id,
             email: existing.email,
             full_name: userSession.full_name,
-            role: effectiveRole,
+            role: userSession.role,
             plan: effectivePlan,
             plan_status: effectiveStatus,
             trial_ends_at: effectiveTrialEnd,
             ultra_team_role: effectiveUltraRole,
-            tenant_id: '',
+            tenant_id: effectiveTenantId || '',
           },
-          tenant: null,
+          tenant: effectiveTenantId
+            ? {
+                id: effectiveTenantId,
+                name: effectiveTenantName || 'Empresa Ultra',
+                slug: effectiveTenantId,
+                currency: 'CLP',
+                default_margin_pct: 35,
+              }
+            : null,
         });
 
         get().logAccess('kitchen');
@@ -3753,6 +3789,8 @@ export const useAdminStore = create<AdminState>((set, get) => {
         planStatus: assignedStatus,
         trialEndsAt: assignedTrialEnd,
         ultraTeamRole: assignedUltraRole,
+        tenantId: assignedTenantId,
+        tenantName: assignedTenantName,
         password: data.password ? data.password.trim() : '123456',
         createdAt: new Date().toISOString(),
       };
@@ -3775,11 +3813,13 @@ export const useAdminStore = create<AdminState>((set, get) => {
         id: newId,
         email: cleanEmail,
         full_name: fullName,
-        role: assignedRole,
+        role: selectedPlan === 'ultra' && assignedRole === 'superadmin' ? 'tenant_admin' : assignedRole,
         plan: selectedPlan,
         planStatus: assignedStatus,
         trialEndsAt: assignedTrialEnd,
         ultraTeamRole: assignedUltraRole,
+        tenant_id: assignedTenantId,
+        tenant_name: assignedTenantName,
         phone: newUser.phone,
         address: newUser.address,
         city: newUser.city,
@@ -3795,14 +3835,22 @@ export const useAdminStore = create<AdminState>((set, get) => {
           id: newId,
           email: cleanEmail,
           full_name: fullName,
-          role: assignedRole,
+          role: userSession.role,
           plan: selectedPlan,
           plan_status: assignedStatus,
           trial_ends_at: assignedTrialEnd,
           ultra_team_role: assignedUltraRole,
-          tenant_id: '',
+          tenant_id: assignedTenantId || '',
         },
-        tenant: null,
+        tenant: assignedTenantId
+          ? {
+              id: assignedTenantId,
+              name: assignedTenantName || 'Empresa Ultra',
+              slug: assignedTenantId,
+              currency: 'CLP',
+              default_margin_pct: 35,
+            }
+          : null,
       });
 
       get().logAccess('kitchen');
@@ -3819,22 +3867,42 @@ export const useAdminStore = create<AdminState>((set, get) => {
         updates.plan === 'ultra'
           ? updates.ultraTeamRole === null
             ? undefined
-            : updates.ultraTeamRole
+            : updates.ultraTeamRole || 'superadmin_dueno'
           : undefined;
+      const resolvedRole: AdminSessionUser['role'] =
+        updates.plan === 'ultra' && updates.role === 'superadmin'
+          ? 'tenant_admin'
+          : updates.role;
       const resolvedStatus: SubscriptionPlanStatus = updates.planStatus || 'active';
 
       const prevRegistered = get().registeredUsers || [];
-      const hasRegistered = prevRegistered.some((u) => u && u.email.trim().toLowerCase() === cleanEmail);
+      const existingReg = prevRegistered.find((u) => u && u.email.trim().toLowerCase() === cleanEmail);
+      const resolvedTenantName =
+        updates.plan === 'ultra'
+          ? (updates.tenantName?.trim() || existingReg?.tenantName || existingReg?.fullName || cleanEmail.split('@')[0])
+          : updates.tenantName === null
+          ? undefined
+          : updates.tenantName?.trim() || existingReg?.tenantName;
+      const resolvedTenantId =
+        updates.plan === 'ultra'
+          ? (updates.tenantId?.trim() || existingReg?.tenantId || buildUltraCompanyTenantId(resolvedTenantName || cleanEmail))
+          : updates.tenantId === null
+          ? undefined
+          : updates.tenantId?.trim() || existingReg?.tenantId;
+
+      const hasRegistered = Boolean(existingReg);
       const nextRegistered = hasRegistered
         ? prevRegistered.map((u) =>
             u && u.email.trim().toLowerCase() === cleanEmail
               ? {
                   ...u,
                   plan: updates.plan,
-                  role: updates.role,
+                  role: resolvedRole,
                   planStatus: resolvedStatus,
                   trialEndsAt: resolvedTrialEndsAt,
                   ultraTeamRole: resolvedUltraRole,
+                  tenantId: resolvedTenantId,
+                  tenantName: resolvedTenantName,
                 }
               : u
           )
@@ -3857,14 +3925,28 @@ export const useAdminStore = create<AdminState>((set, get) => {
             const nextAdmin = parsedAdmin.map((u: any) => {
               if (u && typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanEmail) {
                 changed = true;
+                const adminTenantName =
+                  updates.plan === 'ultra'
+                    ? (updates.tenantName?.trim() || u.tenant_name || u.full_name || cleanEmail.split('@')[0])
+                    : updates.tenantName === null
+                    ? undefined
+                    : updates.tenantName?.trim() || u.tenant_name;
+                const adminTenantId =
+                  updates.plan === 'ultra'
+                    ? (updates.tenantId?.trim() || u.tenant_id || buildUltraCompanyTenantId(adminTenantName || cleanEmail))
+                    : updates.tenantId === null
+                    ? undefined
+                    : updates.tenantId?.trim() || u.tenant_id;
                 return {
                   ...u,
                   plan: updates.plan,
-                  role: updates.role,
+                  role: resolvedRole,
                   planStatus: resolvedStatus,
                   status: resolvedStatus === 'suspended' ? 'suspended' : 'active',
                   trialEndsAt: resolvedTrialEndsAt,
                   ultraTeamRole: resolvedUltraRole,
+                  tenant_id: adminTenantId,
+                  tenant_name: adminTenantName,
                 };
               }
               return u;
@@ -3893,10 +3975,12 @@ export const useAdminStore = create<AdminState>((set, get) => {
         const updatedSession: AdminSessionUser = {
           ...curUser,
           plan: updates.plan,
-          role: updates.role,
+          role: resolvedRole,
           planStatus: resolvedStatus,
           trialEndsAt: resolvedTrialEndsAt,
           ultraTeamRole: resolvedUltraRole,
+          tenant_id: resolvedTenantId ?? curUser.tenant_id,
+          tenant_name: resolvedTenantName ?? curUser.tenant_name,
         };
         persist({ currentUser: updatedSession });
         const curSupa = useSupabaseAuthStore.getState().user;
@@ -3905,10 +3989,11 @@ export const useAdminStore = create<AdminState>((set, get) => {
             user: {
               ...curSupa,
               plan: updates.plan,
-              role: updates.role,
+              role: resolvedRole,
               plan_status: resolvedStatus,
               trial_ends_at: resolvedTrialEndsAt,
               ultra_team_role: resolvedUltraRole,
+              tenant_id: updatedSession.tenant_id || '',
             },
           });
         }
@@ -4132,6 +4217,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         (cleanUser === 'marcelo@robfu.com' && cleanPass === '123456')
       ) {
         const adminSession: AdminSessionUser = {
+          isPlatformAdmin: true,
           id: 'superadmin-master',
           email: cleanUser,
           full_name: 'Marcelo Fuentes (Master Admin)',
@@ -4179,8 +4265,18 @@ export const useAdminStore = create<AdminState>((set, get) => {
           const resolvedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(matchedFree.plan)
             ? matchedFree.plan
             : inferPlanFromRole(matchedFree.role || 'free_user');
-          const resolvedRole = matchedFree.role || getDefaultRoleForPlan(resolvedPlan);
+          const rawRole = matchedFree.role || getDefaultRoleForPlan(resolvedPlan);
+          const resolvedRole =
+            resolvedPlan === 'ultra' && rawRole === 'superadmin' ? 'tenant_admin' : rawRole;
           const resolvedStatus: SubscriptionPlanStatus = matchedFree.planStatus || 'active';
+          const resolvedTenantName =
+            matchedFree.tenantName ||
+            (resolvedPlan === 'ultra' ? matchedFree.fullName || matchedFree.email.split('@')[0] : undefined);
+          const resolvedTenantId =
+            matchedFree.tenantId ||
+            (resolvedPlan === 'ultra'
+              ? buildUltraCompanyTenantId(resolvedTenantName || matchedFree.email)
+              : undefined);
 
           const sessionUser: AdminSessionUser = {
             id: matchedFree.id,
@@ -4191,6 +4287,8 @@ export const useAdminStore = create<AdminState>((set, get) => {
             planStatus: resolvedStatus,
             trialEndsAt: matchedFree.trialEndsAt,
             ultraTeamRole: matchedFree.ultraTeamRole,
+            tenant_id: resolvedTenantId,
+            tenant_name: resolvedTenantName,
             phone: matchedFree.phone,
             address: matchedFree.address,
             city: matchedFree.city,
@@ -4215,9 +4313,17 @@ export const useAdminStore = create<AdminState>((set, get) => {
               plan_status: resolvedStatus,
               trial_ends_at: matchedFree.trialEndsAt,
               ultra_team_role: matchedFree.ultraTeamRole,
-              tenant_id: '',
+              tenant_id: resolvedTenantId || '',
             },
-            tenant: null,
+            tenant: resolvedTenantId
+              ? {
+                  id: resolvedTenantId,
+                  name: resolvedTenantName || 'Empresa Ultra',
+                  slug: resolvedTenantId,
+                  currency: 'CLP',
+                  default_margin_pct: 35,
+                }
+              : null,
           });
 
           get().logAccess('kitchen');
@@ -4249,11 +4355,23 @@ export const useAdminStore = create<AdminState>((set, get) => {
                 cleanPass === 'Robfu2026@';
 
               if (isPassValid) {
-                const resolvedRole = matched.role || 'tenant_admin';
+                const rawRole = matched.role || 'tenant_admin';
                 const resolvedPlan: SubscriptionPlanId = isValidSubscriptionPlanId(matched.plan)
                   ? matched.plan
-                  : inferPlanFromRole(resolvedRole);
+                  : inferPlanFromRole(rawRole);
+                const resolvedRole =
+                  resolvedPlan === 'ultra' && rawRole === 'superadmin' ? 'tenant_admin' : rawRole;
                 const resolvedStatus: SubscriptionPlanStatus = matched.planStatus || 'active';
+                const resolvedTenantName =
+                  matched.tenant_name ||
+                  (resolvedPlan === 'ultra'
+                    ? matched.full_name || matched.email.split('@')[0]
+                    : undefined);
+                const resolvedTenantId =
+                  matched.tenant_id ||
+                  (resolvedPlan === 'ultra'
+                    ? buildUltraCompanyTenantId(resolvedTenantName || matched.email)
+                    : undefined);
 
                 const sessionUser: AdminSessionUser = {
                   id: matched.id,
@@ -4264,8 +4382,8 @@ export const useAdminStore = create<AdminState>((set, get) => {
                   planStatus: resolvedStatus,
                   trialEndsAt: matched.trialEndsAt,
                   ultraTeamRole: matched.ultraTeamRole,
-                  tenant_id: matched.tenant_id,
-                  tenant_name: matched.tenant_name,
+                  tenant_id: resolvedTenantId,
+                  tenant_name: resolvedTenantName,
                 };
 
                 persist({
@@ -4284,13 +4402,13 @@ export const useAdminStore = create<AdminState>((set, get) => {
                     plan_status: resolvedStatus,
                     trial_ends_at: matched.trialEndsAt,
                     ultra_team_role: matched.ultraTeamRole,
-                    tenant_id: matched.tenant_id || '',
+                    tenant_id: resolvedTenantId || '',
                   },
-                  tenant: matched.tenant_name
+                  tenant: resolvedTenantName || resolvedTenantId
                     ? {
-                        id: matched.tenant_id || 'tenant-local',
-                        name: matched.tenant_name,
-                        slug: '',
+                        id: resolvedTenantId || 'tenant-local',
+                        name: resolvedTenantName || 'Empresa Ultra',
+                        slug: resolvedTenantId || '',
                         currency: 'CLP',
                         default_margin_pct: 35,
                       }
@@ -4392,6 +4510,8 @@ export const useAdminStore = create<AdminState>((set, get) => {
         userPhone: projectData.userPhone || curUser?.phone,
         userRubro: projectData.userRubro || curUser?.rubro,
         userCity: projectData.userCity || curUser?.city,
+        tenantId: projectData.tenantId || curUser?.tenant_id || useSupabaseAuthStore.getState().user?.tenant_id || undefined,
+        tenantName: projectData.tenantName || curUser?.tenant_name || useSupabaseAuthStore.getState().tenant?.name || undefined,
         thumbnail: projectData.thumbnail,
       };
       const currentProjects = get().projects;

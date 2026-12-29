@@ -29,10 +29,18 @@ import {
   Maximize2,
   Minimize2,
   Factory,
+  Crown,
 } from 'lucide-react';
 import { useAdminStore } from '../../store/adminStore';
 import { useSupabaseAuthStore } from '../../store/supabaseAuthStore';
 import { useTenantDataStore } from '../../store/tenantDataStore';
+import { useUltraTeamStore } from '../../store/ultraTeamStore';
+import {
+  UltraTeamRole,
+  getUltraRolePermissions,
+  isPlatformMasterAdmin,
+  buildUltraCompanyTenantId,
+} from '../../types/subscriptionPlans';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { ProjectsManagerTab } from './ProjectsManagerTab';
 import { SuppliesPriceTab } from './SuppliesPriceTab';
@@ -41,6 +49,7 @@ import { UsersAndProvidersTab } from './UsersAndProvidersTab';
 import { ProviderAnalyticsTab } from './ProviderAnalyticsTab';
 import { ManufacturingRatesTab } from './ManufacturingRatesTab';
 import { ManufacturingOrdersTab } from './ManufacturingOrdersTab';
+import { UltraTeamWorkspace } from './UltraTeamWorkspace';
 
 const CONFIGURATOR_FULLSCREEN_STORAGE_KEY = 'arquify_configurator_fullscreen';
 
@@ -84,7 +93,7 @@ interface AdminBackofficeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onNavigateToModule: (route: 'kitchen' | 'closet' | 'special' | 'hpl-bathroom' | 'office' | 'chair') => void;
-  initialTab?: 'projects' | 'supplies' | 'textures' | 'users' | 'analytics' | 'manufacturing' | 'manufacturing_orders';
+  initialTab?: 'projects' | 'supplies' | 'textures' | 'users' | 'analytics' | 'manufacturing' | 'manufacturing_orders' | 'ultra_team';
 }
 
 export function AdminBackofficeModal({
@@ -106,16 +115,54 @@ export function AdminBackofficeModal({
   } = useAdminStore();
   const { user: supabaseUser, tenant: supabaseTenant, logout: supabaseLogout } = useSupabaseAuthStore();
   const { fetchTenantData, materials, hardware, projects: cloudProjects } = useTenantDataStore();
+  const previewUltraRole = useUltraTeamStore((s) => s.previewRole);
+  const ultraTeamMembers = useUltraTeamStore((s) => s.teamMembers);
+  const companyCustomSuppliesByTenant = useUltraTeamStore((s) => s.companyCustomSuppliesByTenant);
+  const companyTexturesByTenant = useUltraTeamStore((s) => s.companyTexturesByTenant);
   const isCloud = isSupabaseConfigured();
 
   const isFreeUser = currentUser?.role === 'free_user' || supabaseUser?.role === 'free_user' || currentUser?.role === 'designer' || supabaseUser?.role === 'designer';
-  const isSuperAdmin = !isFreeUser && !supabaseUser?.tenant_id && (!currentUser || currentUser.role === 'superadmin');
-  const isProvider = !isFreeUser && !isSuperAdmin;
-  const currentTenantId = supabaseUser?.tenant_id || currentUser?.tenant_id || '';
-  const currentTenantName = supabaseTenant?.name || currentUser?.tenant_name || '';
+  const isPlatformSuperAdmin = !isFreeUser && isPlatformMasterAdmin({ currentUser, supabaseUser });
+  const isSuperAdmin = isPlatformSuperAdmin;
+  const isUltraTeamUser =
+    !isSuperAdmin &&
+    !isFreeUser &&
+    (currentUser?.plan === 'ultra' || supabaseUser?.plan === 'ultra');
+  const isProvider = !isFreeUser && !isSuperAdmin && !isUltraTeamUser;
+  const rawTenantId = supabaseUser?.tenant_id || currentUser?.tenant_id || '';
+  const currentTenantName = supabaseTenant?.name || currentUser?.tenant_name || (isUltraTeamUser ? currentUser?.full_name || 'Mi Empresa Ultra' : '');
+  const currentTenantId = rawTenantId || (isUltraTeamUser ? buildUltraCompanyTenantId(currentTenantName || currentUser?.email || supabaseUser?.email) : '');
+  const cleanUltraTenantKey = (currentTenantId || currentUser?.email || supabaseUser?.email || 'ultra_default').trim().toLowerCase();
+  const ultraCompanyMemberEmails = Array.from(new Set([
+    (currentUser?.email || '').trim().toLowerCase(),
+    (supabaseUser?.email || '').trim().toLowerCase(),
+    ...ultraTeamMembers
+      .filter((m) => m.tenantKey === cleanUltraTenantKey)
+      .map((m) => (m.email || '').trim().toLowerCase()),
+  ].filter(Boolean)));
+  const companyScopedProjects = isUltraTeamUser
+    ? projects.filter((p) => {
+        const pt = (p.tenantId || '').trim().toLowerCase();
+        if (pt) return pt === cleanUltraTenantKey;
+        const pe = (p.userEmail || '').trim().toLowerCase();
+        return Boolean(pe && ultraCompanyMemberEmails.includes(pe));
+      })
+    : projects;
+  const companyCustomSuppliesCount = isUltraTeamUser ? (companyCustomSuppliesByTenant[cleanUltraTenantKey]?.length || 0) : 0;
+  const companyPrivateTexturesCount = isUltraTeamUser ? (companyTexturesByTenant[cleanUltraTenantKey]?.length || 0) : 0;
 
-  const [activeTab, setActiveTab] = useState<'projects' | 'supplies' | 'textures' | 'users' | 'analytics' | 'manufacturing' | 'manufacturing_orders'>(
-    isFreeUser ? 'projects' : isProvider ? 'supplies' : 'projects'
+
+  const baseUltraRole: UltraTeamRole =
+    (currentUser?.ultraTeamRole as UltraTeamRole) ||
+    (supabaseUser?.ultra_team_role as UltraTeamRole) ||
+    'superadmin_dueno';
+  const canSimulateUltraRoles = isSuperAdmin || (isUltraTeamUser && baseUltraRole === 'superadmin_dueno');
+  const effectiveUltraRole: UltraTeamRole =
+    canSimulateUltraRoles && previewUltraRole ? previewUltraRole : baseUltraRole;
+  const ultraPerms = getUltraRolePermissions(effectiveUltraRole);
+
+  const [activeTab, setActiveTab] = useState<'projects' | 'supplies' | 'textures' | 'users' | 'analytics' | 'manufacturing' | 'manufacturing_orders' | 'ultra_team'>(
+    isUltraTeamUser ? 'ultra_team' : isFreeUser ? 'projects' : isProvider ? 'supplies' : 'projects'
   );
 
   useEffect(() => {
@@ -127,10 +174,24 @@ export function AdminBackofficeModal({
   useEffect(() => {
     if (isFreeUser) {
       setActiveTab('projects');
-    } else if (isProvider && (activeTab === 'projects' || activeTab === 'users' || activeTab === 'manufacturing' || activeTab === 'manufacturing_orders')) {
+    } else if (isUltraTeamUser) {
+      const allowedUltraTabs: Array<typeof activeTab> = ['ultra_team'];
+      if (ultraPerms.canManageTeam || ultraPerms.canApproveDesignVb) {
+        allowedUltraTabs.push('projects');
+      }
+      if (ultraPerms.canEditSupplyPrices) {
+        allowedUltraTabs.push('supplies');
+      }
+      if (ultraPerms.canManageCompanyTextures) {
+        allowedUltraTabs.push('textures');
+      }
+      if (!allowedUltraTabs.includes(activeTab)) {
+        setActiveTab('ultra_team');
+      }
+    } else if (isProvider && (activeTab === 'projects' || activeTab === 'users' || activeTab === 'manufacturing' || activeTab === 'manufacturing_orders' || activeTab === 'ultra_team')) {
       setActiveTab('supplies');
     }
-  }, [isFreeUser, isProvider, activeTab]);
+  }, [isFreeUser, isUltraTeamUser, isProvider, activeTab, ultraPerms.canManageTeam, ultraPerms.canApproveDesignVb, ultraPerms.canEditSupplyPrices, ultraPerms.canManageCompanyTextures]);
 
   const isLight = themeMode === 'light';
 
@@ -350,7 +411,7 @@ export function AdminBackofficeModal({
     onClose();
   };
 
-  const totalProjectsValue = projects.reduce(
+  const totalProjectsValue = (isUltraTeamUser ? companyScopedProjects : projects).reduce(
     (acc, p) => acc + (p.totalCostEstimateClp || 0),
     0
   );
@@ -371,9 +432,9 @@ export function AdminBackofficeModal({
       case 'projects':
         return isFreeUser ? 'Mis Proyectos Guardados' : 'Gestor de Proyectos & Pipeline';
       case 'supplies':
-        return isProvider ? 'Mis Insumos y Precios' : 'Tabla de Precios e Insumos';
+        return isProvider ? 'Mis Insumos y Precios' : isUltraTeamUser ? `Insumos Privados · ${currentTenantName || 'Mi Empresa'}` : 'Tabla de Precios e Insumos';
       case 'textures':
-        return isProvider ? 'Mis Diseños & Texturas 3D' : 'Gestor de Texturas & Decorativos 3D';
+        return isProvider ? 'Mis Diseños & Texturas 3D' : isUltraTeamUser ? `Terminaciones & Texturas · ${currentTenantName || 'Mi Empresa'}` : 'Gestor de Texturas & Decorativos 3D';
       case 'analytics':
         return isProvider ? 'Mis Estadísticas & Métricas' : 'Estadísticas & Telemetría Proveedor';
       case 'users':
@@ -382,6 +443,10 @@ export function AdminBackofficeModal({
         return 'Tarifas B2B & Parámetros de Manufactura';
       case 'manufacturing_orders':
         return 'Órdenes de Compra & Red de Fabricantes';
+      case 'ultra_team':
+        return isUltraTeamUser
+          ? `Equipo Ultra · ${ultraPerms.shortLabel}`
+          : 'Plan Ultra · Equipo, Perfiles & Flujo Conectado';
       default:
         return 'Dashboard';
     }
@@ -475,6 +540,21 @@ export function AdminBackofficeModal({
               <Edit2 size={14} />
             </button>
           </div>
+          {isPlatformSuperAdmin && (
+            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/40 text-orange-400 text-[10px] font-extrabold uppercase tracking-wider">
+              <ShieldCheck size={11} />
+              <span>Platform Master Admin</span>
+            </div>
+          )}
+          {isUltraTeamUser && (
+            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/40 text-violet-300 text-[10px] font-extrabold uppercase tracking-wider max-w-[230px] truncate">
+              <Crown size={11} className="shrink-0" />
+              <span className="truncate">
+                {effectiveUltraRole === 'superadmin_dueno' ? 'Admin Empresa Ultra' : ultraPerms.shortLabel}
+                {currentTenantName ? ` · ${currentTenantName}` : ''}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Navigation Menu Links */}
@@ -496,6 +576,88 @@ export function AdminBackofficeModal({
                 {projects.filter((p) => p.userId === currentUser?.id || p.userEmail === currentUser?.email).length}
               </span>
             </button>
+          ) : isUltraTeamUser ? (
+            <>
+              <button
+                onClick={() => setActiveTab('ultra_team')}
+                className={`w-full py-3 px-4 rounded-xl font-semibold text-sm flex items-center justify-between transition-all cursor-pointer ${
+                  activeTab === 'ultra_team'
+                    ? 'bg-violet-600 text-white shadow-md shadow-violet-500/20'
+                    : isLight
+                    ? 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
+                    : 'text-slate-300 hover:bg-zinc-800/70 hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Crown size={18} />
+                  <span>{ultraPerms.shortLabel}</span>
+                </div>
+                <ChevronRight size={16} className="opacity-60" />
+              </button>
+
+              {(ultraPerms.canManageTeam || ultraPerms.canApproveDesignVb) && (
+                <button
+                  onClick={() => setActiveTab('projects')}
+                  className={`w-full py-3 px-4 rounded-xl font-semibold text-sm flex items-center justify-between transition-all cursor-pointer ${
+                    activeTab === 'projects'
+                      ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
+                      : isLight
+                      ? 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
+                      : 'text-slate-300 hover:bg-zinc-800/70 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <FolderKanban size={18} />
+                    <span>Gestor de Proyectos</span>
+                  </div>
+                  <span className="px-2 py-0.5 text-xs font-mono font-bold bg-white/20 rounded-full">
+                    {companyScopedProjects.length}
+                  </span>
+                </button>
+              )}
+
+              {ultraPerms.canEditSupplyPrices && (
+                <button
+                  onClick={() => setActiveTab('supplies')}
+                  className={`w-full py-3 px-4 rounded-xl font-semibold text-sm flex items-center justify-between transition-all cursor-pointer ${
+                    activeTab === 'supplies'
+                      ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
+                      : isLight
+                      ? 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
+                      : 'text-slate-300 hover:bg-zinc-800/70 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <DollarSign size={18} />
+                    <span>Insumos de mi Empresa</span>
+                  </div>
+                  <span className="px-2 py-0.5 text-xs font-mono font-bold bg-white/20 rounded-full">
+                    {displayedSupplies.length + companyCustomSuppliesCount}
+                  </span>
+                </button>
+              )}
+
+              {ultraPerms.canManageCompanyTextures && (
+                <button
+                  onClick={() => setActiveTab('textures')}
+                  className={`w-full py-3 px-4 rounded-xl font-semibold text-sm flex items-center justify-between transition-all cursor-pointer ${
+                    activeTab === 'textures'
+                      ? 'bg-violet-600 text-white shadow-md shadow-violet-500/20'
+                      : isLight
+                      ? 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
+                      : 'text-slate-300 hover:bg-zinc-800/70 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Palette size={18} />
+                    <span>Texturas de mi Empresa</span>
+                  </div>
+                  <span className="px-2 py-0.5 text-xs font-mono font-bold bg-white/20 rounded-full">
+                    {companyPrivateTexturesCount}
+                  </span>
+                </button>
+              )}
+            </>
           ) : (
             <>
               {isSuperAdmin && (
@@ -661,6 +823,25 @@ export function AdminBackofficeModal({
                   <ChevronRight size={16} className="opacity-60" />
                 </button>
               )}
+
+              {isSuperAdmin && (
+                <button
+                  onClick={() => setActiveTab('ultra_team')}
+                  className={`w-full py-3 px-4 rounded-xl font-semibold text-sm flex items-center justify-between transition-all cursor-pointer ${
+                    activeTab === 'ultra_team'
+                      ? 'bg-violet-600 text-white shadow-md shadow-violet-500/20'
+                      : isLight
+                      ? 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
+                      : 'text-slate-300 hover:bg-zinc-800/70 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Crown size={18} />
+                    <span>Equipo Ultra (7 Roles)</span>
+                  </div>
+                  <ChevronRight size={16} className="opacity-60" />
+                </button>
+              )}
             </>
           )}
         </nav>
@@ -772,8 +953,8 @@ export function AdminBackofficeModal({
 
           {/* Key Metric Indicators & Exit Button */}
           <div className="flex items-center gap-4">
-            {/* Value Estimate Metric Strip */}
-            {!isFreeUser && (
+            {/* Value Estimate Metric Strip (oculto para perfiles Ultra sin permisos financieros) */}
+            {!isFreeUser && (!isUltraTeamUser || ultraPerms.canViewCostAndMargins || ultraPerms.canViewClientSalePrices) && (
               <div
                 className={`hidden md:flex items-center gap-3 px-4 py-2 rounded-xl border ${
                   isLight ? 'bg-zinc-100 border-zinc-200' : 'bg-zinc-800/60 border-zinc-700/80'
@@ -819,20 +1000,52 @@ export function AdminBackofficeModal({
             <ProjectsManagerTab
               onLoadProjectToModule={handleLoadProject}
               isFreeUserMode={isFreeUser}
+              ultraRole={isUltraTeamUser ? effectiveUltraRole : isSuperAdmin ? 'superadmin_dueno' : null}
+              isUltraCompanyMode={isUltraTeamUser}
+              companyTenantId={isUltraTeamUser ? cleanUltraTenantKey : undefined}
+              companyMemberEmails={isUltraTeamUser ? ultraCompanyMemberEmails : undefined}
+              companyName={isUltraTeamUser ? currentTenantName : undefined}
+            />
+          )}
+          {activeTab === 'ultra_team' && (isSuperAdmin || isUltraTeamUser) && (
+            <UltraTeamWorkspace
+              activeRole={baseUltraRole}
+              canSimulateRoles={canSimulateUltraRoles}
+              tenantKey={cleanUltraTenantKey}
+              companyName={currentTenantName}
+              isPlatformSuperAdmin={isPlatformSuperAdmin}
+              actorName={nameDisplay}
+              actorEmail={emailDisplay}
+              isLight={isLight}
+              onLoadProjectToModule={handleLoadProject}
+              onOpenSuppliesTab={
+                isSuperAdmin || ultraPerms.canEditSupplyPrices
+                  ? () => setActiveTab('supplies')
+                  : undefined
+              }
+              onOpenTexturesTab={
+                isSuperAdmin || ultraPerms.canManageCompanyTextures
+                  ? () => setActiveTab('textures')
+                  : undefined
+              }
             />
           )}
           {!isFreeUser && activeTab === 'supplies' && (
             <SuppliesPriceTab
               currentProviderId={currentTenantId}
               currentProviderName={currentTenantName}
-              isSuperAdmin={isSuperAdmin}
+              isSuperAdmin={isPlatformSuperAdmin}
+              ultraTenantKey={isUltraTeamUser ? cleanUltraTenantKey : undefined}
+              ultraCompanyName={isUltraTeamUser ? currentTenantName : undefined}
             />
           )}
           {!isFreeUser && activeTab === 'textures' && (
             <TexturesManagerTab
               currentProviderId={currentTenantId}
               currentProviderName={currentTenantName}
-              isSuperAdmin={isSuperAdmin}
+              isSuperAdmin={isPlatformSuperAdmin}
+              ultraTenantKey={isUltraTeamUser ? cleanUltraTenantKey : undefined}
+              ultraCompanyName={isUltraTeamUser ? currentTenantName : undefined}
             />
           )}
           {!isFreeUser && activeTab === 'analytics' && (

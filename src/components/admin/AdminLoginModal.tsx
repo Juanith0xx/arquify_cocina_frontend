@@ -26,12 +26,12 @@ import {
 } from 'lucide-react';
 import { useAdminStore } from '../../store/adminStore';
 import { useSupabaseAuthStore } from '../../store/supabaseAuthStore';
+import { useUltraTeamStore } from '../../store/ultraTeamStore';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   SUBSCRIPTION_PLANS,
   ULTRA_TEAM_ROLES,
   SubscriptionPlanId,
-  UltraTeamRole,
   BuildContactRequest,
   getSubscriptionPlan,
 } from '../../types/subscriptionPlans';
@@ -54,7 +54,6 @@ export function AdminLoginModal({
   const [mode, setMode] = useState<'login' | 'register_free' | 'provider'>(initialMode);
   const [registerStep, setRegisterStep] = useState<'select_plan' | 'form' | 'build_contact'>('select_plan');
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlanId>('pro');
-  const [selectedUltraRole, setSelectedUltraRole] = useState<UltraTeamRole>('superadmin_dueno');
   const [showUltraRoles, setShowUltraRoles] = useState(false);
 
   // Build Contact Request fields
@@ -164,11 +163,21 @@ export function AdminLoginModal({
       rubro,
       password: regPassword || '123456',
       plan: selectedPlan,
-      ultraTeamRole: selectedPlan === 'ultra' ? selectedUltraRole : undefined,
+      ultraTeamRole: selectedPlan === 'ultra' ? 'superadmin_dueno' : undefined,
     });
 
     setIsLoading(false);
     if (res.success) {
+      if (selectedPlan === 'ultra') {
+        const cleanOwnerEmail = regEmail.trim().toLowerCase();
+        useUltraTeamStore
+          .getState()
+          .ensureOwnerInitialized(
+            cleanOwnerEmail,
+            `${firstName.trim()} ${lastName.trim()}`.trim(),
+            cleanOwnerEmail
+          );
+      }
       onSuccess();
     } else {
       setErrorMsg(res.error || 'No se pudo completar el registro. Intente nuevamente.');
@@ -527,13 +536,35 @@ export function AdminLoginModal({
                           </button>
 
                           {showUltraRoles && (
-                            <div className="mt-2 p-2.5 rounded-xl bg-zinc-950/90 border border-violet-500/25 space-y-1.5 max-h-44 overflow-y-auto text-[10px]">
-                              {ULTRA_TEAM_ROLES.map((r) => (
-                                <div key={r.id} className="border-b border-zinc-800/70 pb-1 last:border-b-0 last:pb-0">
-                                  <div className="font-bold text-violet-200">{r.label}</div>
-                                  <div className="text-zinc-400">{r.functions.join(' · ')}</div>
-                                </div>
-                              ))}
+                            <div className="mt-2 p-2.5 rounded-xl bg-zinc-950/90 border border-violet-500/25 space-y-1.5 max-h-48 overflow-y-auto text-[10px]">
+                              {ULTRA_TEAM_ROLES.map((r) => {
+                                const isInitialOwner = r.id === 'superadmin_dueno';
+                                return (
+                                  <div
+                                    key={r.id}
+                                    className={`border-b border-zinc-800/70 pb-1.5 last:border-b-0 last:pb-0 flex items-start justify-between gap-2 ${
+                                      isInitialOwner ? '' : 'opacity-55'
+                                    }`}
+                                  >
+                                    <div>
+                                      <div className={`font-bold flex items-center gap-1 ${isInitialOwner ? 'text-violet-200' : 'text-zinc-400'}`}>
+                                        {isInitialOwner ? <Crown size={10} className="text-violet-400 shrink-0" /> : <Lock size={9} className="text-zinc-500 shrink-0" />}
+                                        <span>{r.label}</span>
+                                      </div>
+                                      <div className="text-zinc-400">{r.functions.join(' · ')}</div>
+                                    </div>
+                                    <span
+                                      className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${
+                                        isInitialOwner
+                                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                                          : 'bg-zinc-900 text-zinc-500 border-zinc-800'
+                                      }`}
+                                    >
+                                      {isInitialOwner ? 'Inicial' : 'Apagado'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
@@ -756,21 +787,63 @@ export function AdminLoginModal({
             </div>
 
             {selectedPlan === 'ultra' && (
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-violet-300 mb-1">
-                  Perfil inicial en tu equipo (Plan Ultra) *
-                </label>
-                <select
-                  value={selectedUltraRole}
-                  onChange={(e) => setSelectedUltraRole(e.target.value as UltraTeamRole)}
-                  className="w-full px-3 py-2 bg-zinc-900 border border-violet-500/40 rounded-xl text-sm text-white focus:outline-none focus:border-violet-400 cursor-pointer"
-                >
-                  {ULTRA_TEAM_ROLES.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.label} — {r.functions.join(', ')}
-                    </option>
+              <div className="p-3.5 rounded-xl bg-violet-950/25 border border-violet-500/35 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                      Perfiles de Equipo (Plan Ultra)
+                    </label>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Tu cuenta siempre inicia como <strong className="text-white">Superadministrador / dueño</strong>. Los demás perfiles parten apagados y los activas luego desde tu panel de equipo.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Perfil titular obligatorio activo */}
+                {ULTRA_TEAM_ROLES.filter((r) => r.id === 'superadmin_dueno').map((ownerRole) => (
+                  <div
+                    key={ownerRole.id}
+                    className="p-2.5 rounded-xl bg-violet-600/20 border border-violet-400/50 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <Crown size={13} className="text-violet-300 shrink-0" />
+                        <span>{ownerRole.label}</span>
+                      </div>
+                      <div className="text-[10px] text-violet-200/80 mt-0.5">
+                        {ownerRole.functions.join(' · ')} · Activa los demás perfiles
+                      </div>
+                    </div>
+                    <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                      Activo
+                    </span>
+                  </div>
+                ))}
+
+                {/* Otros 6 perfiles visibles pero apagados / bloqueados */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
+                  {ULTRA_TEAM_ROLES.filter((r) => r.id !== 'superadmin_dueno').map((r) => (
+                    <div
+                      key={r.id}
+                      aria-disabled="true"
+                      className="p-2 rounded-lg bg-zinc-900/70 border border-zinc-800/90 opacity-55 select-none cursor-not-allowed flex items-start justify-between gap-1.5"
+                      title="Este perfil parte apagado. El Superadministrador podrá activarlo al ingresar al panel Ultra."
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1 truncate">
+                          <Lock size={10} className="text-zinc-500 shrink-0" />
+                          <span className="truncate">{r.label}</span>
+                        </div>
+                        <div className="text-[10px] text-zinc-500 truncate mt-0.5">
+                          {r.functions.join(' · ')}
+                        </div>
+                      </div>
+                      <span className="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-zinc-950 text-zinc-500 border border-zinc-800">
+                        Apagado
+                      </span>
+                    </div>
                   ))}
-                </select>
+                </div>
               </div>
             )}
             {/* Nombre y Apellido */}

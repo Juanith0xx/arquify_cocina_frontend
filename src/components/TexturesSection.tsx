@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { AlertTriangle, X, Flame, PlusCircle, Check } from 'lucide-react';
 import { useStore, PartType } from '../store';
 import { useAdminStore, isSupplyOfferValid } from '../store/adminStore';
+import { useSupabaseAuthStore } from '../store/supabaseAuthStore';
+import { useUltraTeamStore } from '../store/ultraTeamStore';
+import { isPlatformMasterAdmin, buildUltraCompanyTenantId } from '../types/subscriptionPlans';
 import { useKitchenStore } from '../store/kitchenStore';
 import { isWhiteMelamine, generatePartsList } from '../utils/manufacturing';
 import { generateKitchenPartsList } from '../utils/kitchenManufacturing';
@@ -32,8 +35,12 @@ export const TexturesSection = ({
   const state = useStore();
   const effectiveTargetPart: PartType = activePart ?? state.targetPart;
   const adminTextures = useAdminStore((s) => s.textures);
+  const currentUser = useAdminStore((s) => s.currentUser);
+  const supabaseUser = useSupabaseAuthStore((s) => s.user);
+  const supabaseTenant = useSupabaseAuthStore((s) => s.tenant);
+  const companyTexturesByTenant = useUltraTeamStore((s) => s.companyTexturesByTenant);
   const [thicknessFilter, setThicknessFilter] = useState<'all' | 15 | 18>('all');
-  const [openBrand, setOpenBrand] = useState<'masisa' | 'arauco' | 'rehau' | 'abet' | 'other' | null>(null);
+  const [openBrand, setOpenBrand] = useState<'company' | 'masisa' | 'arauco' | 'rehau' | 'abet' | 'other' | null>(null);
   const [stockAlert, setStockAlert] = useState<{
     textureName: string;
     stock: number;
@@ -258,6 +265,59 @@ export const TexturesSection = ({
     if (isAbetItem(t)) return true;
     return t.thicknessMm === thicknessFilter;
   };
+
+  // Texturas privadas cargadas por el Administrativo / Dueño de la empresa Ultra activa
+  const isPlatformAdminSession = isPlatformMasterAdmin({ currentUser, supabaseUser });
+  const isUltraCompanySession =
+    !isPlatformAdminSession &&
+    (currentUser?.plan === 'ultra' || supabaseUser?.plan === 'ultra');
+  const ultraCompanyName =
+    supabaseTenant?.name || currentUser?.tenant_name || currentUser?.full_name || 'Mi Empresa';
+  const ultraCompanyKey = isUltraCompanySession
+    ? (
+        supabaseUser?.tenant_id ||
+        currentUser?.tenant_id ||
+        buildUltraCompanyTenantId(ultraCompanyName || currentUser?.email || supabaseUser?.email)
+      )
+        .trim()
+        .toLowerCase()
+    : '';
+
+  const companyPrivateTextures = (isUltraCompanySession && ultraCompanyKey
+    ? companyTexturesByTenant[ultraCompanyKey] || []
+    : []
+  )
+    .filter((t) => t.active)
+    .filter((t) => {
+      const cat = t.category;
+      const isStone = cat === 'piedras_marmoles' || (cat as string) === 'cubiertas_hpl';
+      const isWoodCountertop = cat === 'cubiertas_madera';
+      const isRibbedCladding = cat === 'revestimientos_ripados';
+      return !isStone && !isWoodCountertop && !isRibbedCladding;
+    })
+    .map((t) => ({
+      id: t.id,
+      rawName: t.name,
+      name: t.name,
+      code: t.code,
+      url: t.url || t.previewUrl || '#CCCCCC',
+      category: t.category,
+      brand: t.brand || ultraCompanyName,
+      providerName: t.providerName || ultraCompanyName,
+      thicknessMm: t.thicknessMm || (t.category === 'hpl_autor' ? 0.9 : 18),
+      sheetFormat: t.sheetFormat,
+      stock: t.stock !== undefined ? t.stock : 30,
+      isOfferActive: t.isOfferActive,
+      offerDiscountPercent: t.offerDiscountPercent,
+      offerPriceClp: t.offerPriceClp,
+      offerStockLimit: t.offerStockLimit,
+      offerExpirationDate: t.offerExpirationDate,
+    }))
+    .filter((t) => {
+      if (thicknessFilter === 'all') return true;
+      if (t.category === 'hpl_autor') return true;
+      return t.thicknessMm === thicknessFilter;
+    });
 
   const masisaTextures = allTextures.filter(t => isMasisaItem(t) && matchesThickness(t));
   const araucoTextures = allTextures.filter(t => !isMasisaItem(t) && isAraucoItem(t) && matchesThickness(t));
@@ -835,6 +895,17 @@ export const TexturesSection = ({
       {/* Step 2: Selector de Marca por pestañas/chips (sin acordeones anidados ni doble línea naranja) */}
       {(() => {
         const brandTabs = [
+          companyPrivateTextures.length > 0
+            ? {
+                id: 'company' as const,
+                label: ultraCompanyName || 'Mi Empresa',
+                subtitle: 'Terminaciones Propias Ultra',
+                textures: companyPrivateTextures,
+                catalogName: undefined,
+                showCatalog: false,
+                metaTag: 'Catálogo Privado',
+              }
+            : null,
           masisaTextures.length > 0
             ? {
                 id: 'masisa' as const,

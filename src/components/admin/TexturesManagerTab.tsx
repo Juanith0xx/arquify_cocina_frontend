@@ -21,6 +21,7 @@ import {
   Pencil
 } from 'lucide-react';
 import { useAdminStore, CustomTextureItem, ProviderItem } from '../../store/adminStore';
+import { useUltraTeamStore } from '../../store/ultraTeamStore';
 import { useStore as useClosetStore } from '../../store';
 import { useKitchenStore } from '../../store/kitchenStore';
 
@@ -28,6 +29,8 @@ interface TexturesManagerTabProps {
   currentProviderId?: string; // Si se encuentra en sesión de proveedor
   currentProviderName?: string;
   isSuperAdmin?: boolean;
+  ultraTenantKey?: string;
+  ultraCompanyName?: string;
 }
 
 function compressImageFile(file: File, maxDim = 800, quality = 0.82): Promise<string> {
@@ -72,7 +75,13 @@ function compressImageFile(file: File, maxDim = 800, quality = 0.82): Promise<st
   });
 }
 
-export function TexturesManagerTab({ currentProviderId, currentProviderName, isSuperAdmin = true }: TexturesManagerTabProps) {
+export function TexturesManagerTab({
+  currentProviderId,
+  currentProviderName,
+  isSuperAdmin = true,
+  ultraTenantKey,
+  ultraCompanyName,
+}: TexturesManagerTabProps) {
   const {
     textures,
     providers,
@@ -87,11 +96,25 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
     saveTextureToCloud,
     themeMode
   } = useAdminStore();
+  const {
+    companyTexturesByTenant,
+    addCompanyTexture,
+    updateCompanyTexture,
+    toggleCompanyTextureActive,
+    deleteCompanyTexture,
+  } = useUltraTeamStore();
   const isLight = themeMode === 'light';
+  const cleanUltraKey = (ultraTenantKey || '').trim().toLowerCase();
+  const isUltraCompanyMode = !isSuperAdmin && Boolean(cleanUltraKey);
+  const sourceTextures: CustomTextureItem[] = isUltraCompanyMode
+    ? companyTexturesByTenant[cleanUltraKey] || []
+    : textures;
 
   useEffect(() => {
-    void syncCloudTextures();
-  }, [syncCloudTextures]);
+    if (!isUltraCompanyMode) {
+      void syncCloudTextures();
+    }
+  }, [syncCloudTextures, isUltraCompanyMode]);
 
   const matchedProvider = useMemo(() => {
     if (!currentProviderId && !currentProviderName) return undefined;
@@ -134,12 +157,19 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
   // Obtener proveedor activo del formulario
   const currentSelectedProvider = useMemo(() => {
+    if (isUltraCompanyMode) {
+      return {
+        id: cleanUltraKey,
+        name: ultraCompanyName || currentProviderName || 'Mi Empresa Ultra',
+        commissionPercentage: 0,
+      };
+    }
     return providers.find((p) => p.id === selectedProviderId) || matchedProvider || providers[0] || {
       id: currentProviderId || 'prov-default',
       name: currentProviderName || 'Proveedor General',
       commissionPercentage: 15
     };
-  }, [providers, selectedProviderId, matchedProvider, currentProviderId, currentProviderName]);
+  }, [isUltraCompanyMode, cleanUltraKey, ultraCompanyName, providers, selectedProviderId, matchedProvider, currentProviderId, currentProviderName]);
 
   const commissionPct = currentSelectedProvider.commissionPercentage ?? 15;
   const arquifyRetainedClp = Math.round((priceSheetClp * commissionPct) / 100);
@@ -155,7 +185,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   const priceM2Clp = Math.round(priceSheetClp / calculatedM2);
 
   const isMyTexture = (t: CustomTextureItem) => {
-    if (isSuperAdmin) return true;
+    if (isSuperAdmin || isUltraCompanyMode) return true;
     const targetId = matchedProvider?.id || currentProviderId;
     const targetName = matchedProvider?.name || currentProviderName;
     if (targetId && t.providerId === targetId) return true;
@@ -170,20 +200,20 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
 
   // Conteo de pendientes de VB
   const pendingCount = useMemo(() => {
-    return textures.filter((t) => isMyTexture(t) && t.approvalStatus === 'pending').length;
-  }, [textures, isSuperAdmin, matchedProvider, currentProviderId, currentProviderName]);
+    return sourceTextures.filter((t) => isMyTexture(t) && t.approvalStatus === 'pending').length;
+  }, [sourceTextures, isSuperAdmin, isUltraCompanyMode, matchedProvider, currentProviderId, currentProviderName]);
 
   const approvedCount = useMemo(() => {
-    return textures.filter((t) => isMyTexture(t) && (t.approvalStatus === 'approved' || !t.approvalStatus)).length;
-  }, [textures, isSuperAdmin, matchedProvider, currentProviderId, currentProviderName]);
+    return sourceTextures.filter((t) => isMyTexture(t) && (t.approvalStatus === 'approved' || !t.approvalStatus)).length;
+  }, [sourceTextures, isSuperAdmin, isUltraCompanyMode, matchedProvider, currentProviderId, currentProviderName]);
 
   // Filtrado de texturas
-  const filteredTextures = textures.filter((t) => {
+  const filteredTextures = sourceTextures.filter((t) => {
     // Aislamiento RBAC estricto si es sesión de proveedor
     if (!isMyTexture(t)) return false;
 
     // Filtro por proveedor si aplica (Superadmin)
-    if (selectedProviderFilter !== 'all') {
+    if (!isUltraCompanyMode && selectedProviderFilter !== 'all') {
       const p = providers.find((pr) => pr.id === selectedProviderFilter);
       const matchesProvider =
         t.providerId === selectedProviderFilter ||
@@ -283,6 +313,51 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
     setIsSaving(true);
 
     try {
+      if (isUltraCompanyMode) {
+        const companyBrand = ultraCompanyName || currentProviderName || 'Mi Empresa';
+        const payload = {
+          name: name.trim(),
+          code: code.trim() || `EMP-${Math.floor(Math.random() * 9000 + 1000)}`,
+          brand: companyBrand,
+          category,
+          finish,
+          sheetFormat: formattedFormat,
+          thicknessMm: Number(thicknessMm) || 18,
+          sheetWidthM: Number(sheetWidthM),
+          sheetHeightM: Number(sheetHeightM),
+          priceSheetClp: Number(priceSheetClp),
+          priceM2Clp,
+          url: previewUrl,
+          previewUrl: previewUrl,
+          active: true,
+          providerId: cleanUltraKey,
+          providerName: companyBrand,
+          commissionPercentage: 0,
+          providerNetPriceClp: Number(priceSheetClp),
+          approvalStatus: 'approved' as const,
+          stock: Math.max(0, Number(stock) || 0),
+        };
+        if (editingTextureId) {
+          updateCompanyTexture(cleanUltraKey, editingTextureId, payload);
+          showToast(
+            `Terminación privada "${name.trim()}" actualizada para ${companyBrand} (disponible solo en tu editor de terminaciones).`,
+            'success'
+          );
+        } else {
+          addCompanyTexture(cleanUltraKey, payload);
+          showToast(
+            `Terminación privada "${name.trim()}" cargada para ${companyBrand}. Ya está disponible en el editor de terminaciones de tu empresa.`,
+            'success'
+          );
+        }
+        setIsFormOpen(false);
+        setEditingTextureId(null);
+        setName('');
+        setCode('');
+        setPreviewUrl('');
+        return;
+      }
+
       if (editingTextureId) {
         const existingTex = textures.find((t) => t.id === editingTextureId);
         const isStone =
@@ -532,11 +607,23 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
   };
 
   const handleToggle = (id: string, texName: string) => {
+    if (isUltraCompanyMode) {
+      toggleCompanyTextureActive(cleanUltraKey, id);
+      showToast(`Visibilidad de "${texName}" actualizada para tu empresa.`);
+      return;
+    }
     toggleTextureActive(id);
     showToast(`Visibilidad de "${texName}" actualizada.`);
   };
 
   const handleDelete = (id: string, texName: string) => {
+    if (isUltraCompanyMode) {
+      if (window.confirm(`¿Eliminar la textura privada "${texName}" de tu empresa?`)) {
+        deleteCompanyTexture(cleanUltraKey, id);
+        showToast(`Textura privada eliminada de tu empresa.`, 'info');
+      }
+      return;
+    }
     if (window.confirm(`¿Eliminar la textura "${texName}" del catálogo?`)) {
       deleteTexture(id);
       showToast(`Textura eliminada del catálogo.`, 'info');
@@ -599,21 +686,32 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
           </div>
           <div>
             <h3 className={`text-base font-bold flex items-center gap-2 ${isLight ? 'text-zinc-900' : 'text-white'}`}>
-              Gestión de Catálogo y Terminaciones por Proveedor
-              {pendingCount > 0 && (
+              {isUltraCompanyMode
+                ? `Catálogo Privado de Terminaciones · ${ultraCompanyName || 'Mi Empresa Ultra'}`
+                : 'Gestión de Catálogo y Terminaciones por Proveedor'}
+              {!isUltraCompanyMode && pendingCount > 0 && (
                 <span className="px-2.5 py-0.5 bg-amber-500 text-black font-extrabold text-xs rounded-full animate-pulse">
                   {pendingCount} Pendiente{pendingCount > 1 ? 's' : ''} de VB
                 </span>
               )}
             </h3>
             <p className={`text-sm mt-1 max-w-2xl leading-relaxed ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
-              Los proveedores cargan sus valores de venta final y formatos. Todo nuevo diseño o cambio de precio queda{' '}
-              <strong className={`font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>Pendiente de VB</strong> del Superadministrador antes de publicarse en los configuradores 3D.
+              {isUltraCompanyMode ? (
+                <>
+                  Carga tus propias <strong className={`font-bold ${isLight ? 'text-violet-700' : 'text-violet-300'}`}>melaminas, laminados HPL y terminaciones</strong>. Quedan activas inmediatamente en el editor de terminaciones solo para los usuarios de tu empresa, sin alterar el catálogo global de la plataforma.
+                </>
+              ) : (
+                <>
+                  Los proveedores cargan sus valores de venta final y formatos. Todo nuevo diseño o cambio de precio queda{' '}
+                  <strong className={`font-bold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>Pendiente de VB</strong> del Superadministrador antes de publicarse en los configuradores 3D.
+                </>
+              )}
             </p>
           </div>
         </div>
 
-        {/* Botones de Estado de Aprobación */}
+        {/* Botones de Estado de Aprobación (solo Plataforma / Proveedores) */}
+        {!isUltraCompanyMode && (
         <div
           className={`flex items-center gap-2 p-1.5 rounded-xl border shrink-0 ${
             isLight ? 'bg-white border-zinc-200' : 'bg-zinc-950/80 border-zinc-800'
@@ -631,7 +729,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
-            Todos ({textures.length})
+            Todos ({sourceTextures.length})
           </button>
           <button
             onClick={() => setStatusFilter('pending')}
@@ -660,6 +758,7 @@ export function TexturesManagerTab({ currentProviderId, currentProviderName, isS
             Aprobados ({approvedCount})
           </button>
         </div>
+        )}
       </div>
 
       {/* Barra de Filtros y Búsqueda */}

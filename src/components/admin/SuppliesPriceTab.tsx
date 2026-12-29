@@ -37,11 +37,14 @@ import {
   getEffectiveSupplyPrice
 } from '../../store/adminStore';
 import { CABINET_ACCESSORY_CATALOG } from '../../types/accessories';
+import { useUltraTeamStore } from '../../store/ultraTeamStore';
 
 interface SuppliesPriceTabProps {
   currentProviderId?: string;
   currentProviderName?: string;
   isSuperAdmin?: boolean;
+  ultraTenantKey?: string;
+  ultraCompanyName?: string;
 }
 
 function compressImageFile(file: File, maxDim = 800, quality = 0.85): Promise<string> {
@@ -90,7 +93,9 @@ function compressImageFile(file: File, maxDim = 800, quality = 0.85): Promise<st
 export function SuppliesPriceTab({
   currentProviderId,
   currentProviderName,
-  isSuperAdmin = true
+  isSuperAdmin = true,
+  ultraTenantKey,
+  ultraCompanyName,
 }: SuppliesPriceTabProps) {
   const {
     supplies,
@@ -105,7 +110,18 @@ export function SuppliesPriceTab({
     saveSupplyToCloud,
     themeMode
   } = useAdminStore();
+  const {
+    companySupplyOverridesByTenant,
+    companyCustomSuppliesByTenant,
+    setCompanySupplyOverride,
+    addCompanyCustomSupply,
+    updateCompanyCustomSupply,
+    deleteCompanyCustomSupply,
+    resetCompanySupplyOverrides,
+  } = useUltraTeamStore();
   const isLight = themeMode === 'light';
+  const cleanUltraKey = (ultraTenantKey || '').trim().toLowerCase();
+  const isUltraCompanyMode = !isSuperAdmin && Boolean(cleanUltraKey);
 
   useEffect(() => {
     void syncCloudSupplies();
@@ -128,7 +144,22 @@ export function SuppliesPriceTab({
   const [offerStockLimit, setOfferStockLimit] = useState<number>(10);
   const [offerExpirationDate, setOfferExpirationDate] = useState<string>('');
 
-  const isProvider = !isSuperAdmin && Boolean(currentProviderId || currentProviderName);
+  const isProvider = !isSuperAdmin && !isUltraCompanyMode && Boolean(currentProviderId || currentProviderName);
+  const companyCustomSupplies = isUltraCompanyMode
+    ? companyCustomSuppliesByTenant[cleanUltraKey] || []
+    : [];
+  const companyOverridesMap = isUltraCompanyMode
+    ? companySupplyOverridesByTenant[cleanUltraKey] || {}
+    : {};
+  const effectiveSupplies: SupplyItem[] = isUltraCompanyMode
+    ? [
+        ...companyCustomSupplies,
+        ...supplies.map((s) => ({
+          ...s,
+          ...(companyOverridesMap[s.id] || {}),
+        })),
+      ]
+    : supplies;
 
   // Modal para agregar nuevo insumo
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -192,7 +223,7 @@ export function SuppliesPriceTab({
   ];
 
   const isMySupply = (s: SupplyItem) => {
-    if (isSuperAdmin) return true;
+    if (isSuperAdmin || isUltraCompanyMode) return true;
     if (currentProviderId && s.providerId === currentProviderId) return true;
 
     const pId = (currentProviderId || '').toLowerCase();
@@ -237,7 +268,7 @@ export function SuppliesPriceTab({
     return false;
   };
 
-  const filteredSupplies = supplies.filter((s) => {
+  const filteredSupplies = effectiveSupplies.filter((s) => {
     if (!isMySupply(s)) return false;
     const matchesCat = selectedCategory === 'all' || s.category === selectedCategory;
     const matchesSearch =
@@ -265,9 +296,20 @@ export function SuppliesPriceTab({
     const updates = {
       priceClp: Number(editPrice),
       stockRef: Math.max(0, Number(editStock) || 0),
-      ...(isSuperAdmin ? { supplier: editSupplier.trim() } : {}),
+      ...(isSuperAdmin || isUltraCompanyMode ? { supplier: editSupplier.trim() } : {}),
       notes: editNotes.trim(),
     };
+    if (isUltraCompanyMode) {
+      const isCustom = companyCustomSupplies.some((c) => c.id === id);
+      if (isCustom) {
+        updateCompanyCustomSupply(cleanUltraKey, id, updates);
+      } else {
+        setCompanySupplyOverride(cleanUltraKey, id, updates);
+      }
+      setEditingId(null);
+      showToast('Valor privado de tu empresa actualizado (sin afectar catálogo global).');
+      return;
+    }
     updateSupply(id, updates);
     if (id.startsWith('sup-')) {
       updateTexture(id.replace('sup-', ''), {
@@ -303,6 +345,18 @@ export function SuppliesPriceTab({
       offerExpirationDate: offerExpirationDate.trim(),
     };
 
+    if (isUltraCompanyMode) {
+      const isCustom = companyCustomSupplies.some((c) => c.id === offerItem.id);
+      if (isCustom) {
+        updateCompanyCustomSupply(cleanUltraKey, offerItem.id, updates);
+      } else {
+        setCompanySupplyOverride(cleanUltraKey, offerItem.id, updates);
+      }
+      setOfferItem(null);
+      showToast(`Oferta privada de tu empresa guardada para "${offerItem.name}".`);
+      return;
+    }
+
     updateSupply(offerItem.id, updates);
     if (offerItem.id.startsWith('sup-')) {
       updateTexture(offerItem.id.replace('sup-', ''), updates);
@@ -314,6 +368,16 @@ export function SuppliesPriceTab({
 
   const handleQuickRemoveOffer = (item: SupplyItem) => {
     const updates = { isOfferActive: false };
+    if (isUltraCompanyMode) {
+      const isCustom = companyCustomSupplies.some((c) => c.id === item.id);
+      if (isCustom) {
+        updateCompanyCustomSupply(cleanUltraKey, item.id, updates);
+      } else {
+        setCompanySupplyOverride(cleanUltraKey, item.id, updates);
+      }
+      showToast(`Oferta privada desactivada para "${item.name}".`);
+      return;
+    }
     updateSupply(item.id, updates);
     if (item.id.startsWith('sup-')) {
       updateTexture(item.id.replace('sup-', ''), updates);
@@ -329,6 +393,14 @@ export function SuppliesPriceTab({
   };
 
   const handleDeleteItem = (id: string, name: string) => {
+    if (isUltraCompanyMode) {
+      if (!companyCustomSupplies.some((c) => c.id === id)) return;
+      if (window.confirm(`¿Eliminar el insumo propio "${name}" de tu empresa?`)) {
+        deleteCompanyCustomSupply(cleanUltraKey, id);
+        showToast(`Insumo propio "${name}" eliminado.`);
+      }
+      return;
+    }
     if (window.confirm(`¿Eliminar el insumo "${name}" del catálogo?`)) {
       deleteSupply(id);
       showToast(`Insumo "${name}" eliminado.`);
@@ -373,6 +445,30 @@ export function SuppliesPriceTab({
 
     setIsSavingSupply(true);
     try {
+      if (isUltraCompanyMode) {
+        addCompanyCustomSupply(cleanUltraKey, {
+          category: newCategory,
+          name: createdName,
+          code: newCode.trim().toUpperCase(),
+          spec: newSpec.trim() || 'Especificación estándar',
+          unit: newUnit.trim() || 'Unid.',
+          priceClp: finalPrice,
+          providerNetPriceClp: netPrice,
+          commissionPercentage: commPct,
+          unitFormat: newUnitFormat,
+          coveragePerUnitM2: Math.max(0.1, Number(newCoverageM2) || 1),
+          imageUrl: newImageUrl.trim(),
+          supplier: newSupplier.trim() || ultraCompanyName || 'Mi Empresa',
+          stockRef: Math.max(0, Number(newStock) || 0),
+          providerId: cleanUltraKey,
+          notes: newNotes.trim(),
+        });
+        setIsAddModalOpen(false);
+        resetNewSupplyForm(selectedCategory !== 'all' ? selectedCategory : 'herrajes');
+        showToast(`Insumo propio "${createdName}" guardado exclusivamente para ${ultraCompanyName || 'tu empresa'}.`);
+        return;
+      }
+
       const newId = addSupply(
         {
           category: newCategory,
@@ -455,14 +551,18 @@ export function SuppliesPriceTab({
           )}
           <div>
             <p className={`font-bold ${isLight ? 'text-zinc-900' : 'text-white'}`}>
-              {isProvider
+              {isUltraCompanyMode
+                ? `Lista Privada de Insumos · ${ultraCompanyName || 'Mi Empresa Ultra'}`
+                : isProvider
                 ? `Catálogo de Productos y Precios: ${currentProviderName || 'Mi Empresa'}`
-                : 'Impacto en Presupuestos y Cubicaciones'}
+                : 'Catálogo Maestro de Plataforma (Precios de Venta Clientes Gratis/Pro)'}
             </p>
             <p className={`text-[11px] mt-0.5 ${isLight ? 'text-zinc-600' : 'text-slate-400'}`}>
-              {isProvider
+              {isUltraCompanyMode
+                ? 'Los precios e insumos que edites o agregues aquí aplican únicamente para tu empresa (Compras / OC / Bodega) y nunca modifican los precios maestros de la plataforma ni de clientes gratuitos.'
+                : isProvider
                 ? 'Gestiona directamente los valores de venta, disponibilidad de stock en bodega y especificaciones técnicas de tus insumos comercializados.'
-                : 'Cualquier cambio de costo unitario impacta inmediatamente en las estimaciones de costo, planillas Excel de fabricación y reportes técnicos de todos los módulos.'}
+                : 'Cualquier cambio de costo unitario aquí actualiza el catálogo maestro global de la plataforma Arquify.'}
             </p>
           </div>
         </div>
@@ -477,6 +577,22 @@ export function SuppliesPriceTab({
           >
             <Plus size={13} /> {isProvider ? 'Cargar Mi Producto' : 'Agregar Insumo / Material'}
           </button>
+          {isUltraCompanyMode && Object.keys(companyOverridesMap).length > 0 && (
+            <button
+              onClick={() => {
+                if (window.confirm('¿Restablecer los precios modificados de tu empresa a los valores base referenciales?')) {
+                  resetCompanySupplyOverrides(cleanUltraKey);
+                  showToast('Sobrescrituras de precios de tu empresa restablecidas.');
+                }
+              }}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+                isLight ? 'bg-zinc-200 hover:bg-zinc-300 text-zinc-700' : 'bg-zinc-800 hover:bg-zinc-700 text-slate-300'
+              }`}
+              title="Restablecer precios propios de mi empresa"
+            >
+              <RotateCcw size={13} /> Restablecer Mis Precios
+            </button>
+          )}
           {isSuperAdmin && (
             <button
               onClick={handleResetDefaults}
@@ -764,13 +880,15 @@ export function SuppliesPriceTab({
                             >
                               <Edit2 size={12} /> Editar
                             </button>
-                            <button
-                              onClick={() => handleDeleteItem(item.id, item.name)}
-                              className="p-1 text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors cursor-pointer"
-                              title="Eliminar insumo"
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                            {(!isUltraCompanyMode || companyCustomSupplies.some((c) => c.id === item.id)) && (
+                              <button
+                                onClick={() => handleDeleteItem(item.id, item.name)}
+                                className="p-1 text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors cursor-pointer"
+                                title="Eliminar insumo"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>

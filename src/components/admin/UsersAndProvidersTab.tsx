@@ -33,6 +33,7 @@ import {
   SubscriptionPlanId,
   SubscriptionPlanStatus,
   UltraTeamRole,
+  buildUltraCompanyTenantId,
   computeTrialEndDateIso,
   getDefaultRoleForPlan,
   getDefaultTokensForPlan,
@@ -266,6 +267,7 @@ export function UsersAndProvidersTab() {
     planStatus: SubscriptionPlanStatus;
     trialEndsAt: string;
     ultraTeamRole: UltraTeamRole;
+    companyName: string;
     tokens: number;
   }>({
     plan: 'pro',
@@ -273,6 +275,7 @@ export function UsersAndProvidersTab() {
     planStatus: 'active',
     trialEndsAt: '',
     ultraTeamRole: 'superadmin_dueno',
+    companyName: '',
     tokens: 100,
   });
 
@@ -295,6 +298,7 @@ export function UsersAndProvidersTab() {
     role: 'designer' as UserRole,
     plan: 'pro' as SubscriptionPlanId,
     ultraTeamRole: 'superadmin_dueno' as UltraTeamRole,
+    companyName: '',
     tenant_id: ''
   });
 
@@ -568,18 +572,28 @@ export function UsersAndProvidersTab() {
     const assignedStatus: SubscriptionPlanStatus = assignedPlan === 'pro' ? 'trial' : 'active';
     const assignedTrialEnd = assignedPlan === 'pro' ? computeTrialEndDateIso(14) : undefined;
     const assignedUltraRole = assignedPlan === 'ultra' ? userForm.ultraTeamRole : undefined;
+    const assignedRole: UserRole =
+      assignedPlan === 'ultra' && userForm.role === 'superadmin' ? 'tenant_admin' : userForm.role;
+    const ultraCompanyName =
+      assignedPlan === 'ultra'
+        ? userForm.companyName.trim() || selectedT?.name || userForm.full_name.trim() || userForm.email.trim().split('@')[0]
+        : selectedT?.name || 'General / Sin Empresa';
+    const assignedTenantId =
+      assignedPlan === 'ultra'
+        ? userForm.tenant_id || buildUltraCompanyTenantId(ultraCompanyName || userForm.email)
+        : userForm.tenant_id;
 
     const newUser: UserAccountItem = {
       id: `user-${Date.now()}`,
       email: userForm.email.trim().toLowerCase(),
       full_name: userForm.full_name.trim(),
-      role: userForm.role,
+      role: assignedRole,
       plan: assignedPlan,
       planStatus: assignedStatus,
       trialEndsAt: assignedTrialEnd,
       ultraTeamRole: assignedUltraRole,
-      tenant_id: userForm.tenant_id,
-      tenant_name: selectedT?.name || 'General / Sin Empresa',
+      tenant_id: assignedTenantId,
+      tenant_name: ultraCompanyName,
       created_at: new Date().toISOString().split('T')[0],
       status: 'active',
       password: userForm.password.trim(),
@@ -621,6 +635,7 @@ export function UsersAndProvidersTab() {
       role: 'designer',
       plan: 'pro',
       ultraTeamRole: 'superadmin_dueno',
+      companyName: '',
       tenant_id: ''
     });
     setIsNewUserModalOpen(false);
@@ -643,6 +658,10 @@ export function UsersAndProvidersTab() {
       planStatus: user.planStatus || (user.status === 'suspended' ? 'suspended' : 'active'),
       trialEndsAt: user.trialEndsAt || '',
       ultraTeamRole: user.ultraTeamRole || 'superadmin_dueno',
+      companyName:
+        user.tenant_name && !user.tenant_name.includes('Sin Empresa') && !user.tenant_name.includes('Registro Web')
+          ? user.tenant_name
+          : user.full_name || '',
       tokens: currentTokens,
     });
     setIsEditPlanModalOpen(true);
@@ -658,15 +677,29 @@ export function UsersAndProvidersTab() {
         ? editPlanForm.trialEndsAt.trim()
         : null;
     const resolvedUltraRole = editPlanForm.plan === 'ultra' ? editPlanForm.ultraTeamRole : null;
+    const resolvedRole: UserRole =
+      editPlanForm.plan === 'ultra' && editPlanForm.role === 'superadmin'
+        ? 'tenant_admin'
+        : editPlanForm.role;
+    const resolvedCompanyName =
+      editPlanForm.plan === 'ultra'
+        ? editPlanForm.companyName.trim() || selectedUserForPlanEdit.full_name || cleanEmail.split('@')[0]
+        : null;
+    const resolvedTenantId =
+      editPlanForm.plan === 'ultra'
+        ? selectedUserForPlanEdit.tenant_id || buildUltraCompanyTenantId(resolvedCompanyName || cleanEmail)
+        : null;
 
     // 1. Sincronizar en adminStore (registeredUsers, arquify_admin_users, tokens y sesión activa)
     updateUserPlanAndRole(cleanEmail, {
       plan: editPlanForm.plan,
-      role: editPlanForm.role,
+      role: resolvedRole,
       planStatus: editPlanForm.planStatus,
       trialEndsAt: resolvedTrialEndsAt,
       ultraTeamRole: resolvedUltraRole,
-      tokens: editPlanForm.role === 'superadmin' ? undefined : editPlanForm.tokens,
+      tenantId: resolvedTenantId,
+      tenantName: resolvedCompanyName,
+      tokens: resolvedRole === 'superadmin' ? undefined : editPlanForm.tokens,
     });
 
     // 2. Actualizar estado React local para usuarios de arquify_admin_users
@@ -676,11 +709,13 @@ export function UsersAndProvidersTab() {
           ? {
               ...u,
               plan: editPlanForm.plan,
-              role: editPlanForm.role,
+              role: resolvedRole,
               planStatus: editPlanForm.planStatus,
               status: editPlanForm.planStatus === 'suspended' ? 'suspended' : 'active',
               trialEndsAt: resolvedTrialEndsAt || undefined,
               ultraTeamRole: resolvedUltraRole || undefined,
+              ...(resolvedTenantId ? { tenant_id: resolvedTenantId } : {}),
+              ...(resolvedCompanyName ? { tenant_name: resolvedCompanyName } : {}),
             }
           : u
       )
@@ -800,8 +835,8 @@ export function UsersAndProvidersTab() {
         planStatus: resolvedStatus,
         trialEndsAt: ru.trialEndsAt,
         ultraTeamRole: ru.ultraTeamRole,
-        tenant_id: '',
-        tenant_name: ru.rubro ? `${ru.rubro} (Registro Web)` : 'Registro Web',
+        tenant_id: ru.tenantId || '',
+        tenant_name: ru.tenantName || (ru.rubro ? `${ru.rubro} (Registro Web)` : 'Registro Web'),
         created_at: ru.createdAt ? ru.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
         status: resolvedStatus === 'suspended' ? 'suspended' : resolvedStatus === 'pending' ? 'pending' : 'active',
         password: ru.password,
@@ -958,6 +993,7 @@ export function UsersAndProvidersTab() {
                   role: 'designer',
                   plan: 'pro',
                   ultraTeamRole: 'superadmin_dueno',
+                  companyName: '',
                   tenant_id: tenants[0]?.id || ''
                 });
                 setIsNewUserModalOpen(true);
@@ -1856,19 +1892,34 @@ export function UsersAndProvidersTab() {
               </div>
 
               {userForm.plan === 'ultra' && (
-                <div>
-                  <label className="block text-violet-300 font-semibold mb-1">Perfil interno de equipo (Plan Ultra)</label>
-                  <select
-                    value={userForm.ultraTeamRole}
-                    onChange={(e) => setUserForm({ ...userForm, ultraTeamRole: e.target.value as UltraTeamRole })}
-                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-violet-500/40 rounded-xl text-white focus:outline-none focus:border-violet-400"
-                  >
-                    {ULTRA_TEAM_ROLES.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.label} — {r.functions.join(', ')}
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-3 p-3 rounded-xl bg-violet-500/5 border border-violet-500/25">
+                  <div>
+                    <label className="block text-violet-300 font-semibold mb-1">Nombre de Empresa Cliente (aislamiento Ultra)</label>
+                    <input
+                      type="text"
+                      value={userForm.companyName}
+                      onChange={(e) => setUserForm({ ...userForm, companyName: e.target.value })}
+                      placeholder="Ej. Muebles Del Sur SpA"
+                      className="w-full px-3.5 py-2.5 bg-zinc-900 border border-violet-500/40 rounded-xl text-white focus:outline-none focus:border-violet-400"
+                    />
+                    <p className="text-[11px] text-zinc-400 mt-1">
+                      Su Superadmin/Dueño solo tendrá acceso a proyectos, equipo, precios de insumos y texturas de esta empresa.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-violet-300 font-semibold mb-1">Perfil interno de equipo (Plan Ultra)</label>
+                    <select
+                      value={userForm.ultraTeamRole}
+                      onChange={(e) => setUserForm({ ...userForm, ultraTeamRole: e.target.value as UltraTeamRole })}
+                      className="w-full px-3.5 py-2.5 bg-zinc-900 border border-violet-500/40 rounded-xl text-white focus:outline-none focus:border-violet-400"
+                    >
+                      {ULTRA_TEAM_ROLES.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.label} — {r.functions.join(', ')}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               )}
 
@@ -2095,21 +2146,36 @@ export function UsersAndProvidersTab() {
               </div>
 
               {editPlanForm.plan === 'ultra' && (
-                <div>
-                  <label className="block text-violet-300 font-semibold mb-1">Perfil de equipo (Plan Ultra)</label>
-                  <select
-                    value={editPlanForm.ultraTeamRole}
-                    onChange={(e) =>
-                      setEditPlanForm({ ...editPlanForm, ultraTeamRole: e.target.value as UltraTeamRole })
-                    }
-                    className="w-full px-3.5 py-2.5 bg-zinc-900 border border-violet-500/40 rounded-xl text-white focus:outline-none focus:border-violet-400"
-                  >
-                    {ULTRA_TEAM_ROLES.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.label} — {r.functions.join(', ')}
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-3 p-3 rounded-xl bg-violet-500/5 border border-violet-500/25">
+                  <div>
+                    <label className="block text-violet-300 font-semibold mb-1">Empresa Cliente Ultra (espacio aislado)</label>
+                    <input
+                      type="text"
+                      value={editPlanForm.companyName}
+                      onChange={(e) => setEditPlanForm({ ...editPlanForm, companyName: e.target.value })}
+                      placeholder="Ej. Muebles Del Sur SpA"
+                      className="w-full px-3.5 py-2.5 bg-zinc-900 border border-violet-500/40 rounded-xl text-white focus:outline-none focus:border-violet-400"
+                    />
+                    <p className="text-[11px] text-zinc-400 mt-1">
+                      Se aísla por empresa: no puede modificar tarifas ni precios maestros de la plataforma.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-violet-300 font-semibold mb-1">Perfil de equipo (Plan Ultra)</label>
+                    <select
+                      value={editPlanForm.ultraTeamRole}
+                      onChange={(e) =>
+                        setEditPlanForm({ ...editPlanForm, ultraTeamRole: e.target.value as UltraTeamRole })
+                      }
+                      className="w-full px-3.5 py-2.5 bg-zinc-900 border border-violet-500/40 rounded-xl text-white focus:outline-none focus:border-violet-400"
+                    >
+                      {ULTRA_TEAM_ROLES.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.label} — {r.functions.join(', ')}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               )}
 
